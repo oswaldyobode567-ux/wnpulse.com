@@ -622,3 +622,30 @@ html[data-wp-theme] .wp-premium .wp-photo-hero .wp-photo-hero-copy :is(h1,p,.tex
   36% { opacity:1; transform:scale(1.015); }
   62% { opacity:1; transform:scale(1.055); }
 }
+
+/* Payment controls are isolated from page theme colors. */
+[data-testid="subscription-payment-overlay"] { color: #0f172a; color-scheme: light; }
+[data-testid="subscription-payment-modal"] .wp-payment-submit {
+  background: #9a3412 !important;
+  color: #fff !important;
+  -webkit-text-fill-color: #fff !important;
+  border: 2px solid #9a3412;
+  box-shadow: 0 4px 12px rgb(124 45 18 / 20%);
+  opacity: 1;
+}
+[data-testid="subscription-payment-modal"] .wp-payment-submit:hover:not(:disabled) {
+  background: #7c2d12 !important;
+  border-color: #7c2d12;
+}
+[data-testid="subscription-payment-modal"] .wp-payment-submit:focus-visible {
+  outline: 3px solid #0f172a;
+  outline-offset: 3px;
+}
+[data-testid="subscription-payment-modal"] .wp-payment-submit:disabled {
+  background: #475569 !important;
+  border-color: #475569;
+}
+[data-testid="subscription-payment-modal"] .wp-payment-submit * {
+  color: inherit !important;
+  -webkit-text-fill-color: inherit !important;
+}
