@@ -1,6 +1,7 @@
 import { useSearchParams } from "react-router-dom";
 import { journeyToken, trackJourney } from "@/lib/journey";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import api from "@/lib/api";
 import { Link } from "react-router-dom";
 import AppLayout, { usePageLanguage, useExperienceCopy, useExperienceEvent } from "@/components/AppLayout";
@@ -232,7 +233,7 @@ export default function SubscriptionPage() {
           </div>
         </div>)}
 
-      {i18n.tx(paymentOpen && <div className="fixed inset-0 z-[99999] flex h-[100dvh] max-h-[100dvh] items-end sm:items-center justify-center bg-slate-950/70 p-0 sm:p-4 lg:p-6 overflow-hidden" data-testid="subscription-payment-overlay" role="dialog" aria-modal="true" aria-label={i18n.t("Paiement WinPulse")}>
+      {paymentOpen && createPortal(i18n.tx(<div className="fixed inset-0 z-[99999] flex h-[100dvh] max-h-[100dvh] items-end sm:items-center justify-center bg-slate-950/70 p-0 sm:p-4 lg:p-6 overflow-hidden" data-testid="subscription-payment-overlay" role="dialog" aria-modal="true" aria-label={i18n.t("Paiement WinPulse")}>
           <button type="button" className="absolute inset-0" aria-label={i18n.t("Fermer")} onClick={closePayment} />
 
           <div className="relative z-10 flex h-[100dvh] min-h-0 max-h-[100dvh] w-full flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[92dvh] sm:max-w-lg sm:rounded-2xl" data-testid="subscription-payment-modal">
@@ -320,8 +321,8 @@ export default function SubscriptionPage() {
                 </div>)}
             </div>
 
-            <div className="shrink-0 z-30 border-t border-slate-200 bg-white px-4 sm:px-5 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-4 shadow-[0_-12px_28px_rgba(15,23,42,0.16)]">
-              {i18n.tx(paymentStep === 1 ? <button type="button" onClick={goNext} disabled={submitting} data-testid="subscription-inline-next" className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-orange-500 px-4 text-base font-extrabold text-white shadow-lg shadow-orange-500/20 transition hover:bg-orange-600 disabled:cursor-wait disabled:bg-slate-400">
+            <div data-testid="subscription-payment-footer" className="sticky bottom-0 shrink-0 z-30 border-t border-slate-200 bg-white px-4 sm:px-5 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-4 shadow-[0_-12px_28px_rgba(15,23,42,0.16)]">
+              {i18n.tx(paymentStep === 1 ? <button type="button" onClick={goNext} disabled={submitting} data-testid="subscription-inline-next" className="wp-payment-submit flex min-h-[56px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-base font-extrabold transition disabled:cursor-wait">
                   {i18n.tx(submitting ? <>
                       <Loader2 className="h-4 w-4 animate-spin" />
                       {i18n.tx(paymentConfig?.fedapay_enabled ? "Ouverture du paiement…" : "Préparation du paiement…")}
@@ -334,7 +335,7 @@ export default function SubscriptionPage() {
                   <MessageCircle className="h-4 w-4" />{i18n.t("Envoyer la confirmation sur WhatsApp")}</button>)}
             </div>
           </div>
-        </div>)}
+        </div>), document.body)}
     </AppLayout>;
 }
 
