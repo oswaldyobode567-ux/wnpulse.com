@@ -337,9 +337,9 @@ export default function SubscriptionPage() {
 
                   <div>
                     <label className="mb-1 block text-xs font-bold text-slate-700">
-                      {i18n.tx(paymentConfig?.fedapay_enabled ? "Téléphone (facultatif)" : "Numéro MTN Mobile Money")}
+                      {i18n.tx(isEurope || paymentConfig?.fedapay_enabled ? "Téléphone (facultatif)" : "Numéro MTN Mobile Money")}
                     </label>
-                    <input type="tel" value={phone} onChange={event => setPhone(event.target.value)} placeholder={i18n.tx(paymentConfig?.fedapay_enabled ? "Ex. +229 01 97 00 00 00" : "Ex. 01 97 00 00 00")} autoComplete="tel" className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100" dir="ltr" />
+                    <input type="tel" value={phone} onChange={event => setPhone(event.target.value)} placeholder={i18n.tx(isEurope ? "Ex. +33 6 12 34 56 78" : paymentConfig?.fedapay_enabled ? "Ex. +229 01 97 00 00 00" : "Ex. 01 97 00 00 00")} autoComplete="tel" className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100" dir="ltr" />
                   </div>
 
                   {i18n.tx(paymentError && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
