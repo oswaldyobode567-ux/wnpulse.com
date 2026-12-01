@@ -2,6 +2,7 @@ import { useSearchParams } from "react-router-dom";
 import { journeyToken, trackJourney } from "@/lib/journey";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { countryOptions, regionalPrice, usePaymentCountry } from "@/lib/paymentRegion";
 import api from "@/lib/api";
 import { Link } from "react-router-dom";
 import AppLayout, { usePageLanguage, useExperienceCopy, useExperienceEvent } from "@/components/AppLayout";
@@ -39,6 +40,35 @@ export default function SubscriptionPage() {
     user, refresh
   } = useAuth();
   useEffect(() => { trackJourney("pro"); }, []);
+  const [country, setCountry] = usePaymentCountry();
+  const regionPrice = regionalPrice(country);
+  const isEurope = regionPrice.currency === "EUR";
+  const [regionalConfig, setRegionalConfig] = useState(null);
+  const [countryLoading, setCountryLoading] = useState(false);
+  const [declared, setDeclared] = useState(false);
+  const [manualPayment, setManualPayment] = useState(null);
+  const countries = countryOptions(i18n.locale);
+  const amountText = isEurope
+    ? i18n.formatNumber(25, { style: "currency", currency: "EUR", maximumFractionDigits: 0 })
+    : `${formatXof(i18n, WINPULSE_MONTHLY_PRICE_XOF)} FCFA`;
+  useEffect(() => {
+    let active = true;
+    setRegionalConfig(null);
+    setPaymentStep(1);
+    setReference("");
+    setManualPayment(null);
+    setDeclared(false);
+    setPaymentError("");
+    if (!isEurope) { setCountryLoading(false); return; }
+    setCountryLoading(true);
+    api.get("/payments/config", { params: { country }, timeout: 8000 }).then(({ data }) => {
+      if (active && data.currency === "EUR" && data.country === country) setRegionalConfig(data);
+    }).catch(() => {}).finally(() => { if (active) setCountryLoading(false); });
+    return () => { active = false; };
+  }, [country, isEurope]);
+  const weroAvailable = country === "FR" && regionalConfig?.country === country && isEurope && regionalConfig?.provider === "manual_wero" && regionalConfig?.enabled === true;
+  const checkoutAvailable = Boolean(country) && (!isEurope || weroAvailable);
+  const selectCountry = value => { if (!submitting) setCountry(value); };
   const [plans, setPlans] = useState([FALLBACK_PLAN]);
   const [loading, setLoading] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
@@ -104,7 +134,7 @@ export default function SubscriptionPage() {
   const plan = plans[0] || FALLBACK_PLAN;
   const subscriptionTier = String(user?.subscription_tier || user?.subscription || "free").toLowerCase();
   const isCurrent = Boolean(user?.is_admin || subscriptionTier !== "free");
-  const amount = WINPULSE_MONTHLY_PRICE_XOF;
+  const amount = regionPrice.amount;
   const openPayment = () => {
     setPayerName(user?.full_name || user?.name || "");
     setPhone("");
@@ -119,13 +149,14 @@ export default function SubscriptionPage() {
     setPaymentOpen(false);
   };
   const goNext = async () => {
+    if (!checkoutAvailable || submitting) return;
     const cleanName = payerName.trim();
     const cleanPhone = phone.trim();
     if (!cleanName) {
       setPaymentError("Indique le nom utilisé pour le paiement.");
       return;
     }
-    if (!cleanPhone && !paymentConfig?.fedapay_enabled) {
+    if (!isEurope && !cleanPhone && !paymentConfig?.fedapay_enabled) {
       setPaymentError("Indique le numéro MTN Mobile Money utilisé.");
       return;
     }
@@ -138,6 +169,7 @@ export default function SubscriptionPage() {
     try {
       const response = await api.post("/subscription/checkout", {
         tier: String(plan.id).toLowerCase(),
+        country,
         phone: cleanPhone,
         payer_name: cleanName,
         journey_token: journeyToken() || undefined
@@ -166,6 +198,11 @@ export default function SubscriptionPage() {
         window.location.assign(safePaymentUrl.toString());
         return;
       }
+      if (response?.data?.payment_provider === "manual_wero") {
+        setManualPayment(response.data.payment_details);
+        setPaymentStep(2);
+        return;
+      }
       if (response?.data?.payment_provider !== "manual_momo") throw new Error("missing checkout redirect");
       setPaymentStep(2);
     } catch {
@@ -174,6 +211,28 @@ export default function SubscriptionPage() {
       setSubmitting(false);
     }
   };
+  const declareWeroPayment = async () => {
+    if (!reference || submitting || declared) return;
+    setSubmitting(true);
+    setPaymentError("");
+    try {
+      await api.post("/subscription/wero/declare", { reference });
+      setDeclared(true);
+    } catch { setPaymentError("La déclaration n’a pas pu être enregistrée. Réessaie."); }
+    finally { setSubmitting(false); }
+  };
+  const paymentCountryField = id => <div>
+    <label htmlFor={id} className="mb-2 block text-sm font-bold text-slate-800">{i18n.t("Pays de paiement")}</label>
+    <select id={id} value={country} disabled={submitting} onChange={event => selectCountry(event.target.value)} className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900">
+      <option value="">{i18n.t("Choisis ton pays")}</option>
+      {countries.map(item => <option key={item.code} value={item.code}>{item.name}</option>)}
+    </select>
+  </div>;
+  const europePaymentNotice = <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700" data-testid="europe-payment-options">
+    <h3 className="font-bold text-slate-900">{i18n.t("Paiement en euros")}</h3>
+    <p>{country === "FR" ? i18n.t("Wero · validation manuelle") : i18n.t("Carte bancaire · activation à venir")}</p>
+    <p className="mt-2">{countryLoading ? i18n.t("Chargement…") : weroAvailable ? i18n.t("Après réception de ton paiement, l’administrateur active ton accès pour 30 jours.") : i18n.t("Les paiements pour ce pays seront disponibles prochainement.")}</p>
+  </div>;
   const copyReference = async () => {
     try {
       await navigator.clipboard.writeText(reference);
@@ -208,11 +267,12 @@ export default function SubscriptionPage() {
           <p className="wp-editorial-muted mt-4 max-w-xl text-base leading-7">{w.proIntro}</p>
           <a className="wp-editorial-link mt-4 inline-flex min-h-11 items-center text-sm font-bold" href="#pro-example">{i18n.t("Voir un exemple")} ↓</a>
         </header>
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">{paymentCountryField("subscription-country")}</section>
         <PaymentReturnStatus refreshUser={refresh} />
         <ProDiscoveryExample />
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,.8fr)]">
           <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 sm:p-6" data-testid="pro-comparison"><h2 className="text-xl font-extrabold text-slate-900">{w.compare}</h2><div className="mt-5 grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b pb-3 text-xs font-bold text-slate-500"><span>{w.feature}</span><span>Free</span><span className="text-orange-700">Pro</span></div>{[[w.selections,w.freeSelections,w.paidSelections],[w.availableData,w.preview,w.included],[w.savedSearches,'3','8'],[w.follow,w.included,w.included],[w.history,w.included,w.included],[w.combos,w.preview,w.included]].map(([label,free,pro],index)=><div key={index} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-4 text-xs leading-5 sm:text-sm"><span className="break-words font-semibold text-slate-800">{label}</span><span className="break-words text-slate-500">{free}</span><span className="break-words font-bold text-orange-700">{pro}</span></div>)}<p className="mt-4 text-xs leading-6 text-slate-500">{w.coverage}</p></section>
-          <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{formatXof(i18n,amount)}</strong><span className="text-sm text-slate-500">FCFA / 30 {i18n.language==='fr'?'jours':i18n.language==='en'?'days':i18n.language==='es'?'días':i18n.language==='pt'?'dias':i18n.language==='de'?'Tage':'يوماً'}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent?i18n.t('Plan actuel'):w.upgrade}</Button>}<p className="mt-4 text-xs leading-6 text-slate-500">{w.payment}</p></section>
+          <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{amountText}</strong><span className="text-sm text-slate-500">/ 30 {i18n.language==='fr'?'jours':i18n.language==='en'?'days':i18n.language==='es'?'días':i18n.language==='pt'?'dias':i18n.language==='de'?'Tage':'يوماً'}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent?i18n.t('Plan actuel'):w.upgrade}</Button>}{isEurope ? <div className="mt-4">{europePaymentNotice}</div> : <p className="mt-4 text-xs leading-6 text-slate-500">{w.payment}</p>}</section>
         </div>
         <p className="rounded-2xl bg-slate-100 p-4 text-xs leading-6 text-slate-600">{w.note}</p>
       </div>
@@ -224,9 +284,7 @@ export default function SubscriptionPage() {
             <div className="min-w-0 flex-1">
               <div className="truncate text-xs font-bold text-slate-500">{i18n.t("WinPulse Pro")}</div>
               <div className="font-heading whitespace-nowrap text-sm font-bold text-slate-900 sm:text-base">
-                {i18n.rich("{{v0}} FCFA / mois", {
-              v0: i18n.tx(formatXof(i18n, amount))
-            })}</div>
+                {amountText} / 30 {i18n.t("jours")}</div>
             </div>
 
             <button type="button" onClick={openPayment} className="wp-editorial-button shrink-0 px-3 py-3 text-sm font-extrabold active:scale-[0.99]" data-testid="subscription-mobile-sticky-unlock">{i18n.t("D\xE9bloquer Pro")}</button>
@@ -243,9 +301,7 @@ export default function SubscriptionPage() {
                 <h2 className="mt-1 truncate text-lg sm:text-xl font-extrabold text-slate-900">
                   {i18n.tx(paymentStep === 1 ? "Informations de paiement" : "Détails du paiement")}
                 </h2>
-                <div className="mt-0.5 text-[11px] text-slate-500">{i18n.rich("WinPulse Pro \xB7 {{v0}} FCFA / mois", {
-                v0: i18n.tx(formatXof(i18n, amount))
-              })}</div>
+                <div className="mt-0.5 text-[11px] text-slate-500">WinPulse Pro · {amountText} / 30 {i18n.t("jours")}</div>
               </div>
 
               <button type="button" onClick={closePayment} disabled={submitting} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-slate-200 bg-white text-slate-600 disabled:opacity-50" aria-label={i18n.t("Fermer")}>
@@ -254,17 +310,17 @@ export default function SubscriptionPage() {
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-pan-y px-4 sm:px-5 py-3 sm:py-5 pb-8 [-webkit-overflow-scrolling:touch]">
+              {paymentCountryField("subscription-modal-country")}
+              {isEurope && <div className="my-4">{europePaymentNotice}</div>}
               {i18n.tx(paymentStep === 1 ? <div className="space-y-4">
                   <div className="rounded-xl bg-orange-50 border border-orange-200 p-4">
                     <div className="text-xs text-slate-500">{i18n.t("Montant de l'abonnement")}</div>
                     <div className="text-2xl font-black text-orange-600">
-                      {i18n.rich("{{v0}} FCFA", {
-                  v0: i18n.tx(formatXof(i18n, amount))
-                })}</div>
+                      {amountText}</div>
                     <div className="mt-1 text-[11px] text-slate-500">{i18n.t("30 jours \xB7 WinPulse Pro")}</div>
                   </div>
 
-                  {i18n.tx(paymentConfig?.fedapay_enabled && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs leading-5 text-emerald-800">
+                  {i18n.tx(!isEurope && paymentConfig?.fedapay_enabled && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs leading-5 text-emerald-800">
                       {i18n.rich("{{v0}} Apr\xE8s validation, tu seras redirig\xE9 vers la page de paiement.", {
                 v0: <strong>{i18n.t("Paiement s\xE9curis\xE9 par FedaPay.")}</strong>
               })}</div>)}
@@ -289,6 +345,14 @@ export default function SubscriptionPage() {
                   {i18n.tx(paymentError && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                       {i18n.tx(paymentError)}
                     </div>)}
+                </div> : isEurope && manualPayment ? <div className="mt-4 space-y-3 rounded-xl border border-slate-200 p-4 text-sm text-slate-800">
+                  <p className="font-bold">{i18n.t("Payer avec Wero")} · {amountText}</p>
+                  <p>{i18n.t("Bénéficiaire")} : {manualPayment.recipient}</p>
+                  <p className="break-all font-mono">{manualPayment.alias}</p>
+                  <p>{i18n.t("Référence")} : <strong>{reference}</strong></p>
+                  <p>{i18n.t("Utilise cette référence lors du paiement. Déclare ensuite ton paiement pour demander la vérification.")}</p>
+                  {declared && <p role="status">{i18n.t("Paiement déclaré. Ton accès sera activé après vérification de la réception des fonds.")}</p>}
+                  {paymentError && <p role="alert">{paymentError}</p>}
                 </div> : <div className="space-y-5">
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
                     <div className="text-xs font-bold text-emerald-700">{i18n.t("R\xE9f\xE9rence de suivi")}</div>
@@ -322,16 +386,16 @@ export default function SubscriptionPage() {
             </div>
 
             <div data-testid="subscription-payment-footer" className="sticky bottom-0 shrink-0 z-30 border-t border-slate-200 bg-white px-4 sm:px-5 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-4 shadow-[0_-12px_28px_rgba(15,23,42,0.16)]">
-              {i18n.tx(paymentStep === 1 ? <button type="button" onClick={goNext} disabled={submitting} data-testid="subscription-inline-next" className="wp-payment-submit flex min-h-[56px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-base font-extrabold transition disabled:cursor-wait">
+              {i18n.tx(paymentStep === 1 ? <button type="button" onClick={goNext} disabled={submitting || !checkoutAvailable} data-testid="subscription-inline-next" className="wp-payment-submit flex min-h-[56px] w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-base font-extrabold transition disabled:cursor-wait">
                   {i18n.tx(submitting ? <>
                       <Loader2 className="h-4 w-4 animate-spin" />
                       {i18n.tx(paymentConfig?.fedapay_enabled ? "Ouverture du paiement…" : "Préparation du paiement…")}
-                    </> : paymentConfig?.fedapay_enabled ? i18n.t("Payer {{v0}} FCFA", {
+                    </> : isEurope ? i18n.t("Payer {{amount}}", { amount: amountText }) : paymentConfig?.fedapay_enabled ? i18n.t("Payer {{v0}} FCFA", {
               v0: formatXof(i18n, amount)
             }) : i18n.t("Continuer \u2014 {{v0}} FCFA", {
               v0: formatXof(i18n, amount)
             }))}
-                </button> : <button type="button" onClick={openWhatsApp} className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 text-sm sm:text-base font-extrabold text-white">
+                </button> : isEurope ? <button type="button" disabled={submitting || declared} onClick={declareWeroPayment} className="wp-payment-submit min-h-14 w-full rounded-xl px-4 py-3 font-bold">{i18n.t(declared ? "Vérification en attente" : "J’ai effectué le paiement")}</button> : <button type="button" onClick={openWhatsApp} className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 text-sm sm:text-base font-extrabold text-white">
                   <MessageCircle className="h-4 w-4" />{i18n.t("Envoyer la confirmation sur WhatsApp")}</button>)}
             </div>
           </div>
