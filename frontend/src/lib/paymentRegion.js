@@ -1,0 +1,71 @@
+import { useEffect, useState } from "react";
+
+export const AFRICAN_COUNTRIES = ["DZ","AO","BJ","BW","BF","BI","CV","CM","CF","TD","KM","CG","CD","CI","DJ","EG","GQ","ER","SZ","ET","GA","GM","GH","GN","GW","KE","LS","LR","LY","MG","MW","ML","MR","MU","MA","MZ","NA","NE","NG","RW","ST","SN","SC","SL","SO","ZA","SS","SD","TZ","TG","TN","UG","ZM","ZW","RE","YT","EH","SH","IO"];
+export const EUROPEAN_COUNTRIES = ["AL","AD","AT","BY","BE","BA","BG","HR","CY","CZ","DK","EE","FO","FI","FR","DE","GI","GR","GG","VA","HU","IS","IE","IM","IT","JE","XK","LV","LI","LT","LU","MT","MC","ME","NL","MK","NO","PL","PT","RO","RU","SM","RS","SK","SI","ES","SE","CH","TR","UA","GB","AX"];
+export const PAYMENT_COUNTRIES = [...new Set([...AFRICAN_COUNTRIES, ...EUROPEAN_COUNTRIES])];
+const COUNTRY_KEY = "wnpulse_payment_country";
+const CHANGE_EVENT = "wnpulse-payment-country";
+let visitorRequest;
+
+function savedCountry() {
+  try {
+    const country = localStorage.getItem(COUNTRY_KEY);
+    return PAYMENT_COUNTRIES.includes(country) ? country : "";
+  } catch { return ""; }
+}
+
+export function visitorRegion() {
+  if (!visitorRequest) {
+    visitorRequest = (async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2500);
+      try {
+        const response = await fetch("/api/visitor-region", { signal: controller.signal, cache: "no-store" });
+        if (!response.ok) return {};
+        const data = await response.json();
+        return typeof data.country === "string" ? data : {};
+      } catch { return {}; }
+      finally { clearTimeout(timer); }
+    })();
+  }
+  return visitorRequest;
+}
+
+export function usePaymentCountry() {
+  const [country, updateCountry] = useState(savedCountry);
+  useEffect(() => {
+    let active = true;
+    visitorRegion().then(data => {
+      if (!active || savedCountry()) return;
+      if (PAYMENT_COUNTRIES.includes(data.country)) updateCountry(data.country);
+    });
+    const sync = () => updateCountry(savedCountry());
+    window.addEventListener(CHANGE_EVENT, sync);
+    const storage = event => { if (event.key === COUNTRY_KEY) sync(); };
+    window.addEventListener("storage", storage);
+    return () => {
+      active = false;
+      window.removeEventListener(CHANGE_EVENT, sync);
+      window.removeEventListener("storage", storage);
+    };
+  }, []);
+  const setCountry = value => {
+    if (!PAYMENT_COUNTRIES.includes(value)) return;
+    updateCountry(value);
+    try { localStorage.setItem(COUNTRY_KEY, value); } catch { /* In-memory selection stays usable. */ }
+    window.dispatchEvent(new Event(CHANGE_EVENT));
+  };
+  return [country, setCountry];
+}
+
+export function regionalPrice(country) {
+  return EUROPEAN_COUNTRIES.includes(country)
+    ? { amount: 25, currency: "EUR", region: "europe" }
+    : { amount: 10500, currency: "XOF", region: "africa" };
+}
+
+export function countryOptions(locale) {
+  const names = new Intl.DisplayNames([locale || "fr"], { type: "region" });
+  return PAYMENT_COUNTRIES.map(code => ({ code, name: names.of(code) || code }))
+    .sort((a, b) => a.name.localeCompare(b.name, locale || "fr"));
+}

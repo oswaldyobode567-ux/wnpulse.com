@@ -1,3 +1,4 @@
+import { visitorRegion } from "@/lib/paymentRegion";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState, Fragment, useRef } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
@@ -93,6 +94,18 @@ export function LanguageProvider({
   children
 }) {
   const [language, setCurrentLanguage] = useState(initialLanguage);
+  const explicitLanguage = useRef((() => {
+    try { return Boolean(normalizeLanguage(window.localStorage.getItem(LANGUAGE_STORAGE_KEY))); }
+    catch { return false; }
+  })());
+  useEffect(() => {
+    let active = true;
+    if (!explicitLanguage.current) visitorRegion().then(region => {
+      const language = normalizeLanguage(region.language);
+      if (active && !explicitLanguage.current && language) setCurrentLanguage(language);
+    });
+    return () => { active = false; };
+  }, []);
   const selected = SUPPORTED_LANGUAGES.find(item => item.code === language) || SUPPORTED_LANGUAGES[0];
   const [localCatalogue, setLocalCatalogue] = useState(null);
   useEffect(() => {
@@ -141,7 +154,10 @@ export function LanguageProvider({
   }, [language]);
   const setLanguage = useCallback(value => {
     const supported = normalizeLanguage(value);
-    if (supported) setCurrentLanguage(supported);
+    if (supported) {
+      explicitLanguage.current = true;
+      setCurrentLanguage(supported);
+    }
   }, []);
   useEffect(() => {
     if (typeof document !== "undefined") {

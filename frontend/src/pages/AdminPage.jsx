@@ -259,8 +259,9 @@ export default function AdminPage() {
                         {p.user_email} · {p.created_at ? dayjs(p.created_at).format("DD MMM HH:mm") : "—"}
                       </div>
                     </div>
+                    {p.payment_provider === "manual_wero" && <div className="text-xs text-slate-600"><p>Wero · {p.customer_declared_at ? "Paiement déclaré à vérifier sur le compte bancaire" : "Virement attendu"}</p><p>{p.payer_name} · {p.payer_phone}</p></div>}
                     <div className="font-bold text-slate-900 font-mono">
-                      {formatFcfa(p.amount_fcfa, p.amount_xof, p.amount)} FCFA
+                      {p.currency === "EUR" ? new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(Number(p.amount_minor || 0) / 100) : `${formatFcfa(p.amount_fcfa, p.amount_xof, p.amount)} FCFA`}
                     </div>
                     <Badge variant="outline" className="font-semibold">{(p.plan_name || p.plan_id || "").toUpperCase()}</Badge>
                     {p.status === "pending" && (
@@ -269,7 +270,8 @@ export default function AdminPage() {
                           size="sm"
                           className="bg-emerald-600 hover:bg-emerald-700"
                           onClick={() => confirmPayment(p.reference)}
-                          disabled={actionLoading === p.reference}
+                          disabled={actionLoading === p.reference || (p.payment_provider === "manual_wero" && !p.customer_declared_at)}
+                          title={p.payment_provider === "manual_wero" ? "Confirmer après vérification de la réception des 25 € sur le compte bancaire" : undefined}
                           data-testid={`confirm-btn-${p.reference}`}
                         >
                           {actionLoading === p.reference ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
