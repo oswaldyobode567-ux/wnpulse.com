@@ -9016,9 +9016,84 @@ def _canonical_subscription_plans() -> list:
     ]
 
 
+EUROPE_PAYMENT_COUNTRIES = frozenset(["AL","AD","AT","BY","BE","BA","BG","HR","CY","CZ","DK","EE","FO","FI","FR","DE","GI","GR","GG","VA","HU","IS","IE","IM","IT","JE","XK","LV","LI","LT","LU","MT","MC","ME","NL","MK","NO","PL","PT","RO","RU","SM","RS","SK","SI","ES","SE","CH","TR","UA","GB","AX"])
+AFRICA_PAYMENT_COUNTRIES = frozenset(["DZ","AO","BJ","BW","BF","BI","CV","CM","CF","TD","KM","CG","CD","CI","DJ","EG","GQ","ER","SZ","ET","GA","GM","GH","GN","GW","KE","LS","LR","LY","MG","MW","ML","MR","MU","MA","MZ","NA","NE","NG","RW","ST","SN","SC","SL","SO","ZA","SS","SD","TZ","TG","TN","UG","ZM","ZW","RE","YT","EH","SH","IO"])
+
+
+def _payment_country(value):
+    country = str(value or "").strip().upper()
+    if country and country not in EUROPE_PAYMENT_COUNTRIES | AFRICA_PAYMENT_COUNTRIES:
+        raise HTTPException(status_code=422, detail="Pays de paiement non pris en charge.")
+    return country
+
+
+def _regional_plans(country=""):
+    country = _payment_country(country)
+    plans = _canonical_subscription_plans()
+    if country not in EUROPE_PAYMENT_COUNTRIES:
+        return [{**plan, "currency": "XOF", "amount_minor": 10500} for plan in plans]
+    return [
+        {**{key: value for key, value in plan.items() if key not in {"price_fcfa", "price_xof"}},
+         "price": 25, "currency": "EUR", "amount_minor": 2500}
+        for plan in plans
+    ]
+
+
+def _regional_payment_config(country=""):
+    country = _payment_country(country)
+    if country in EUROPE_PAYMENT_COUNTRIES:
+        ready = (
+            country == "FR"
+            and os.environ.get("WERO_PRO_CONFIRMED", "").strip().lower() == "true"
+            and bool(os.environ.get("WERO_ALIAS", "").strip())
+            and bool(os.environ.get("WERO_RECIPIENT_NAME", "").strip())
+        )
+        return {"country": country, "currency": "EUR", "amount_minor": 2500,
+                "duration_days": 30, "provider": "manual_wero" if ready else None,
+                "enabled": ready, "fedapay_enabled": False, "stripe_enabled": False}
+    return {"country": country, "currency": "XOF", "amount_minor": 10500, "duration_days": 30,
+            "provider": "fedapay" if FEDAPAY_ENABLED else "manual_momo",
+            "enabled": True, "fedapay_enabled": FEDAPAY_ENABLED,
+            "fedapay_environment": FEDAPAY_ENV if FEDAPAY_ENABLED else None,
+            "stripe_enabled": False}
+
+
+async def _create_wero_subscription_request(user, plan, country, payer_name, payer_phone, journey_id):
+    reference = _generate_reference()
+    details = {"alias": os.environ["WERO_ALIAS"].strip(),
+               "recipient": os.environ["WERO_RECIPIENT_NAME"].strip()}
+    await db.subscription_requests.insert_one({
+        "reference": reference, "user_id": user["id"], "user_email": user["email"],
+        "plan_id": plan["id"], "plan_name": plan["name"], "currency": "EUR", "amount_minor": 2500,
+        "duration_days": 30, "country": country,
+        "payer_name": payer_name.strip(), "payer_phone": payer_phone.strip(),
+        "payment_provider": "manual_wero", "payment_status": "awaiting_transfer", "status": "pending",
+        "payment_details": details, "created_at": datetime.now(timezone.utc).isoformat(),
+        **({"journey_id": journey_id} if journey_id else {}),
+    })
+    return {"reference": reference, "plan": plan, "payment_provider": "manual_wero", "payment_details": details}
+
+
+class WeroDeclarationPayload(BaseModel):
+    reference: str = Field(min_length=11, max_length=11)
+
+
+@app.post("/api/subscription/wero/declare")
+async def declare_wero_subscription_payment(body: WeroDeclarationPayload, payload: dict = Depends(get_current_user_payload)):
+    result = await db.subscription_requests.update_one(
+        {"reference": body.reference, "user_id": payload["sub"],
+         "payment_provider": "manual_wero", "status": "pending"},
+        {"$set": {"customer_declared_at": datetime.now(timezone.utc).isoformat(),
+                  "payment_status": "customer_declared"}},
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Demande de paiement en attente introuvable.")
+    return {"reference": body.reference, "status": "pending_verification"}
+
+
 @app.get("/api/subscription/plans")
-async def get_subscription_plans():
-    return _canonical_subscription_plans()
+async def get_subscription_plans(country: str = ""):
+    return _regional_plans(country)
 
 
 @app.get("/api/subscription/status")
@@ -9526,6 +9601,7 @@ async def _create_manual_subscription_request(
 
 
 class CheckoutPayload(BaseModel):
+    country: str = Field(default="", max_length=2)
     journey_token: Optional[str] = None
     tier: str
     phone: str = ""
@@ -9537,13 +9613,8 @@ def _generate_reference() -> str:
 
 
 @app.get("/api/payments/config")
-async def get_payment_config():
-    return {
-        "provider": "fedapay" if FEDAPAY_ENABLED else "manual_momo",
-        "fedapay_enabled": FEDAPAY_ENABLED,
-        "fedapay_environment": FEDAPAY_ENV if FEDAPAY_ENABLED else None,
-        "currency": "XOF",
-    }
+async def get_payment_config(country: str = ""):
+    return _regional_payment_config(country)
 
 
 @app.post("/api/subscription/checkout")
@@ -9551,7 +9622,9 @@ async def subscription_checkout(
     payload_in: CheckoutPayload,
     payload: dict = Depends(get_current_user_payload),
 ):
-    plan = next((p for p in _canonical_subscription_plans() if p["id"] == payload_in.tier.lower()), None)
+    country = _payment_country(payload_in.country)
+    config = _regional_payment_config(country)
+    plan = next((p for p in _regional_plans(country) if p["id"] == payload_in.tier.lower()), None)
     if not plan:
         raise HTTPException(status_code=400, detail="Plan inconnu")
 
@@ -9560,6 +9633,13 @@ async def subscription_checkout(
         raise HTTPException(status_code=404, detail="Utilisateur introuvable")
 
     journey_id = journey_key(payload_in.journey_token)
+    if country in EUROPE_PAYMENT_COUNTRIES:
+        if not config["enabled"]:
+            raise HTTPException(status_code=503, detail="Les paiements en euros seront disponibles prochainement.")
+        if not payload_in.payer_name.strip():
+            raise HTTPException(status_code=422, detail="Nom du payeur requis.")
+        return await _create_wero_subscription_request(
+            user, plan, country, payload_in.payer_name, payload_in.phone, journey_id)
     if FEDAPAY_ENABLED:
         return await _create_fedapay_subscription_payment(
             user,
@@ -10354,6 +10434,8 @@ async def admin_approve_subscription_request(
             detail="Paiement FedaPay non verifie : l'activation manuelle est bloquee pour cette demande.",
         )
 
+    if req.get("payment_provider") == "manual_wero" and not req.get("customer_declared_at"):
+        raise HTTPException(status_code=409, detail="Le client doit déclarer son paiement avant la vérification bancaire.")
     plan = next((p for p in SUBSCRIPTION_PLANS if p["id"] == req["plan_id"]), None)
     duration_days = plan["duration_days"] if plan else 30
     expires_at = _compute_expiry(duration_days)
@@ -12593,8 +12675,8 @@ async def create_share_artwork(
 # ─── Plans (alias) ────────────────────────────────────────────────────────
 
 @app.get("/api/plans")
-async def get_plans_alias():
-    return _canonical_subscription_plans()
+async def get_plans_alias(country: str = ""):
+    return _regional_plans(country)
 
 
 # ─── Parrainage ───────────────────────────────────────────────────────────
