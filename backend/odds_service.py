@@ -2589,20 +2589,29 @@ async def refresh_montante_quote_window(db):
             except Exception as exc:
                 errors += 1
                 logger.warning("Montante quote window unavailable (%s)",type(exc).__name__)
-    merged = []; updated = 0
-    for row in matches:
+    # Send only refreshed quote fields, not the entire multisport catalogue.
+    # The cache revision guards positional indexes against a concurrent full
+    # refresh or another quote writer; the catalogue and its freshness stay intact.
+    patch = {}; updated = 0
+    for index, row in enumerate(matches):
         fresh = incoming.get(str(row.get("id")))
         if fresh and fresh.get("home_team")==row.get("home_team") and fresh.get("away_team")==row.get("away_team"):
             item = _merge_market_quotes(row,fresh)
-            if _result_dt(fresh.get("commence_time")):item["commence_time"]=fresh["commence_time"]
-            merged.append(item);updated += 1
-        else:merged.append(row)
+            before = len(patch)
+            if item.get("bookmakers") != row.get("bookmakers"):
+                patch[f"data.{index}.bookmakers"] = item["bookmakers"]
+            if _result_dt(fresh.get("commence_time")) and fresh["commence_time"] != row.get("commence_time"):
+                patch[f"data.{index}.commence_time"] = fresh["commence_time"]
+            if len(patch) > before:
+                updated += 1
     written = None
-    if updated:
+    if patch:
+        patch["montante_quotes_updated_at"] = now.isoformat()
         written = await db.odds_cache.update_one({"_id":"all_matches","updated_at":cache.get("updated_at"),
             "montante_quotes_updated_at":cache.get("montante_quotes_updated_at")},
-            {"$set":{"data":merged,"montante_quotes_updated_at":now.isoformat()}})
+            {"$set":patch})
     report = {"checked":checked,"checked_at":now.isoformat(),"sports_requested":jobs[:2],
-        "updated_events":updated if written and written.modified_count else 0,"events_preserved":len(matches),"errors":errors}
+        "updated_events":updated if written and written.modified_count else 0,"events_preserved":len(matches),"errors":errors,
+        "cache_conflict":bool(written is not None and not written.matched_count)}
     await db.scores_cache.update_one({"_id":"montante_quote_rotation"},{"$set":report},upsert=True)
     return report
