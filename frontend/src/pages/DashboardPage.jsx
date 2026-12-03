@@ -31,7 +31,7 @@ function discoveryEvent(event, surface) {
 }
 
 
-function FreeDiscoveryPanel({ user, lastUpdate, onUpgrade, compact = false }) {
+function FreeDiscoveryPanel({ user, onUpgrade, compact = false }) {
   const { language } = useLanguage();
   const words = discoveryCopy(language);
   const owner = user?.id || "anonymous";
@@ -49,14 +49,14 @@ function FreeDiscoveryPanel({ user, lastUpdate, onUpgrade, compact = false }) {
     let active = true;
     const controller = new AbortController();
     setError(false);
-    api.get("/discovery", { signal: controller.signal, timeout: 15000 }).then(response => {
+    api.get("/discovery", { params: { compact }, signal: controller.signal, timeout: 15000 }).then(response => {
       if (!active) return;
       if (!Array.isArray(response.data?.items)) throw new Error("Invalid discovery payload");
       setState({ owner, data: response.data });
       if (user?.id && !response.data.paid) discoveryEvent("view", "dashboard");
     }).catch(() => { if (active && !controller.signal.aborted) setError(true); });
     return () => { active = false; controller.abort(); };
-  }, [owner, user?.id, lastUpdate, retry]);
+  }, [owner, user?.id, compact, retry]);
   if (data?.paid || user?.is_admin) return null;
   const upgrade = () => { if (user?.id) discoveryEvent("upgrade_click", "dashboard"); onUpgrade(); };
   const items = data?.items || [];
@@ -1569,7 +1569,7 @@ export function MatchCataloguePage() {
         </Card>
 
         <SavedSearches />
-        <FreeDiscoveryPanel user={user} lastUpdate={lastUpdate} onUpgrade={() => navigate("/app/abonnement")} />
+        <FreeDiscoveryPanel user={user} onUpgrade={() => navigate("/app/abonnement")} />
 
         <details className="rounded-2xl border border-orange-100 bg-gradient-to-r from-orange-50/70 to-white" data-testid="dashboard-featured">
           <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center gap-2 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 sm:px-5 [&::-webkit-details-marker]:hidden">
@@ -1901,7 +1901,7 @@ function HomeFollowRows({rows}){
  return <div className="grid gap-3 sm:grid-cols-2">{rows.map((row,index)=><Link key={row.id||index} to={`/app/match/${encodeURIComponent(row.match_id||row.id)}`} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 transition-colors hover:border-orange-300" data-testid="home-follow-row"><p className="text-xs text-slate-500">{i18n.formatDate(row.commence_time,{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</p><h3 className="mt-2 break-words text-sm font-extrabold leading-6 text-slate-900"><bdi>{row.home_team} · {row.away_team}</bdi></h3><p className="mt-2 break-words text-sm font-semibold text-orange-700"><bdi>{i18n.bet(row.pick)}</bdi></p><div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs"><span className="text-slate-500">{w.initialOdds} <bdi className="font-mono font-bold">{row.pick_odds??'—'}</bdi></span><span className={`rounded-full px-2 py-1 font-bold ${row.result==='won'?'bg-emerald-50 text-emerald-700':row.result==='lost'?'bg-rose-50 text-rose-700':'bg-slate-100 text-slate-600'}`}>{row.result==='won'?w.won:row.result==='lost'?w.lost:row.result==='void'?w.void:w.pending}</span></div></Link>)}</div>;
 }
 function ExperienceHome(){
- const {user}=useAuth();const w=useExperienceCopy();const i18n=usePageLanguage();const navigate=useNavigate();const {matches:sourceMatches,loading,error,lastUpdate,refresh}=useRealtimeMatches();const media=useDashboardMedia();const matches=useMemo(()=>sourceMatches.map(match=>attachDashboardMedia(match,media)),[sourceMatches,media]);const {preferences}=useExperiencePreferences();const follows=useFollowedPicks();const [now,setNow]=useState(Date.now());
+ const {user}=useAuth();const w=useExperienceCopy();const i18n=usePageLanguage();const navigate=useNavigate();const {matches:sourceMatches,loading,error,refresh}=useRealtimeMatches();const media=useDashboardMedia();const matches=useMemo(()=>sourceMatches.map(match=>attachDashboardMedia(match,media)),[sourceMatches,media]);const {preferences}=useExperiencePreferences();const follows=useFollowedPicks();const [now,setNow]=useState(Date.now());
  useExperienceEvent('home');
  useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),60000);return()=>window.clearInterval(timer);},[]);
  const upcoming=useMemo(()=>matches.filter(m=>upcomingHomeMatch(m,now)).sort((a,b)=>new Date(a.commence_time)-new Date(b.commence_time)),[matches,now]);
@@ -1919,7 +1919,7 @@ function ExperienceHome(){
    <div className="wp-overview-strip">{[[loading?'—':counts.total,w.selections,Layers],[loading?'—':upcoming.length,w.upcoming,CalendarDays],[follows?.loading?'—':rows.filter(r=>r.state!=='resolved').length,w.follow,Bookmark]].map(([value,label,Icon],i)=><div key={i}><span className="wp-overview-icon"><Icon className="h-5 w-5" aria-hidden="true"/></span><div><strong>{value}</strong><p>{label}</p></div></div>)}</div>
    {error&&<div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-900"><span>{w.error}</span><button type="button" onClick={()=>refresh().catch(()=>{})} className="min-h-11 px-3 font-bold" aria-label={i18n.t('Actualiser')}><RefreshCw className="h-4 w-4"/></button></div>}
    <div className="wp-home-grid"><div className="wp-home-main">
-     {!paid&&<FreeDiscoveryPanel compact user={user} lastUpdate={lastUpdate} onUpgrade={()=>navigate('/app/abonnement')}/>}
+     {!paid&&<FreeDiscoveryPanel compact user={user} onUpgrade={()=>navigate('/app/abonnement')}/>}
      {(paid||preferences.sports.length>0||preferences.leagues.length>0)&&<section><HomeSectionTitle title={preferences.sports.length||preferences.leagues.length?w.forYou:w.upcoming} to="/app/aujourdhui"/><div className="mt-4">{loading&&!matches.length?<div className="wp-home-cards">{[1,2,3,4].map(i=><Skeleton key={i} className="h-80 rounded-2xl"/>)}</div>:preferred.length?<div className="wp-home-cards">{preferred.map(match=><MatchCard key={match.id} match={match} isFree={!paid} isAdmin={Boolean(user?.is_admin)} onUpgrade={()=>navigate('/app/abonnement')}/>)}</div>:<p className="rounded-2xl bg-white p-5 text-sm leading-6 text-slate-500">{w.emptyMatches}</p>}</div></section>}
      <div className="grid gap-4 sm:grid-cols-2"><ExperienceTool to="/app/combines" title={w.combos} text={w.comboIntro} icon={Layers}/><ExperienceTool to="/app/explorer" title={w.explore} text={w.exploreIntro} icon={SlidersHorizontal}/></div>
    </div><aside className="wp-home-rail" aria-label={w.follow}>

@@ -23,6 +23,7 @@ import unicodedata
 import ipaddress
 import csv
 import io
+from itertools import islice
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Optional, List, Dict
@@ -8467,7 +8468,9 @@ async def _keep_catalogue_warm():
         started = time.monotonic()
         cold = not _prediction_cache["matches"]
         try:
-            await _get_prediction_snapshot()
+            snapshot = await _get_prediction_snapshot()
+            if snapshot["matches"]:
+                await _discovery_manifest(dict(snapshot))
             if cold:
                 logging.getLogger("winpulse.catalogue").info(
                     "Catalogue warmup completed in %.0f ms", (time.monotonic()-started)*1000)
@@ -8698,7 +8701,9 @@ def _log_dashboard_builder_coverage(matches, predictions):
 @app.get("/api/matches")
 async def get_matches(response: Response, payload: Optional[dict] = Depends(get_optional_user_payload), compact: bool = False):
     started = time.monotonic()
-    snapshot, cache_mode = await _catalogue_snapshot(compact)
+    (snapshot, cache_mode), is_paid = await asyncio.gather(
+        _catalogue_snapshot(compact), _has_paid_access(payload),
+    )
     prepared = time.monotonic()
     matches = [m for m in snapshot["matches"] if not _match_is_finished(m)]
     predictions = _apply_calibration(
@@ -8706,12 +8711,12 @@ async def get_matches(response: Response, payload: Optional[dict] = Depends(get_
         snapshot["calibration"],
     )
     pred_by_id = {p.get("match_id"): p for p in predictions}
-    is_paid = await _has_paid_access(payload)
     manifest = await _discovery_manifest(snapshot) if not is_paid else {}
+    access_prepared = time.monotonic()
     builder_analyses = {_discovery_match_id(p): p for p in snapshot["predictions"]} if is_paid else {}
     now = datetime.now(timezone.utc)
     merged = []
-    for i, m in enumerate(matches):
+    for m in matches:
         pred = dict(pred_by_id.get(m.get("id"), {}))
         # Métadonnée publique pour compter les vrais picks, même après masquage
         # Pro. Un match sans sélection ne doit pas augmenter le compteur.
@@ -12127,8 +12132,10 @@ async def _discovery_manifest(snapshot):
                 else:
                     retired.append(item)
             seen = {item["match_id"] for item in entries + archived + retired}
-            additions = [item for item in _discovery_candidates(snapshot, now) if item["match_id"] not in seen]
-            entries += additions[:max(0, FREE_DAILY_PICK_LIMIT-len(entries))]
+            remaining = FREE_DAILY_PICK_LIMIT - len(entries)
+            if remaining > 0:
+                additions = (item for item in _discovery_candidates(snapshot, now) if item["match_id"] not in seen)
+                entries.extend(islice(additions, remaining))
             if doc is not None and entries == previous:
                 return _remember_discovery_manifest(snapshot, now, day, doc, live)
             values = {"entries":entries, "archive":archived + retired,
@@ -12140,7 +12147,10 @@ async def _discovery_manifest(snapshot):
                 except DuplicateKeyError:
                     pass
             else:
-                await db.free_daily_picks.update_one({"_id":day,"entries":previous}, {"$set":values})
+                update = {"$set": {key: value for key, value in values.items() if key != "archive"}}
+                if retired:
+                    update["$push"] = {"archive": {"$each": retired}}
+                await db.free_daily_picks.update_one({"_id": day, "entries": previous}, update)
         doc = await db.free_daily_picks.find_one({"_id":day})
         return doc or {"_id":day,"entries":[],"archive":[]}
 
@@ -12173,40 +12183,49 @@ def _discovery_prediction(prediction, manifest, paid=False):
 
 
 @app.get("/api/discovery")
-async def get_free_discovery(payload: Optional[dict] = Depends(get_optional_user_payload)):
-    snapshot = await _get_prediction_snapshot()
-    paid = await _has_paid_access(payload)
+async def get_free_discovery(payload: Optional[dict] = Depends(get_optional_user_payload), compact: bool = False):
+    (snapshot, _), paid = await asyncio.gather(_catalogue_snapshot(True), _has_paid_access(payload))
     manifest = await _discovery_manifest(snapshot)
-    items = []
-    for entry in manifest.get("entries",[]):
-        prediction = _discovery_prediction(entry["prediction"],manifest)
-        # Only confirmed outcomes for exactly the frozen pick and market are displayed.
+
+    async def resolve_entry(entry):
+        prediction = _discovery_prediction(entry["prediction"], manifest)
+        # Match the exact frozen pick and market when displaying a confirmed outcome.
         row = await db.predictions_history.find_one({
-            "signature":_pick_signature(entry["match_id"], prediction.get("pick", "")),
-            "market":prediction.get("market"), "result":{"$in":["won","lost","void"]}})
-        items.append({**entry["match"], "id":entry["match_id"], "prediction":prediction,
-                      "result":row.get("result") if row else "pending"})
-    free_ids = {item["match_id"] for item in manifest.get("entries",[])}
-    available = [p for p in snapshot.get("predictions",[]) if p.get("pick") and not p.get("is_finished")]
+            "signature": _pick_signature(entry["match_id"], prediction.get("pick", "")),
+            "market": prediction.get("market"),
+            "result": {"$in": ["won", "lost", "void"]},
+        }, {"_id": 0, "result": 1})
+        return {**entry["match"], "id": entry["match_id"], "prediction": prediction,
+                "result": row.get("result") if row else "pending"}
+
+    entries = manifest.get("entries", [])
+    items = list(await asyncio.gather(*(resolve_entry(entry) for entry in entries)))
+    free_ids = {item["match_id"] for item in entries}
+    available = [p for p in snapshot.get("predictions", []) if p.get("pick") and not p.get("is_finished")]
     preview = []
-    for match in snapshot.get("matches",[]):
-        identity = _discovery_match_id(match)
-        if identity in free_ids or _match_is_finished(match):
-            continue
-        pred = next((p for p in available if _discovery_match_id(p)==identity),None)
-        if pred:
-            preview.append({**_discovery_metadata(match),"id":identity,
-                            "prediction":_lock_prediction_for_free(pred)})
-        if len(preview)==3:
-            break
-    try:
-        items=await asyncio.wait_for(enrich_match_badges(db,items),timeout=4)
-        preview=await asyncio.wait_for(enrich_match_badges(db,preview),timeout=4)
-    except Exception:
-        pass  # Optional metadata only; never alter the frozen free picks.
-    return {"date":manifest["_id"],"timezone":"Africa/Porto-Novo","limit":FREE_DAILY_PICK_LIMIT,
-            "mode":"rolling_upcoming","horizon_hours":48,"paid":paid,"items":items,"preview":preview,
-            "locked_count":sum(_discovery_match_id(p) not in free_ids for p in available)}
+    if not compact:
+        available_by_id = {}
+        for prediction in available:
+            available_by_id.setdefault(_discovery_match_id(prediction), prediction)
+        for match in snapshot.get("matches", []):
+            identity = _discovery_match_id(match)
+            prediction = available_by_id.get(identity)
+            if not prediction or identity in free_ids or _match_is_finished(match):
+                continue
+            preview.append({**_discovery_metadata(match), "id": identity,
+                            "prediction": _lock_prediction_for_free(prediction)})
+            if len(preview) == 3:
+                break
+
+    if items or preview:
+        try:
+            enriched = await asyncio.wait_for(enrich_match_badges(db, items + preview), timeout=1 if compact else 4)
+            items, preview = enriched[:len(items)], enriched[len(items):]
+        except Exception:
+            pass  # The selections remain available if optional badges time out.
+    return {"date": manifest["_id"], "timezone": "Africa/Porto-Novo", "limit": FREE_DAILY_PICK_LIMIT,
+            "mode": "rolling_upcoming", "horizon_hours": 48, "paid": paid, "items": items, "preview": preview,
+            "locked_count": sum(_discovery_match_id(p) not in free_ids for p in available)}
 
 
 class DiscoveryEventRequest(BaseModel):
