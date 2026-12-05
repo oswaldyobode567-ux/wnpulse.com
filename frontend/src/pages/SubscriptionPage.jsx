@@ -28,14 +28,14 @@ export default function SubscriptionPage() {
     user, refresh
   } = useAuth();
   useEffect(() => { trackJourney("pro"); }, []);
-  const [country, setCountry] = usePaymentCountry();
+  const [country, setCountry, detectingCountry] = usePaymentCountry();
   const { config: paymentConfig, loading: countryLoading } = useRegionalPaymentConfig(country);
   const regionPrice = regionalPrice(country, paymentConfig);
   const isEurope = regionPrice.currency === "EUR";
   const [declared, setDeclared] = useState(false);
   const [manualPayment, setManualPayment] = useState(null);
   const countries = countryOptions(i18n.locale);
-  const amountText = isEurope
+  const amountText = detectingCountry || countryLoading ? i18n.t("Chargement…") : isEurope
     ? i18n.formatNumber(regionPrice.amount, { style: "currency", currency: "EUR", maximumFractionDigits: 0 })
     : `${formatXof(i18n, regionPrice.amount)} FCFA`;
   useEffect(() => {
@@ -154,13 +154,26 @@ export default function SubscriptionPage() {
     } catch { setPaymentError("La déclaration n’a pas pu être enregistrée. Réessaie."); }
     finally { setSubmitting(false); }
   };
-  const paymentCountryField = id => <div>
+  const [editingCountry, setEditingCountry] = useState(false);
+  const paymentCountryField = id => {
+    if (detectingCountry) return <p role="status">{i18n.t("Détection du pays de paiement…")}</p>;
+    if (country && !editingCountry) return <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-700">
+      <span>{i18n.t("Pays de paiement")} · <strong>{countries.find(item => item.code === country)?.name || country}</strong></span>
+      <button type="button" className="min-h-11 px-2 font-semibold underline" disabled={submitting}
+        onClick={() => setEditingCountry(true)}>{i18n.t("Modifier")}</button>
+    </div>;
+    return <div>
     <label htmlFor={id} className="mb-2 block text-sm font-bold text-slate-800">{i18n.t("Pays de paiement")}</label>
-    <select id={id} value={country} disabled={submitting} onChange={event => selectCountry(event.target.value)} className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900">
+    <select id={id} value={country} disabled={submitting} onChange={event => {
+      if (!event.target.value) return;
+      selectCountry(event.target.value);
+      setEditingCountry(false);
+    }} className="min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900">
       <option value="">{i18n.t("Choisis ton pays")}</option>
       {countries.map(item => <option key={item.code} value={item.code}>{item.name}</option>)}
     </select>
   </div>;
+  };
   const europePaymentNotice = <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700" data-testid="europe-payment-options">
     <h3 className="font-bold text-slate-900">{i18n.t("Paiement en euros")}</h3>
     <p>{country === "FR" ? i18n.t("Wero · validation manuelle") : i18n.t("Carte bancaire · activation à venir")}</p>

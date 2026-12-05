@@ -7,10 +7,11 @@ export const PAYMENT_COUNTRIES = [...new Set([...AFRICAN_COUNTRIES, ...EUROPEAN_
 const COUNTRY_KEY = "wnpulse_payment_country";
 const CHANGE_EVENT = "wnpulse-payment-country";
 let visitorRequest;
+let detectedCountry = "";
 
 function savedCountry() {
   try {
-    const country = localStorage.getItem(COUNTRY_KEY);
+    const country = sessionStorage.getItem(COUNTRY_KEY);
     return PAYMENT_COUNTRIES.includes(country) ? country : "";
   } catch { return ""; }
 }
@@ -24,7 +25,8 @@ export function visitorRegion() {
         const response = await fetch("/api/visitor-region", { signal: controller.signal, cache: "no-store" });
         if (!response.ok) return {};
         const data = await response.json();
-        return typeof data.country === "string" ? data : {};
+        detectedCountry = PAYMENT_COUNTRIES.includes(data.country) ? data.country : "";
+        return data;
       } catch { return {}; }
       finally { clearTimeout(timer); }
     })();
@@ -33,14 +35,16 @@ export function visitorRegion() {
 }
 
 export function usePaymentCountry() {
-  const [country, updateCountry] = useState(savedCountry);
+  const [country, updateCountry] = useState(() => savedCountry() || detectedCountry);
+  const [detecting, setDetecting] = useState(() => !savedCountry() && !detectedCountry);
   useEffect(() => {
     let active = true;
     visitorRegion().then(data => {
-      if (!active || savedCountry()) return;
-      if (PAYMENT_COUNTRIES.includes(data.country)) updateCountry(data.country);
+      if (!active) return;
+      setDetecting(false);
+      if (!savedCountry() && PAYMENT_COUNTRIES.includes(data.country)) updateCountry(data.country);
     });
-    const sync = () => updateCountry(savedCountry());
+    const sync = event => updateCountry(event.detail || savedCountry() || detectedCountry);
     window.addEventListener(CHANGE_EVENT, sync);
     const storage = event => { if (event.key === COUNTRY_KEY) sync(); };
     window.addEventListener("storage", storage);
@@ -53,10 +57,10 @@ export function usePaymentCountry() {
   const setCountry = value => {
     if (!PAYMENT_COUNTRIES.includes(value)) return;
     updateCountry(value);
-    try { localStorage.setItem(COUNTRY_KEY, value); } catch { /* In-memory selection stays usable. */ }
-    window.dispatchEvent(new Event(CHANGE_EVENT));
+    try { sessionStorage.setItem(COUNTRY_KEY, value); } catch { /* In-memory selection stays usable. */ }
+    window.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: value }));
   };
-  return [country, setCountry];
+  return [country, setCountry, detecting && !country];
 }
 
 export function useRegionalPaymentConfig(country) {

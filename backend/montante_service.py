@@ -11,7 +11,7 @@ import uuid
 
 
 class MontanteService:
-    VERSION = "3.1.0"
+    VERSION = "3.2.0"
 
     def __init__(
         self,
@@ -34,6 +34,8 @@ class MontanteService:
         self.days = days
         self.max_picks_per_day = max_picks_per_day
         self.min_confidence = min_confidence
+        self.fallback_confidence = min(0.65, min_confidence)
+        self.minimum_pair_probability = min_confidence ** 2
         self.min_odds = min_odds
         self.max_odds = max_odds
         self.min_edge = min_edge
@@ -131,14 +133,19 @@ class MontanteService:
                 if candidate and self._qualifies(candidate):
                     candidates.append(candidate)
         # Keep one candidate per event. Diversity is never a reason to add a weak pick.
+        def event_rank(item):
+            return item["model_probability"] >= self.min_confidence, self._rank(item)
+
         by_event = {}
         for item in candidates:
             current = by_event.get(item["event_id"])
-            if current is None or self._rank(item) > self._rank(current):
+            if current is None or event_rank(item) > event_rank(current):
                 by_event[item["event_id"]] = item
-        self.last_eligible = self._clone(sorted(by_event.values(), key=self._rank, reverse=True))
+        self.last_eligible = self._clone(sorted(by_event.values(), key=event_rank, reverse=True))
         pool = self.last_eligible[:40]
         self.last_diagnostic["eligible"] = len(by_event)
+        self.last_diagnostic["fallback_min_probability"] = self.fallback_confidence
+        self.last_diagnostic["minimum_pair_probability"] = round(self.minimum_pair_probability, 4)
         pairs = []
         for a, b in combinations(pool, 2):
             teams_a = {self._name(a["home_team"]), self._name(a["away_team"])}
@@ -148,11 +155,21 @@ class MontanteService:
             if not set(a["verified_bookmakers"]).intersection(b["verified_bookmakers"]):
                 self._reject("no_common_bookmaker_at_displayed_odds")
                 continue
+            joint_win = a["model_probability"] * b["model_probability"]
+            if joint_win + 1e-9 < self.minimum_pair_probability:
+                self._reject("pair_probability_below_threshold")
+                continue
             same_league = bool(a.get("sport_key") and a["sport_key"] == b.get("sport_key"))
             # A ranking penalty, NOT a claimed estimate of correlation or adjusted probability.
             pair_score = .6 * min(a["selection_score"], b["selection_score"]) + .4 * (
                 a["selection_score"] + b["selection_score"]) / 2 - (2.0 if same_league else 0)
-            pairs.append((pair_score, a["model_probability"] * b["model_probability"], a, b))
+            pairs.append((pair_score, joint_win, a, b))
+        preferred = [
+            pair for pair in pairs
+            if min(pair[2]["model_probability"], pair[3]["model_probability"]) >= self.min_confidence
+        ]
+        if preferred:
+            pairs = preferred
         self.last_observation = {"selector_version": self.VERSION, "recorded_at": self._now(),
             "contenders": sorted(candidates, key=self._rank, reverse=True)[:20],
             "selected": [], "baseline_pair": [], "baseline_policy": "legacy_score_on_same_v3_eligible_pool"}
@@ -167,6 +184,7 @@ class MontanteService:
         self.last_observation["selected"] = self._clone(selected)
         self.last_observation["baseline_pair"] = self._clone(list(baseline[2:]))
         self.last_diagnostic["selected"] = 2
+        self.last_diagnostic["fallback_used"] = not bool(preferred)
         return selected
 
     @staticmethod
@@ -566,7 +584,7 @@ class MontanteService:
             "verified_bookmakers": sorted(book for book, price in evidence["quoted_books"].items() if abs(odds-price) <= .005)}
 
     def _qualifies(self, item: Dict[str, Any]) -> bool:
-        if item["model_probability"] < self.min_confidence:
+        if item["model_probability"] < self.fallback_confidence:
             self._reject("unconditional_win_probability_below_threshold"); return False
         if item["stability_score"] < self.min_stability:
             self._reject("sources_too_disperse"); return False
