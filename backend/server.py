@@ -9003,6 +9003,29 @@ SUBSCRIPTION_PLANS = [
 ]
 
 
+WEEKLY_FEDAPAY_PLAN = {
+    **SUBSCRIPTION_PLANS[0],
+    "id": "pro-weekly",
+    "name": "WinPulse Pro · 7 jours",
+    "price": 2000,
+    "price_fcfa": 2000,
+    "price_xof": 2000,
+    "duration_days": 7,
+    "period": "semaine",
+}
+
+
+def _fedapay_weekly_available(country):
+    enabled_countries = {
+        code.strip().upper() for code in os.getenv("FEDAPAY_WEEKLY_COUNTRIES", "").split(",")
+    }
+    return (
+        country in AFRICA_PAYMENT_COUNTRIES
+        and country in enabled_countries
+        and _fedapay_configured()
+    )
+
+
 def _canonical_subscription_plans() -> list:
     """Retourne toujours le tarif public officiel, même si une ancienne donnée est réintroduite ailleurs."""
     return [
@@ -9031,7 +9054,9 @@ def _regional_plans(country=""):
     country = _payment_country(country)
     plans = _canonical_subscription_plans()
     if country not in EUROPE_PAYMENT_COUNTRIES:
-        return [{**plan, "currency": "XOF", "amount_minor": 10500} for plan in plans]
+        if _fedapay_weekly_available(country):
+            plans = [WEEKLY_FEDAPAY_PLAN, *plans]
+        return [{**plan, "currency": "XOF", "amount_minor": plan["price_xof"]} for plan in plans]
     return [
         {**{key: value for key, value in plan.items() if key not in {"price_fcfa", "price_xof"}},
          "price": 25, "currency": "EUR", "amount_minor": 2500}
@@ -9049,9 +9074,11 @@ def _regional_payment_config(country=""):
             and bool(os.environ.get("WERO_RECIPIENT_NAME", "").strip())
         )
         return {"country": country, "currency": "EUR", "amount_minor": 2500,
-                "duration_days": 30, "provider": "manual_wero" if ready else None,
+                "duration_days": 30, "plan_id": "pro", "provider": "manual_wero" if ready else None,
                 "enabled": ready, "fedapay_enabled": False, "stripe_enabled": False}
-    return {"country": country, "currency": "XOF", "amount_minor": 10500, "duration_days": 30,
+    plan = _regional_plans(country)[0]
+    return {"country": country, "currency": "XOF", "amount_minor": plan["amount_minor"],
+            "duration_days": plan["duration_days"], "plan_id": plan["id"],
             "provider": "fedapay" if FEDAPAY_ENABLED else "manual_momo",
             "enabled": True, "fedapay_enabled": FEDAPAY_ENABLED,
             "fedapay_environment": FEDAPAY_ENV if FEDAPAY_ENABLED else None,
@@ -9351,7 +9378,7 @@ async def _activate_verified_fedapay_payment(transaction: Dict) -> Dict:
     if req.get("fedapay_transaction_id") is not None and str(req.get("fedapay_transaction_id")) != str(tx_id):
         raise HTTPException(status_code=409, detail="ID de transaction FedaPay incoherent")
 
-    plan = next((p for p in SUBSCRIPTION_PLANS if p["id"] == req.get("plan_id")), None)
+    plan = next((p for p in [*SUBSCRIPTION_PLANS, WEEKLY_FEDAPAY_PLAN] if p["id"] == req.get("plan_id")), None)
     if not plan:
         raise HTTPException(status_code=409, detail="Plan d'abonnement introuvable")
 
@@ -9425,9 +9452,8 @@ async def _activate_verified_fedapay_payment(transaction: Dict) -> Dict:
     await db.users.update_one(
         {"id": req["user_id"]},
         {"$set": {
-            "subscription": req["plan_id"],
-            "subscription_expires_at": activation_expires_at,
-        }},
+            "subscription": "pro" if plan["id"] == WEEKLY_FEDAPAY_PLAN["id"] else plan["id"],
+        }, "$max": {"subscription_expires_at": activation_expires_at}},
     )
 
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -9488,6 +9514,7 @@ async def _create_fedapay_subscription_payment(
         "plan_id": plan["id"],
         "plan_name": plan["name"],
         "amount_fcfa": int(plan["price_fcfa"]),
+        "duration_days": plan["duration_days"],
         "currency": "XOF",
         "payer_phone": (payer_phone or "").strip(),
         "payer_name": (payer_name or "").strip(),
@@ -10969,13 +10996,25 @@ async def _montante_choose_pair(state: Dict, preview: bool = False) -> Dict:
         status = {}
     diagnostic["odds_cache_updated_at"] = status.get("updated_at")
     diagnostic["odds_cache_hard_stale"] = status.get("hard_stale")
-    stats = dict(await get_real_stats_map(db, matches) or {})
-    stats["__hybrid_models__"] = await _get_hybrid_registry()
-    analysis_matches = selector.fresh_analysis_matches(matches)
-    diagnostic["events_with_recent_sources"] = sum(len(m.get("bookmakers") or []) >= MONTANTE_MIN_BOOKS for m in analysis_matches)
-    predictions = await _run_analysis(analyze_all, analysis_matches, real_stats_map=stats)
-    raw_by_id = {str(m.get("id") or m.get("match_id")): m for m in matches if isinstance(m, dict)}
     previously_used = {str(p.get("match_id")) for h in state.get("history", []) for p in h.get("picks", []) if p.get("match_id")}
+    raw_by_id = {}
+    for match in matches:
+        if not isinstance(match, dict) or match.get("completed") or match.get("is_finished"):
+            continue
+        match_id = str(match.get("id") or match.get("match_id") or "")
+        start = _parse_iso(match.get("commence_time"))
+        if match_id and match_id not in previously_used and start and now + timedelta(minutes=5) <= start <= now + timedelta(hours=72):
+            raw_by_id[match_id] = match
+    analysis_matches = [
+        match for match in selector.fresh_analysis_matches(raw_by_id.values())
+        if len(match.get("bookmakers") or []) >= MONTANTE_MIN_BOOKS
+    ]
+    diagnostic["events_with_recent_sources"] = len(analysis_matches)
+    real_stats, hybrid_models = await asyncio.gather(
+        get_real_stats_map(db, analysis_matches), _get_hybrid_registry(),
+    )
+    stats = {**(real_stats or {}), "__hybrid_models__": hybrid_models}
+    predictions = await _run_analysis(analyze_all, analysis_matches, real_stats_map=stats)
     candidates = []
     for prediction in predictions:
         if not isinstance(prediction, dict):
@@ -10983,9 +11022,7 @@ async def _montante_choose_pair(state: Dict, preview: bool = False) -> Dict:
         match_id = str(prediction.get("match_id") or "")
         raw = raw_by_id.get(match_id)
         start = _parse_iso(prediction.get("commence_time"))
-        if not raw or match_id in previously_used or not start or not now + timedelta(minutes=5) <= start <= now + timedelta(hours=72):
-            continue
-        if raw.get("completed") or raw.get("is_finished"):
+        if not raw or not start or not now + timedelta(minutes=5) <= start <= now + timedelta(hours=72):
             continue
         # Keep official predictions unchanged; attach observed odds only for checks.
         candidate = dict(prediction)
@@ -11402,8 +11439,12 @@ _montante_quote_task = None
 
 async def _scheduled_montante_quote_refresh():
     async def run():
-        return await asyncio.wait_for(refresh_montante_quote_window(db),timeout=40)
-    return await _run_with_scheduler_lease("montante_quote_window",run,lease_seconds=90)
+        try:
+            return await asyncio.wait_for(refresh_montante_quote_window(db), timeout=75)
+        except asyncio.TimeoutError:
+            logging.getLogger("winpulse.montante").warning("Quote window timed out before completion")
+            return {"status": "timeout"}
+    return await _run_with_scheduler_lease("montante_quote_window", run, lease_seconds=90)
 
 
 def _queue_montante_quote_refresh():
@@ -15322,7 +15363,11 @@ async def _run_daily_health_audit() -> Dict:
         })
         mismatched_pending = await db.subscription_requests.count_documents({
             "status": {"$in": ["pending", "processing"]},
-            "amount_fcfa": {"$ne": WINPULSE_MONTHLY_PRICE_XOF},
+            "payment_provider": {"$ne": "manual_wero"},
+            "$nor": [
+                {"plan_id": "pro", "amount_fcfa": WINPULSE_MONTHLY_PRICE_XOF},
+                {"plan_id": WEEKLY_FEDAPAY_PLAN["id"], "amount_fcfa": WEEKLY_FEDAPAY_PLAN["price_fcfa"]},
+            ],
         })
         if mismatched_pending:
             checks.append(_health_result(

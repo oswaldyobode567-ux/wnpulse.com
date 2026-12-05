@@ -1,0 +1,49 @@
+import ast
+import os
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+
+class WeeklyFedaPayTests(unittest.TestCase):
+    def setUp(self):
+        tree = ast.parse((Path(__file__).parents[1] / "server.py").read_text())
+        names = {
+            "WINPULSE_MONTHLY_PRICE_XOF", "SUBSCRIPTION_PLANS", "WEEKLY_FEDAPAY_PLAN",
+            "EUROPE_PAYMENT_COUNTRIES", "AFRICA_PAYMENT_COUNTRIES", "_payment_country",
+            "_canonical_subscription_plans", "_fedapay_weekly_available", "_regional_plans",
+            "_regional_payment_config", "_fedapay_configured",
+        }
+        nodes = [
+            node for node in tree.body
+            if (isinstance(node, ast.FunctionDef) and node.name in names)
+            or (isinstance(node, ast.Assign) and any(
+                isinstance(target, ast.Name) and target.id in names for target in node.targets
+            ))
+        ]
+        self.scope = {
+            "os": os, "FEDAPAY_ENABLED": True, "FEDAPAY_ENV": "sandbox",
+            "FEDAPAY_SECRET_KEY": "test-key",
+        }
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "payment-config", "exec"), self.scope)
+
+    @patch.dict(os.environ, {"FEDAPAY_WEEKLY_COUNTRIES": " bj, TG, FR "})
+    def test_weekly_plan_is_only_available_in_configured_african_countries(self):
+        config = self.scope["_regional_payment_config"]
+        get_plans = self.scope["_regional_plans"]
+        for country in ("BJ", "TG"):
+            offer = config(country)
+            self.assertEqual((offer["plan_id"], offer["amount_minor"], offer["duration_days"]),
+                             ("pro-weekly", 2000, 7))
+            weekly, monthly = get_plans(country)
+            self.assertEqual(weekly["price_fcfa"], 2000)
+            self.assertEqual(monthly["price_fcfa"], 10500)
+        self.assertEqual(config("ML")["plan_id"], "pro")
+        self.assertEqual(config("FR")["currency"], "EUR")
+        self.assertEqual(config("FR")["duration_days"], 30)
+
+    @patch.dict(os.environ, {"FEDAPAY_WEEKLY_COUNTRIES": "BJ"})
+    def test_weekly_plan_is_hidden_when_fedapay_is_unavailable(self):
+        self.scope["FEDAPAY_SECRET_KEY"] = ""
+        self.assertEqual(self.scope["_regional_payment_config"]("BJ")["plan_id"], "pro")
+        self.assertEqual(len(self.scope["_regional_plans"]("BJ")), 1)

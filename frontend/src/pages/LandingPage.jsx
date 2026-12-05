@@ -1,4 +1,4 @@
-import { regionalPrice, usePaymentCountry } from "@/lib/paymentRegion";
+import { regionalPrice, usePaymentCountry, useRegionalPaymentConfig } from "@/lib/paymentRegion";
 import { journeyChoice, setJourneyChoice, trackJourney } from "@/lib/journey";
 import { TeamBadge, badgeUrl, MediaCredits } from "@/components/MatchCard";
 import { Link, useNavigate } from "react-router-dom";
@@ -202,7 +202,8 @@ export default function LandingPage() {
   const experienceWords = useExperienceCopy();
   const { t, locale, formatNumber, language } = useLanguage();
   const [paymentCountry] = usePaymentCountry();
-  const regionalOffer = regionalPrice(paymentCountry);
+  const { config: regionalConfig } = useRegionalPaymentConfig(paymentCountry);
+  const regionalOffer = regionalPrice(paymentCountry, regionalConfig);
   const telegramLabel = ({fr: "Rejoindre notre canal Telegram", en: "Join our Telegram channel", es: "Únete a nuestro canal de Telegram", pt: "Junta-te ao nosso canal Telegram", de: "Unserem Telegram-Kanal beitreten", ar: "انضم إلى قناتنا على تيليغرام"})[language] || "Rejoindre notre canal Telegram";
   const motionRoot = useLandingMotion();
   const navigate = useNavigate();
@@ -677,8 +678,8 @@ export default function LandingPage() {
               {
                 id: "pro",
                 name: "Pro",
-                price: regionalOffer.currency === "EUR" ? formatNumber(25, {style:"currency",currency:"EUR",maximumFractionDigits:0}) : `${formatNumber(10500)} FCFA`,
-                per: t("pour 30 jours"),
+                price: regionalOffer.currency === "EUR" ? formatNumber(regionalOffer.amount, {style:"currency",currency:"EUR",maximumFractionDigits:0}) : `${formatNumber(regionalOffer.amount)} FCFA`,
+                per: t(regionalOffer.duration === 7 ? "pour 7 jours" : "pour 30 jours"),
                 desc: t("Accès complet"),
                 features: [
                   experienceWords.paidSelections,
