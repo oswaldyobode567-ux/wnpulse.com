@@ -44,6 +44,7 @@ from auth import (
     hash_password, verify_password, create_access_token,
     get_current_user_payload, get_optional_user_payload,
 )
+from odds_service import summarize_odds_cache
 from odds_service import (
     fetch_all_matches, refresh_matches_worker, fetch_all_scores,
     refresh_montante_quote_window, fetch_live_scores, fetch_combat_results, evaluate_combat_result, is_combat_prediction,
@@ -10974,8 +10975,10 @@ async def _montante_prepare_next_day(state: Dict) -> Dict:
             if checked and (state.get("diagnostic") or {}).get("day") == state.get("current_day") and (datetime.now(timezone.utc) - checked).total_seconds() < 45:
                 return state
         try:
-            return await asyncio.wait_for(_montante_choose_pair(state), timeout=18)
+            return await asyncio.wait_for(_montante_choose_pair(state), timeout=45)
         except asyncio.TimeoutError:
+            logging.getLogger("winpulse.montante").warning(
+                "Montante selection timed out for day %s", state.get("current_day"))
             state["waiting_reason"] = "Le flux est temporairement indisponible. La sélection reste en attente de deux matchs vérifiés."
             state["updated_at"] = datetime.now(timezone.utc).isoformat()
             return await _montante_publish_selection(state)
@@ -10983,17 +10986,15 @@ async def _montante_prepare_next_day(state: Dict) -> Dict:
 
 async def _montante_choose_pair(state: Dict, preview: bool = False) -> Dict:
     selector = copy.copy(montante_selector)
-    matches = await fetch_all_matches(db)
+    cache = await db.odds_cache.find_one({"_id": "all_matches"}) or {}
+    matches = cache.get("data") or []
     now = datetime.now(timezone.utc)
     diagnostic = {"generated_at": now.isoformat(), "day": state.get("current_day"), "window_hours": 72, "matches_received": len(matches),
                   "criteria": {"min_probability": MONTANTE_MIN_CONFIDENCE, "min_odds": MONTANTE_MIN_ODDS,
                                "max_odds": MONTANTE_MAX_ODDS, "minimum_sources": MONTANTE_MIN_BOOKS,
                                "minimum_stability": MONTANTE_MIN_STABILITY, "required_matches": 2,
                                "max_quote_age_minutes": MONTANTE_MAX_ODDS_AGE_MINUTES}}
-    try:
-        status = await get_odds_cache_status(db)
-    except Exception:
-        status = {}
+    status = summarize_odds_cache(cache)
     diagnostic["odds_cache_updated_at"] = status.get("updated_at")
     diagnostic["odds_cache_hard_stale"] = status.get("hard_stale")
     previously_used = {str(p.get("match_id")) for h in state.get("history", []) for p in h.get("picks", []) if p.get("match_id")}
@@ -11440,7 +11441,10 @@ _montante_quote_task = None
 async def _scheduled_montante_quote_refresh():
     async def run():
         try:
-            return await asyncio.wait_for(refresh_montante_quote_window(db), timeout=75)
+            report = await asyncio.wait_for(refresh_montante_quote_window(db), timeout=75)
+            if report["updated_events"]:
+                _queue_montante_results()
+            return report
         except asyncio.TimeoutError:
             logging.getLogger("winpulse.montante").warning("Quote window timed out before completion")
             return {"status": "timeout"}
@@ -16149,8 +16153,11 @@ async def startup_event():
         scheduler.add_job(_scheduled_apisports_refresh, "interval", minutes=30, id="apisports_refresh", replace_existing=True, coalesce=True, max_instances=1)
         scheduler.add_job(_scheduled_football_stats_refresh, "interval", minutes=30,
                           id="football_stats_refresh", replace_existing=True, coalesce=True, max_instances=1)
-        scheduler.add_job(_scheduled_montante_quote_refresh,"interval",minutes=20,id="montante_quote_window",
-            replace_existing=True,coalesce=True,max_instances=1)
+        scheduler.add_job(
+            _scheduled_montante_quote_refresh, "interval", minutes=20, id="montante_quote_window",
+            replace_existing=True, coalesce=True, max_instances=1,
+            next_run_time=datetime.now(timezone.utc) + timedelta(seconds=30),
+        )
         scheduler.add_job(_scheduled_reconcile, "interval", minutes=5, id="results_reconcile",
                           replace_existing=True, coalesce=True, max_instances=1,
                           next_run_time=datetime.now(timezone.utc) + timedelta(seconds=35))

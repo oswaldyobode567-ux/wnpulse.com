@@ -1,4 +1,5 @@
 import ast
+import asyncio
 import copy
 import re
 import unittest
@@ -54,7 +55,7 @@ class QuoteRefresh(unittest.IsolatedAsyncioTestCase):
         def dt(value):
             try:return datetime.fromisoformat(str(value).replace('Z','+00:00'))
             except ValueError:return None
-        self.ns = dict(datetime=datetime,timedelta=timedelta,timezone=timezone,re=re,
+        self.ns = dict(asyncio=asyncio,datetime=datetime,timedelta=timedelta,timezone=timezone,re=re,
                        _result_dt=dt,httpx=SimpleNamespace(AsyncClient=Client),
                        _budgeted_primary_get=get,ODDS_API_BASE='https://invalid.test',ODDS_API_KEY='test',
                        PrimaryBudgetError=type('BudgetError',(Exception,),{}),_EXTRA_MARKET_CANONICAL={})
