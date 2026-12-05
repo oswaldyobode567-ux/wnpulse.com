@@ -1836,7 +1836,10 @@ async def fetch_all_scores(db, sport_keys: Optional[List[str]]=None, force_refre
 
 
 async def get_odds_cache_status(db) -> Dict:
-    cache = await db.odds_cache.find_one({"_id": "all_matches"})
+    return summarize_odds_cache(await db.odds_cache.find_one({"_id": "all_matches"}))
+
+
+def summarize_odds_cache(cache) -> Dict:
     if not cache:
         return {
             "cached": False, "count": 0, "updated_at": None, "stale": True,
@@ -2562,7 +2565,11 @@ async def refresh_montante_quote_window(db):
     or existing market is deleted and old outcome timestamps remain old.
     """
     now = datetime.now(timezone.utc)
-    cache = await db.odds_cache.find_one({"_id":"all_matches"}) or {}
+    cache, rotation = await asyncio.gather(
+        db.odds_cache.find_one({"_id": "all_matches"}),
+        db.scores_cache.find_one({"_id": "montante_quote_rotation"}),
+    )
+    cache = cache or {}
     matches = cache.get("data") or []
     keys = set()
     for row in matches:
@@ -2570,8 +2577,7 @@ async def refresh_montante_quote_window(db):
         key = str(row.get("sport_key") or "")
         if re.fullmatch(r"[a-z0-9_]+",key) and "minor_leagues" not in key and start and now+timedelta(minutes=5) <= start <= now+timedelta(hours=72):
             keys.add(key)
-    rotation = await db.scores_cache.find_one({"_id":"montante_quote_rotation"}) or {}
-    checked = dict(rotation.get("checked") or {})
+    checked = dict((rotation or {}).get("checked") or {})
     jobs = [key for key in keys if not _result_dt(checked.get(key)) or (now-_result_dt(checked[key])).total_seconds() >= 1200]
     jobs.sort(key=lambda key:(checked.get(key) or "",key))
     incoming = {}; errors = 0
