@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import api from "@/lib/api";
 
 export const AFRICAN_COUNTRIES = ["DZ","AO","BJ","BW","BF","BI","CV","CM","CF","TD","KM","CG","CD","CI","DJ","EG","GQ","ER","SZ","ET","GA","GM","GH","GN","GW","KE","LS","LR","LY","MG","MW","ML","MR","MU","MA","MZ","NA","NE","NG","RW","ST","SN","SC","SL","SO","ZA","SS","SD","TZ","TG","TN","UG","ZM","ZW","RE","YT","EH","SH","IO"];
 export const EUROPEAN_COUNTRIES = ["AL","AD","AT","BY","BE","BA","BG","HR","CY","CZ","DK","EE","FO","FI","FR","DE","GI","GR","GG","VA","HU","IS","IE","IM","IT","JE","XK","LV","LI","LT","LU","MT","MC","ME","NL","MK","NO","PL","PT","RO","RU","SM","RS","SK","SI","ES","SE","CH","TR","UA","GB","AX"];
@@ -58,10 +59,37 @@ export function usePaymentCountry() {
   return [country, setCountry];
 }
 
-export function regionalPrice(country) {
+export function useRegionalPaymentConfig(country) {
+  const [result, setResult] = useState(null);
+  useEffect(() => {
+    if (!country) return undefined;
+    const controller = new AbortController();
+    setResult(null);
+    api.get("/payments/config", { params: { country }, signal: controller.signal, timeout: 8000 })
+      .then(({ data }) => {
+        if (!controller.signal.aborted && data.country === country) setResult({ country, data });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResult({ country, data: null });
+      });
+    return () => controller.abort();
+  }, [country]);
+  const current = country && result?.country === country ? result : null;
+  return { config: current?.data || null, loading: Boolean(country && !current) };
+}
+
+export function regionalPrice(country, config) {
+  if (config?.country === country && Number.isFinite(config.amount_minor)) {
+    return {
+      amount: config.amount_minor / (config.currency === "EUR" ? 100 : 1),
+      currency: config.currency,
+      duration: config.duration_days || 30,
+      planId: config.plan_id || "pro",
+    };
+  }
   return EUROPEAN_COUNTRIES.includes(country)
-    ? { amount: 25, currency: "EUR", region: "europe" }
-    : { amount: 10500, currency: "XOF", region: "africa" };
+    ? { amount: 25, currency: "EUR", duration: 30, planId: "pro" }
+    : { amount: 10500, currency: "XOF", duration: 30, planId: "pro" };
 }
 
 export function countryOptions(locale) {

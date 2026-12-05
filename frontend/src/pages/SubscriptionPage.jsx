@@ -2,7 +2,7 @@ import { useSearchParams } from "react-router-dom";
 import { journeyToken, trackJourney } from "@/lib/journey";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { countryOptions, regionalPrice, usePaymentCountry } from "@/lib/paymentRegion";
+import { countryOptions, regionalPrice, usePaymentCountry, useRegionalPaymentConfig } from "@/lib/paymentRegion";
 import api from "@/lib/api";
 import { Link } from "react-router-dom";
 import AppLayout, { usePageLanguage, useExperienceCopy, useExperienceEvent } from "@/components/AppLayout";
@@ -14,18 +14,6 @@ import { useAuth } from "@/contexts/AuthContext";
 const MOMO_NUMBER = "+229 01 66 28 06 03";
 const MOMO_RECIPIENT_NAME = "KOUKPAKI VIANEY";
 const WHATSAPP_NUMBER = "33767971752";
-const WINPULSE_MONTHLY_PRICE_XOF = 10500;
-const FALLBACK_PLAN = {
-  id: "pro",
-  name: "WinPulse Pro",
-  price: WINPULSE_MONTHLY_PRICE_XOF,
-  price_fcfa: WINPULSE_MONTHLY_PRICE_XOF,
-  price_xof: WINPULSE_MONTHLY_PRICE_XOF,
-  duration_days: 30,
-  period: "mois",
-  tagline: "Un seul prix. Tout WinPulse. Sans compromis.",
-  features: ["Accès illimité à tous les pronostics, tous les jours, sur 7 sports", "Tous les combinés (Sûr, Booster, Extra, Jackpot) débloqués", "Chaque match analysé sur tous ses marchés", "Combo Builder et détecteur de value bets", "Analyses des rencontres", "Montante WinPulse avec picks débloqués", "Track Record public et vérifiable", "Support prioritaire par WhatsApp"]
-};
 function formatXof(i18n, value) {
   const amount = Number(value || 0);
   return Number.isFinite(amount) ? amount.toLocaleString(i18n.locale) : "0";
@@ -41,36 +29,25 @@ export default function SubscriptionPage() {
   } = useAuth();
   useEffect(() => { trackJourney("pro"); }, []);
   const [country, setCountry] = usePaymentCountry();
-  const regionPrice = regionalPrice(country);
+  const { config: paymentConfig, loading: countryLoading } = useRegionalPaymentConfig(country);
+  const regionPrice = regionalPrice(country, paymentConfig);
   const isEurope = regionPrice.currency === "EUR";
-  const [regionalConfig, setRegionalConfig] = useState(null);
-  const [countryLoading, setCountryLoading] = useState(false);
   const [declared, setDeclared] = useState(false);
   const [manualPayment, setManualPayment] = useState(null);
   const countries = countryOptions(i18n.locale);
   const amountText = isEurope
-    ? i18n.formatNumber(25, { style: "currency", currency: "EUR", maximumFractionDigits: 0 })
-    : `${formatXof(i18n, WINPULSE_MONTHLY_PRICE_XOF)} FCFA`;
+    ? i18n.formatNumber(regionPrice.amount, { style: "currency", currency: "EUR", maximumFractionDigits: 0 })
+    : `${formatXof(i18n, regionPrice.amount)} FCFA`;
   useEffect(() => {
-    let active = true;
-    setRegionalConfig(null);
     setPaymentStep(1);
     setReference("");
     setManualPayment(null);
     setDeclared(false);
     setPaymentError("");
-    if (!isEurope) { setCountryLoading(false); return; }
-    setCountryLoading(true);
-    api.get("/payments/config", { params: { country }, timeout: 8000 }).then(({ data }) => {
-      if (active && data.currency === "EUR" && data.country === country) setRegionalConfig(data);
-    }).catch(() => {}).finally(() => { if (active) setCountryLoading(false); });
-    return () => { active = false; };
-  }, [country, isEurope]);
-  const weroAvailable = country === "FR" && regionalConfig?.country === country && isEurope && regionalConfig?.provider === "manual_wero" && regionalConfig?.enabled === true;
-  const checkoutAvailable = Boolean(country) && (!isEurope || weroAvailable);
+  }, [country]);
+  const weroAvailable = isEurope && paymentConfig?.provider === "manual_wero" && paymentConfig?.enabled === true;
+  const checkoutAvailable = Boolean(country && paymentConfig?.enabled);
   const selectCountry = value => { if (!submitting) setCountry(value); };
-  const [plans, setPlans] = useState([FALLBACK_PLAN]);
-  const [loading, setLoading] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [paymentStep, setPaymentStep] = useState(1);
   const [payerName, setPayerName] = useState("");
@@ -78,51 +55,6 @@ export default function SubscriptionPage() {
   const [reference, setReference] = useState("");
   const [paymentError, setPaymentError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [paymentConfig, setPaymentConfig] = useState({
-    provider: "manual_momo",
-    fedapay_enabled: false
-  });
-  useEffect(() => {
-    let active = true;
-    Promise.all([api.get("/plans"), api.get("/payments/config").catch(() => ({
-      data: {
-        provider: "manual_momo",
-        fedapay_enabled: false
-      }
-    }))]).then(([response, paymentResponse]) => {
-      if (!active) return;
-      setPaymentConfig({
-        provider: paymentResponse?.data?.provider || "manual_momo",
-        fedapay_enabled: paymentResponse?.data?.fedapay_enabled === true,
-        fedapay_environment: paymentResponse?.data?.fedapay_environment || null
-      });
-      const remotePlans = Array.isArray(response?.data) ? response.data : [];
-      const remotePlan = remotePlans[0];
-      if (remotePlan && typeof remotePlan === "object") {
-        setPlans([{
-          ...FALLBACK_PLAN,
-          ...remotePlan,
-          id: String(remotePlan.id || FALLBACK_PLAN.id),
-          name: String(remotePlan.name || FALLBACK_PLAN.name),
-          price: WINPULSE_MONTHLY_PRICE_XOF,
-          price_fcfa: WINPULSE_MONTHLY_PRICE_XOF,
-          price_xof: WINPULSE_MONTHLY_PRICE_XOF,
-          features: Array.isArray(remotePlan.features) ? remotePlan.features : FALLBACK_PLAN.features
-        }]);
-      }
-    }).catch(() => {
-      if (active) {
-        toast.error(i18n.t("Offre en ligne momentanément indisponible. Le plan WinPulse reste affiché."));
-      }
-    }).finally(() => {
-      if (active) {
-        setLoading(false);
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [i18n]);
   useEffect(() => {
     if (!paymentOpen || typeof document === "undefined") return undefined;
     const previousOverflow = document.body.style.overflow;
@@ -131,9 +63,10 @@ export default function SubscriptionPage() {
       document.body.style.overflow = previousOverflow;
     };
   }, [paymentOpen]);
-  const plan = plans[0] || FALLBACK_PLAN;
+  const plan = { id: regionPrice.planId, name: "WinPulse Pro" };
+  const duration = regionPrice.duration;
   const subscriptionTier = String(user?.subscription_tier || user?.subscription || "free").toLowerCase();
-  const isCurrent = Boolean(user?.is_admin || subscriptionTier !== "free");
+  const isCurrent = Boolean(user?.is_admin || (subscriptionTier !== "free" && duration !== 7));
   const amount = regionPrice.amount;
   const openPayment = () => {
     setPayerName(user?.full_name || user?.name || "");
@@ -272,7 +205,7 @@ export default function SubscriptionPage() {
         <ProDiscoveryExample />
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,.8fr)]">
           <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 sm:p-6" data-testid="pro-comparison"><h2 className="text-xl font-extrabold text-slate-900">{w.compare}</h2><div className="mt-5 grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b pb-3 text-xs font-bold text-slate-500"><span>{w.feature}</span><span>Free</span><span className="text-orange-700">Pro</span></div>{[[w.selections,w.freeSelections,w.paidSelections],[w.availableData,w.preview,w.included],[w.savedSearches,'3','8'],[w.follow,w.included,w.included],[w.history,w.included,w.included],[w.combos,w.preview,w.included]].map(([label,free,pro],index)=><div key={index} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-4 text-xs leading-5 sm:text-sm"><span className="break-words font-semibold text-slate-800">{label}</span><span className="break-words text-slate-500">{free}</span><span className="break-words font-bold text-orange-700">{pro}</span></div>)}<p className="mt-4 text-xs leading-6 text-slate-500">{w.coverage}</p></section>
-          <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{amountText}</strong><span className="text-sm text-slate-500">/ 30 {i18n.language==='fr'?'jours':i18n.language==='en'?'days':i18n.language==='es'?'días':i18n.language==='pt'?'dias':i18n.language==='de'?'Tage':'يوماً'}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent?i18n.t('Plan actuel'):w.upgrade}</Button>}{isEurope ? <div className="mt-4">{europePaymentNotice}</div> : <p className="mt-4 text-xs leading-6 text-slate-500">{w.payment}</p>}</section>
+          <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{amountText}</strong><span className="text-sm text-slate-500">/ {duration} {i18n.language==='fr'?'jours':i18n.language==='en'?'days':i18n.language==='es'?'días':i18n.language==='pt'?'dias':i18n.language==='de'?'Tage':'يوماً'}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{duration === 7 ? i18n.t("Accès Pro pendant 7 jours après confirmation du paiement. Sans renouvellement automatique.") : w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent ? i18n.t('Plan actuel') : subscriptionTier !== 'free' ? i18n.t('Prolonger de 7 jours') : w.upgrade}</Button>}{isEurope ? <div className="mt-4">{europePaymentNotice}</div> : <p className="mt-4 text-xs leading-6 text-slate-500">{w.payment}</p>}</section>
         </div>
         <p className="rounded-2xl bg-slate-100 p-4 text-xs leading-6 text-slate-600">{w.note}</p>
       </div>
@@ -284,7 +217,7 @@ export default function SubscriptionPage() {
             <div className="min-w-0 flex-1">
               <div className="truncate text-xs font-bold text-slate-500">{i18n.t("WinPulse Pro")}</div>
               <div className="font-heading whitespace-nowrap text-sm font-bold text-slate-900 sm:text-base">
-                {amountText} / 30 {i18n.t("jours")}</div>
+                {amountText} / {duration} {i18n.t("jours")}</div>
             </div>
 
             <button type="button" onClick={openPayment} className="wp-editorial-button shrink-0 px-3 py-3 text-sm font-extrabold active:scale-[0.99]" data-testid="subscription-mobile-sticky-unlock">{i18n.t("D\xE9bloquer Pro")}</button>
@@ -301,7 +234,7 @@ export default function SubscriptionPage() {
                 <h2 className="mt-1 truncate text-lg sm:text-xl font-extrabold text-slate-900">
                   {i18n.tx(paymentStep === 1 ? "Informations de paiement" : "Détails du paiement")}
                 </h2>
-                <div className="mt-0.5 text-[11px] text-slate-500">WinPulse Pro · {amountText} / 30 {i18n.t("jours")}</div>
+                <div className="mt-0.5 text-[11px] text-slate-500">WinPulse Pro · {amountText} / {duration} {i18n.t("jours")}</div>
               </div>
 
               <button type="button" onClick={closePayment} disabled={submitting} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-slate-200 bg-white text-slate-600 disabled:opacity-50" aria-label={i18n.t("Fermer")}>
@@ -312,12 +245,15 @@ export default function SubscriptionPage() {
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-pan-y px-4 sm:px-5 py-3 sm:py-5 pb-8 [-webkit-overflow-scrolling:touch]">
               {paymentCountryField("subscription-modal-country")}
               {isEurope && <div className="my-4">{europePaymentNotice}</div>}
+              {country && !isEurope && !paymentConfig && <p role="status" className="my-3 text-sm text-slate-600">
+                {i18n.t(countryLoading ? "Chargement…" : "Paiement momentanément indisponible. Réessaie dans un instant.")}
+              </p>}
               {i18n.tx(paymentStep === 1 ? <div className="space-y-4">
                   <div className="rounded-xl bg-orange-50 border border-orange-200 p-4">
                     <div className="text-xs text-slate-500">{i18n.t("Montant de l'abonnement")}</div>
                     <div className="text-2xl font-black text-orange-600">
                       {amountText}</div>
-                    <div className="mt-1 text-[11px] text-slate-500">{i18n.t("30 jours \xB7 WinPulse Pro")}</div>
+                    <div className="mt-1 text-[11px] text-slate-500">{duration} {i18n.t("jours")} · WinPulse Pro</div>
                   </div>
 
                   {i18n.tx(!isEurope && paymentConfig?.fedapay_enabled && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs leading-5 text-emerald-800">
