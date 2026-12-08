@@ -246,6 +246,12 @@ export default function LandingPage() {
     return ref ? `/register?ref=${encodeURIComponent(ref)}` : "/register";
   })();
 
+  useEffect(() => {
+    if (window.location.hash === "#picks-du-jour") {
+      document.getElementById("picks-du-jour")?.scrollIntoView({ block: "start" });
+    }
+  }, []);
+
   function showPicks() {
     document.getElementById("picks-du-jour")?.scrollIntoView({
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
