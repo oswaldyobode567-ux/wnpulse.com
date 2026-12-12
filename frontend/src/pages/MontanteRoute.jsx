@@ -411,6 +411,14 @@ function MontanteSelectionReport() {
     {failed&&<p role="alert" className="mt-3 text-sm text-rose-700">{i18n.t("Le service Montante est temporairement indisponible. Réessaie dans un instant.")}</p>}
     {stats && <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">{[[w.settled,stats.evaluated],[w.won,stats.wins],[w.lost,stats.losses],[w.void,stats.refunds],[w.pending,stats.pending_or_unresolved],[w.roi,stats.roi_flat_unit === null ? "—":`${format(i18n,100*stats.roi_flat_unit,1)} %`]].map(([label,value])=><p key={label} className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">{label}<bdi className="mt-2 block font-mono text-lg font-bold text-slate-900">{value}</bdi></p>)}</div>}
     {report?.pairs?.selected && <div className="mt-3 grid grid-cols-1 gap-3 min-[360px]:grid-cols-3">{[[w.pair,report.pairs.selected.evaluated],[w.pairWins,report.pairs.selected.wins],[w.pairLosses,report.pairs.selected.losses]].map(([label,value])=><p key={label} className="rounded-xl bg-orange-50 p-3 text-xs text-orange-800">{label}<bdi className="mt-1 block text-lg font-bold">{value}</bdi></p>)}</div>}
+    {report?.matched_pair_comparison && <section className="mt-4 border-t border-slate-200 pt-4" data-testid="montante-probability-comparison">
+      <h3 className="font-semibold text-slate-900">{i18n.t("Comparatif · mêmes étapes évaluées")}</h3>
+      <div className="mt-2 grid grid-cols-2 gap-3">{[["selected","Sélecteur publié"],["probability_first_pair","Priorité à la probabilité (test)"]].map(([key,label])=>{
+        const row=report.matched_pair_comparison[key];
+        return <div key={key} className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">{i18n.t(label)}<bdi className="mt-1 block text-lg font-bold text-slate-900">{row?.win_rate_excluding_refunds == null ? "—" : format(i18n,row.win_rate_excluding_refunds,1)+" %"}</bdi><p>{row?.wins ?? 0}/{row?.evaluated ?? 0} {w.pair}</p></div>;
+      })}</div>
+      <p className="mt-2 text-xs text-slate-500">{i18n.t("Le modèle testé ne publie aucune sélection. Le taux futur reste inconnu.")}</p>
+    </section>}
     {report?.observations === 0 && <p className="mt-3 text-sm text-slate-500">{w.empty}</p>}
     <p className="mt-3 text-xs leading-6 text-slate-500">{w.reportNote}</p>
   </Card>;

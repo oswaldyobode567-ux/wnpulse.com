@@ -55,3 +55,30 @@ class MontanteFallbackTests(unittest.TestCase):
         self.assertEqual({r["market"] for r in selected},{"spreads","h2h"})
         self.assertTrue(service.last_diagnostic["market_compatibility_fallback"])
         self.assertEqual(len({r["event_id"] for r in selected}),2)
+
+    def test_higher_probability_challenger_is_observed_not_published(self):
+        service=MontanteService()
+        rows=[{"event_id":str(i),"home_team":f"H{i}","away_team":f"A{i}",
+                "start_time":"2026-12-13T12:00:00Z","market":"h2h","pick":str(i),
+                "model_probability":p,"stability_score":80,"edge":.03,"expected_return":.04,
+                "selection_score":score,"legacy_selection_score":score,"verified_bookmakers":["B"]}
+                for i,(p,score) in enumerate(((.71,100),(.72,99),(.91,70)))]
+        with patch.object(service,"_extract_markets",lambda match:[match]),patch.object(service,"_normalize",lambda match,market:match):
+            selected=service.select_daily_picks(rows)
+        self.assertEqual({r["event_id"] for r in selected},{"0","1"})
+        self.assertEqual({r["event_id"] for r in service.last_observation["probability_first_pair"]},{"1","2"})
+
+    def test_matched_challenger_report_uses_only_settled_comparable_pairs(self):
+        from montante_service import evaluate_selection_observations
+        start="2026-12-13T12:00:00Z"
+        def pick(i):
+            return {"match_id":str(i),"home_team":f"H{i}","away_team":f"A{i}","start_time":start,
+                "pick":f"H{i}","pick_raw":f"H{i}","market":"h2h","odds":1.5}
+        a,b,c=map(pick,range(3))
+        observation={"captured_at":"2026-12-12T12:00:00Z","selected":[a,b],"probability_first_pair":[a,c]}
+        results=[{**r,"commence_time":start,"result":result} for r,result in ((a,"won"),(b,"lost"),(c,"won"))]
+        report=evaluate_selection_observations([observation],results,lambda *args:None)
+        self.assertEqual(report["matched_pair_comparison"]["selected"]["losses"],1)
+        self.assertEqual(report["matched_pair_comparison"]["probability_first_pair"]["wins"],1)
+        report=evaluate_selection_observations([observation],results[:2],lambda *args:None)
+        self.assertEqual(report["matched_pair_comparison"]["selected"]["evaluated"],0)
