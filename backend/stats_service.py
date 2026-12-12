@@ -418,6 +418,19 @@ _ENGINE_HISTORY_CACHE = {"signature":None,"rows":[],"checked_at":None}
 _ENGINE_HISTORY_TASK = None
 
 
+def _engine_history_scopes(league):
+    """Only reviewed national cup-to-league joins; continental cups need unique identity."""
+    domestic={
+        "soccer_england_efl_cup":("soccer_epl","soccer_efl_champ","soccer_england_league1","soccer_england_league2"),
+        "soccer_england_fa_cup":("soccer_epl","soccer_efl_champ","soccer_england_league1","soccer_england_league2"),
+        "soccer_italy_coppa_italia":("soccer_italy_serie_a","soccer_italy_serie_b"),
+        "soccer_spain_copa_del_rey":("soccer_spain_la_liga","soccer_spain_segunda_division"),
+        "soccer_france_coupe_de_france":("soccer_france_ligue_one","soccer_france_ligue_two"),
+        "soccer_germany_dfb_pokal":("soccer_germany_bundesliga","soccer_germany_bundesliga2","soccer_germany_liga3"),
+    }
+    return (league,)+domestic.get(league,())
+
+
 async def _enrich_engine_history(db,matches,result):
     """One batched Mongo read; continue in background when the catalogue is cold."""
     global _ENGINE_HISTORY_TASK
@@ -435,7 +448,8 @@ async def _enrich_engine_history(db,matches,result):
         needed.setdefault(league,[]).append((key,h,a))
     if not needed:return
     keys=sorted({k for items in needed.values() for _,h,a in items for k in (h,a)})
-    signature=(tuple(sorted(needed)),tuple(keys))
+    scopes={league:_engine_history_scopes(league) for league in needed}
+    signature=(tuple(sorted({scope for values in scopes.values() for scope in values})),tuple(keys))
     checked=_ENGINE_HISTORY_CACHE.get("checked_at")
     refresh=signature!=_ENGINE_HISTORY_CACHE.get("signature") or not checked or now-checked>timedelta(minutes=5)
     async def load():
@@ -460,7 +474,7 @@ async def _enrich_engine_history(db,matches,result):
     by_team={};sources={}
     for row in _ENGINE_HISTORY_CACHE.get("rows") or []:
         league=row.get("sport_key")
-        if league not in needed:continue
+        if league not in signature[0]:continue
         for side,other in (("home","away"),("away","home")):
             team=row.get(side+"_key")
             if team not in keys:continue
@@ -472,11 +486,25 @@ async def _enrich_engine_history(db,matches,result):
         for key,h,a in items:
             current=result.get(key) or {}
             if current.get("estimated_ai"):continue
-            home=_engine_recent_history(current.get("history_home"),now) or _engine_recent_history(by_team.get((league,h)),now)
-            away=_engine_recent_history(current.get("history_away"),now) or _engine_recent_history(by_team.get((league,a)),now)
+            def choose(side,team):
+                native=_engine_recent_history(current.get("history_"+side),now)
+                if native:return native,league,set()
+                exact=_engine_recent_history(by_team.get((league,team)),now)
+                if exact:return exact,league,sources.get((league,team),set())
+                # Do not mix divisions or competitions; select a unique domestic
+                # league with sufficient, recent, exact-name evidence.
+                alternatives=[(scope,_engine_recent_history(by_team.get((scope,team)),now)) for scope in scopes[league][1:]]
+                alternatives=[(scope,rows) for scope,rows in alternatives if rows]
+                if len(alternatives)!=1:return [],None,set()
+                scope,rows=alternatives[0]
+                return rows,scope,sources.get((scope,team),set())
+            home,home_scope,home_sources=choose("home",h)
+            away,away_scope,away_sources=choose("away",a)
             if not home or not away:continue
             result[key]={**current,"history_home":home,"history_away":away,"real_data_used":True,
-                "history_fallback_source":" + ".join(sorted(sources.get((league,h),set())|sources.get((league,a),set()))),
+                "history_fallback_source":" + ".join(sorted(home_sources|away_sources)),
+                "history_home_competition":home_scope,"history_away_competition":away_scope,
+                "history_cross_competition":home_scope!=league or away_scope!=league,
                 "source":current.get("source") or "Observed results", "history_fallback":True}
 
 
