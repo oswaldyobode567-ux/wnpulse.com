@@ -424,6 +424,20 @@ function AppLayoutContent({
     ? ["/app/explorer","/app/combines","/app/builder","/app/value-bets","/app/top","/app/montante"].some(path=>location.pathname.startsWith(path))
     : item.to === "/app/aujourdhui" ? ["/app/aujourdhui","/app/live","/app/match/"].some(path=>location.pathname.startsWith(path))
     : location.pathname.startsWith(item.to);
+  // Display the actual subpage, while retaining the existing parent menu highlight.
+  const sectionTitles = [
+    ["/app/combines/personnaliser", experienceWords.personal],
+    ["/app/combines/recommandations", experienceWords.recommendations],
+    ["/app/combines", experienceWords.combos],
+    ["/app/montante", experienceWords.montante],
+    ["/app/value-bets", experienceWords.value],
+    ["/app/builder", experienceWords.builder],
+    ["/app/live", experienceWords.live],
+    ["/app/match/", experienceWords.allMatches],
+  ];
+  const sectionTitle = sectionTitles.find(([path]) => location.pathname === path ||
+    (path.endsWith("/") && location.pathname.startsWith(path)))?.[1] ||
+    navItems.find(isActive)?.label || experienceWords.home;
   const primaryMobileItems = navItems.filter(i => MOBILE_PRIMARY_KEYS.includes(i.to));
   const moreMobileItems = navItems.filter(i => !MOBILE_PRIMARY_KEYS.includes(i.to));
   return <div className="wp-premium min-h-screen w-full max-w-full bg-neutral-50" data-testid="premium-shell">
@@ -580,7 +594,7 @@ function AppLayoutContent({
       {/* Contenu principal */}
       <main className="ltr:lg:pl-64 rtl:lg:pr-64 pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0 min-h-screen w-full min-w-0 max-w-full flex flex-col">
         <div className="wp-topbar hidden lg:flex items-center gap-6 border-b border-slate-200 bg-white px-8 py-4" data-testid="desktop-notification-header">
-          <div className="min-w-0"><p className="wp-eyebrow">WinPulse</p><p className="text-sm font-semibold text-slate-300">{navItems.find(isActive)?.label || experienceWords.home}</p></div>
+          <div className="min-w-0"><p className="wp-eyebrow">WinPulse</p><p className="wp-section-title text-sm font-semibold text-slate-300">{sectionTitle}</p></div>
           <form className="wp-header-search" onSubmit={event => { event.preventDefault(); const query = headerSearch.trim(); navigate(`/app/aujourdhui${query ? `?q=${encodeURIComponent(query.slice(0, 200))}` : ""}`); }} role="search">
             <Search className="h-4 w-4 shrink-0" aria-hidden="true" /><label htmlFor="wp-header-search" className="sr-only">{experienceWords.allMatches}</label>
             <input id="wp-header-search" type="search" value={headerSearch} maxLength={200} onChange={event=>setHeaderSearch(event.target.value)} placeholder={experienceWords.allMatches} />

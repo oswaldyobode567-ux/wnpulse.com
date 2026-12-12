@@ -649,3 +649,6 @@ html[data-wp-theme] .wp-premium .wp-photo-hero .wp-photo-hero-copy :is(h1,p,.tex
   color: inherit !important;
   -webkit-text-fill-color: inherit !important;
 }
+
+/* Keep the current section visible against the light top bar. */
+html[data-wp-theme="light"] .wp-section-title { color: #1e293b; }
