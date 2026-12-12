@@ -41,3 +41,17 @@ class MontanteFallbackTests(unittest.TestCase):
     def test_rejects_pick_under_individual_floor(self):
         picks, _ = self.select([.64, .80])
         self.assertEqual(picks, [])
+
+    def test_alternative_qualified_market_can_rescue_incompatible_pair(self):
+        service=MontanteService()
+        def row(event,market,book,score,p=.75):
+            return {"event_id":event,"home_team":"Home "+event,"away_team":"Away "+event,
+                "start_time":"2026-12-13T12:00:00Z","market":market,"pick":market,
+                "model_probability":p,"stability_score":80,"edge":.03,"expected_return":.04,
+                "selection_score":score,"legacy_selection_score":score,"verified_bookmakers":[book]}
+        rows=[row("1","totals","A",95),row("1","spreads","B",85),row("2","h2h","B",90)]
+        with patch.object(service,"_extract_markets",lambda match:[match]),patch.object(service,"_normalize",lambda match,market:match):
+            selected=service.select_daily_picks(rows)
+        self.assertEqual({r["market"] for r in selected},{"spreads","h2h"})
+        self.assertTrue(service.last_diagnostic["market_compatibility_fallback"])
+        self.assertEqual(len({r["event_id"] for r in selected}),2)

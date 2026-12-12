@@ -11,7 +11,7 @@ import uuid
 
 
 class MontanteService:
-    VERSION = "3.2.0"
+    VERSION = "3.3.0"
 
     def __init__(
         self,
@@ -132,12 +132,14 @@ class MontanteService:
                 candidate = self._normalize(match, market)
                 if candidate and self._qualifies(candidate):
                     candidates.append(candidate)
-        # Keep one candidate per event. Diversity is never a reason to add a weak pick.
+        # Keep the best per event for the existing policy; retain qualified alternatives for a compatibility fallback.
         def event_rank(item):
             return item["model_probability"] >= self.min_confidence, self._rank(item)
 
         by_event = {}
+        alternatives = {}
         for item in candidates:
+            alternatives.setdefault(item["event_id"], []).append(item)
             current = by_event.get(item["event_id"])
             if current is None or event_rank(item) > event_rank(current):
                 by_event[item["event_id"]] = item
@@ -146,24 +148,47 @@ class MontanteService:
         self.last_diagnostic["eligible"] = len(by_event)
         self.last_diagnostic["fallback_min_probability"] = self.fallback_confidence
         self.last_diagnostic["minimum_pair_probability"] = round(self.minimum_pair_probability, 4)
-        pairs = []
-        for a, b in combinations(pool, 2):
-            teams_a = {self._name(a["home_team"]), self._name(a["away_team"])}
-            teams_b = {self._name(b["home_team"]), self._name(b["away_team"])}
-            if teams_a.intersection(teams_b):
-                continue
-            if not set(a["verified_bookmakers"]).intersection(b["verified_bookmakers"]):
-                self._reject("no_common_bookmaker_at_displayed_odds")
-                continue
-            joint_win = a["model_probability"] * b["model_probability"]
-            if joint_win + 1e-9 < self.minimum_pair_probability:
-                self._reject("pair_probability_below_threshold")
-                continue
-            same_league = bool(a.get("sport_key") and a["sport_key"] == b.get("sport_key"))
-            # A ranking penalty, NOT a claimed estimate of correlation or adjusted probability.
-            pair_score = .6 * min(a["selection_score"], b["selection_score"]) + .4 * (
-                a["selection_score"] + b["selection_score"]) / 2 - (2.0 if same_league else 0)
-            pairs.append((pair_score, joint_win, a, b))
+        def compatible_pairs(options):
+            pairs = []
+            for a, b in combinations(options, 2):
+                if a["event_id"] == b["event_id"]:
+                    continue
+                teams_a = {self._name(a["home_team"]), self._name(a["away_team"])}
+                teams_b = {self._name(b["home_team"]), self._name(b["away_team"])}
+                if teams_a.intersection(teams_b):
+                    continue
+                if not set(a["verified_bookmakers"]).intersection(b["verified_bookmakers"]):
+                    self._reject("no_common_bookmaker_at_displayed_odds")
+                    continue
+                joint_win = a["model_probability"] * b["model_probability"]
+                if joint_win + 1e-9 < self.minimum_pair_probability:
+                    self._reject("pair_probability_below_threshold")
+                    continue
+                same_league = bool(a.get("sport_key") and a["sport_key"] == b.get("sport_key"))
+                # A ranking penalty, NOT a claimed estimate of correlation or adjusted probability.
+                pair_score = .6 * min(a["selection_score"], b["selection_score"]) + .4 * (
+                    a["selection_score"] + b["selection_score"]) / 2 - (2.0 if same_league else 0)
+                pairs.append((pair_score, joint_win, a, b))
+            return pairs
+        pairs = compatible_pairs(pool)
+        expanded = False
+        if not pairs:
+            # Only expand when the existing policy cannot form a pair. All alternatives
+            # meet the same quality, probability, freshness and price checks.
+            expanded_pool = []
+            for event in pool:
+                rows = sorted(alternatives[event["event_id"]],key=event_rank,reverse=True)
+                seen = set()
+                for row in rows:
+                    identity=(row.get("market"),row.get("pick"),row.get("pick_point"),tuple(sorted(row["verified_bookmakers"])))
+                    if identity in seen:continue
+                    seen.add(identity)
+                    expanded_pool.append(row)
+                    if len(seen)>=4:break
+            if len(expanded_pool)>len(pool):
+                pairs=compatible_pairs(expanded_pool)
+                expanded=bool(pairs)
+        self.last_diagnostic["market_compatibility_fallback"] = expanded
         preferred = [
             pair for pair in pairs
             if min(pair[2]["model_probability"], pair[3]["model_probability"]) >= self.min_confidence
@@ -172,7 +197,7 @@ class MontanteService:
             pairs = preferred
         self.last_observation = {"selector_version": self.VERSION, "recorded_at": self._now(),
             "contenders": sorted(candidates, key=self._rank, reverse=True)[:20],
-            "selected": [], "baseline_pair": [], "baseline_policy": "legacy_score_on_same_v3_eligible_pool"}
+            "selected": [], "baseline_pair": [], "baseline_policy": "legacy_score_on_same_v3_eligible_pool" if not expanded else "legacy_score_on_expanded_qualified_pool"}
         if not pairs:
             self.last_diagnostic["waiting_reason"] = "Deux matchs distincts et suffisamment documentés ne sont pas disponibles."
             return []
