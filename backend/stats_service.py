@@ -906,7 +906,14 @@ async def refresh_openfootball(db,matches):
             state=await db.enrichment_state.find_one({"_id":key}) or {}
             stamp=_display_date(state.get("updated_at"))
             if not stamp or now-stamp>timedelta(hours=24 if y==year else 24*30):jobs.append((state.get("checked_at") or "",key,league,y))
-    for _,key,league,y in sorted(jobs)[:6]:
+    # Reserve most free downloads for current-season form, while historical
+    # files retain two slots per cycle. Oldest check wins within each group.
+    current=sorted(job for job in jobs if job[3]==year)
+    archive=sorted(job for job in jobs if job[3]!=year)
+    selected=current[:4]+archive[:2]
+    spare=6-len(selected)
+    if spare: selected+=sorted(current[4:]+archive[2:])[:spare]
+    for _,key,league,y in selected:
         data=await enrichment_request(db,"openfootball",f"/openfootball/football.json/master/{y}-{str(y+1)[-2:]}/{_OPENFOOTBALL[league]}.json")
         requests+=1
         await db.enrichment_state.update_one({"_id":key},{"$set":{"checked_at":now.isoformat()}},upsert=True)

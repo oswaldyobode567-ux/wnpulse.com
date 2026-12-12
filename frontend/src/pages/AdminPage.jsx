@@ -988,7 +988,7 @@ function RankingEvaluationPanel() {
       if (controller.signal.aborted) return;
       setReport(current.status === "fulfilled" ? current.value : null);
       setPrevious(legacy.status === "fulfilled" ? legacy.value : null);
-      setMarketCoverage(coverage.status === "fulfilled" ? coverage.value?.competitions ?? null : null);
+      setMarketCoverage(coverage.status === "fulfilled" ? coverage.value ?? null : null);
       setPriceRanking(price.status === "fulfilled" ? price.value : null);
       setLoading(false);
     });
@@ -1050,15 +1050,25 @@ function RankingEvaluationPanel() {
       <p>{number(priceRanking.observed)} matchs suivis · {number(priceRanking.paired)} matchs comparables.</p>
       {priceRanking.paired > 0 && <p>Rendement simulé sur les mêmes matchs · pronostic publié {percent(priceRanking.same_event_arms?.baseline?.roi)} · pilote {percent(priceRanking.same_event_arms?.challenger?.roi)}.</p>}
     </section>}
-    {!loading && <FootballMarketCoverage competitions={marketCoverage} />}
+    {!loading && <FootballMarketCoverage report={marketCoverage} />}
   </section>;
 }
 
-function FootballMarketCoverage({ competitions }) {
+function FootballMarketCoverage({ report }) {
+  const competitions=report?.competitions ?? null;
+  const totals=report?.totals || {};
   const marketNames = { h2h: "Résultat du match", totals: "Total de buts", btts: "Les deux équipes marquent", double_chance: "Double chance", draw_no_bet: "Remboursé si nul", spreads: "Handicap", team_totals: "Buts par équipe", h2h_h1: "Résultat mi-temps", totals_h1: "Buts 1re mi-temps", totals_h2: "Buts 2e mi-temps" };
   const groups = Object.entries(competitions || {});
   return <section className="mt-6 border-t pt-5" data-testid="football-market-coverage">
-    <h3 className="font-bold text-slate-900">Marchés de football par championnat</h3>
+    <h3 className="font-bold text-slate-900">Qualité des données football</h3>
+    <p className="mt-1 text-sm text-slate-600">Matchs à venir · données du cache, aucun appel fournisseur supplémentaire.</p>
+    {report && <><div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">{[["Matchs",totals.matches],["Historiques suffisants",totals.history_ready],["Historique gratuit utilisé",totals.free_history_used],["Calcul indépendant disponible",totals.independent_estimate],["Sans cote fraîche",totals.missing_fresh_quote],["Historiques insuffisants",totals.missing_history],["Sans pronostic",totals.no_pick]].map(([label,value])=><div key={label} className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-600">{label}</p><strong className="text-xl tabular-nums">{value ?? "—"}</strong></div>)}</div>
+    <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[36rem] text-left text-sm"><thead><tr>{["Championnat","Matchs","Historique complet","Calcul indépendant","Cote fraîche","Sans sélection"].map(x=><th key={x} className="border-b p-2">{x}</th>)}</tr></thead><tbody>{groups.map(([league,row])=><tr key={league}><th className="border-b p-2 font-medium">{league.replace(/^soccer_/,"").replaceAll("_"," ")}</th>{["matches","history_ready","independent_estimate","fresh_quote","no_pick"].map(k=><td key={k} className="border-b p-2 tabular-nums">{row[k] ?? "—"}</td>)}</tr>)}</tbody></table></div>
+    <h4 className="mt-5 font-bold">Consommation des fournisseurs</h4>
+    {report.providers ? <div className="mt-2 grid gap-2 sm:grid-cols-3">{report.providers.map(p=><div key={p.name} className="rounded-xl border p-3 text-sm"><strong>{p.name}</strong><p>Utilisé : {p.used ?? "Non mesuré"}</p>{p.local_limit != null && <p>Plafond local : {p.local_limit} / jour</p>}{p.remaining != null && <p>Crédits restants : {p.remaining}</p>}{p.categories && Object.entries(p.categories).map(([name,value])=><p key={name}>{name} : {value}</p>)}</div>)}</div> : <p className="mt-2 text-sm text-slate-500">Compteurs indisponibles.</p>}
+    {report.provider_status?.length>0 && <ul className="mt-3 space-y-1 text-xs text-slate-600">{report.provider_status.map(p=><li key={p._id}>{p._id.replace("source:","")} · {p.status || "Dernier cycle"} {p.checked_at ? " · "+new Date(p.checked_at).toLocaleString("fr-FR") : ""}{p.backoff_until ? " · Reprise après "+new Date(p.backoff_until).toLocaleString("fr-FR") : ""}</li>)}</ul>}
+    <p className="mt-3 text-xs text-slate-500">Cache cotes : {report.source_cache_updated_at ? new Date(report.source_cache_updated_at).toLocaleString("fr-FR") : "Non renseigné"} · L’historique complet désigne un échantillon suffisant, pas toutes les statistiques du match.</p></>}
+    <h3 className="mt-6 font-bold text-slate-900">Marchés de football par championnat</h3>
     <p className="mt-1 text-sm text-slate-600">Catalogue courant. Les totaux regroupent tous les seuils de buts.</p>
     {competitions === null ? <p role="status" className="mt-3 text-sm text-slate-600">Diagnostic indisponible.</p>
       : groups.length === 0 ? <p className="mt-3 text-sm text-slate-600">Aucun match couvert dans le catalogue courant.</p>
@@ -1067,7 +1077,7 @@ function FootballMarketCoverage({ competitions }) {
           <th key={label} scope="col" className="border-b p-2">{label}</th>)}</tr></thead>
         {groups.map(([competition, group]) => <tbody key={competition}>{Object.entries(marketNames).map(([market, label], index) =>
           <tr key={competition + market}>
-            {index === 0 && <th scope="rowgroup" rowSpan={3} className="border-b p-2 align-top">
+            {index === 0 && <th scope="rowgroup" rowSpan={Object.keys(marketNames).length} className="border-b p-2 align-top">
               {competition.replace(/^soccer_/, "").replaceAll("_", " ")} · {group.matches} matchs
             </th>}
             <th scope="row" className="border-b p-2 font-medium">{label}</th>
