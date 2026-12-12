@@ -1421,7 +1421,7 @@ def _today_quotes(match, market):
                     previous = quotes.get(key)
                     if not previous or price > previous["odds"]:
                         quotes[key] = {"odds":price, "title":book.get("title") or key,
-                                       "last_update":outcome.get("_quote_updated_at") or raw_market.get("last_update") or book.get("last_update")}
+                                       "last_update":outcome.get("_quote_updated_at") if "_quote_updated_at" in outcome else (raw_market.get("last_update") or book.get("last_update"))}
     return quotes
 
 
@@ -2671,7 +2671,7 @@ def _fresh_football_quotes(match, now):
         for market in original.get('markets') or []:
             outcomes = []
             for outcome in market.get('outcomes') or []:
-                at = _hybrid_dt(outcome.get('_quote_updated_at') or market.get('last_update') or original.get('last_update'))
+                at = _hybrid_dt(outcome.get('_quote_updated_at') if '_quote_updated_at' in outcome else (market.get('last_update') or original.get('last_update')))
                 if at and 0 <= (now-at).total_seconds() <= 21600:
                     outcomes.append(copy.deepcopy(outcome))
             if outcomes:
@@ -2767,7 +2767,7 @@ def _quote_timestamp_for(match, candidate):
                 price = _hybrid_number(outcome.get('price'))
                 if price is None or abs(price-float(candidate.get('pick_odds') or 0)) > .011:
                     continue
-                at = _hybrid_dt(outcome.get('_quote_updated_at') or market.get('last_update') or book.get('last_update'))
+                at = _hybrid_dt(outcome.get('_quote_updated_at') if '_quote_updated_at' in outcome else (market.get('last_update') or book.get('last_update')))
                 if at:
                     stamps.append(at)
     return max(stamps) if stamps else None

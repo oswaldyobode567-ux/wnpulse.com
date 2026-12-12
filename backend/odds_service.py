@@ -2344,7 +2344,7 @@ def _merge_market_quotes(base, extra):
                         code=_dc_outcome_code(row.get('name'),base.get('home_team'),base.get('away_team'))
                         if code:row['name']=code
                     identity = (row.get('name'), row.get('point'), row.get('description'))
-                    row['_quote_updated_at'] = row.get('_quote_updated_at') or market.get('last_update') or owner.get('last_update')
+                    row['_quote_updated_at'] = row.get('_quote_updated_at') if '_quote_updated_at' in row else (market.get('last_update') or owner.get('last_update'))
                     old = out['outcomes'].get(identity)
                     prior = _result_dt((old or {}).get('_quote_updated_at'))
                     stamp = _result_dt(row.get('_quote_updated_at'))
@@ -2374,7 +2374,11 @@ async def _enrich_extra_football_markets(db, matches):
             continue
         cached = await db.scores_cache.find_one({'_id':'extra_odds:'+event_id}) or {}
         at = _result_dt(cached.get('fetched_at'))
-        valid = bool(at and 0 <= (now-at).total_seconds() <= 21600)
+        data = cached.get('data')
+        valid = bool(at and 0 <= (now-at).total_seconds() <= 21600 and isinstance(data, dict)
+                     and str(data.get('id') or '') == event_id
+                     and data.get('home_team') == match.get('home_team')
+                     and data.get('away_team') == match.get('away_team'))
         merged = _merge_market_quotes(match, cached['data']) if valid and isinstance(cached.get('data'), dict) else match
         merged = dict(merged)
         merged['multi_market_quote_status'] = {'status': 'cached' if valid else 'not_collected',

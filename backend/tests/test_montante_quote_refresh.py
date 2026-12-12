@@ -89,6 +89,16 @@ class QuoteRefresh(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(db.odds_cache.writes,[])
         self.assertEqual(report['updated_events'],0)
 
+    async def test_undated_line_stays_undated_after_merge(self):
+        base=copy.deepcopy(self.event)
+        base["bookmakers"][0]["markets"][0]["outcomes"][0]["_quote_updated_at"]=None
+        extra=copy.deepcopy(self.event)
+        extra["bookmakers"][0]["markets"][0]["outcomes"]=[{"name":"Away","price":2.5}]
+        merged=self.ns["_merge_market_quotes"](base,extra)
+        outcomes=merged["bookmakers"][0]["markets"][0]["outcomes"]
+        self.assertIsNone(next(o for o in outcomes if o["name"]=="Home")["_quote_updated_at"])
+        self.assertIsNotNone(next(o for o in outcomes if o["name"]=="Away")["_quote_updated_at"])
+
     async def test_no_new_quotes_does_not_rewrite_cache(self):
         merged=self.ns['_merge_market_quotes'](self.original['data'][0],self.event)
         self.original['data'][0]=merged
