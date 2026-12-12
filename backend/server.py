@@ -17563,7 +17563,7 @@ def _model_comparison_records(predictions, captured_at):
         trained=_parse_iso(pair.get('training_as_of'))
         if (not prediction.get('match_id') or not kickoff or not captured or not trained
             or not trained < captured <= captured_at < kickoff
-            or pair.get('version')!='paired-football-probability-floor120-20261106'
+            or pair.get('version') not in ('paired-football-probability-floor120-20261106','paired-football-recent-form-20261212')
             or not pair.get('baseline') or not pair.get('challenger')):
             continue
         identity=hashlib.sha256(json.dumps([pair['version'],str(prediction['match_id']),kickoff.isoformat()]).encode()).hexdigest()
@@ -17679,6 +17679,7 @@ async def _settle_model_comparisons():
     rows = await db.model_comparison_forecasts.find({**pending, 'protocol':RANKING_PROTOCOL}).sort('commence_time',1).to_list(length=250)
     rows += await db.model_comparison_forecasts.find({**pending, 'protocol':PRICE_PROTOCOL}).sort('commence_time',1).to_list(length=250)
     rows += await db.model_comparison_forecasts.find({**pending, 'protocol':'paired-football-probability-floor120-20261106'}).sort('commence_time',1).to_list(length=250)
+    rows += await db.model_comparison_forecasts.find({**pending, 'protocol':'paired-football-recent-form-20261212'}).sort('commence_time',1).to_list(length=250)
     if not rows:return
     scores=await db.scores_archive.find({'event_id':{'$in':list({r['match_id'] for r in rows})},'completed':True}).to_list(length=1000)
     # Conflicting final scores are deferred, never resolved arbitrarily.
@@ -17725,10 +17726,10 @@ def _summarize_model_comparisons(rows):
 
 
 @app.get('/api/admin/prediction-comparison/status')
-async def prediction_comparison_status(days:int=30,payload:dict=Depends(get_current_user_payload)):
+async def prediction_comparison_status(days:int=30,recent_form:bool=False,payload:dict=Depends(get_current_user_payload)):
     await _require_admin(payload)
     days=max(1,min(365,days));cutoff=(datetime.now(timezone.utc)-timedelta(days=days)).isoformat()
-    query={'protocol':'paired-football-probability-floor120-20261106','commence_time':{'$gte':cutoff}}
+    query={'protocol':'paired-football-recent-form-20261212' if recent_form else 'paired-football-probability-floor120-20261106','commence_time':{'$gte':cutoff}}
     total=await db.model_comparison_forecasts.count_documents(query)
     rows=await db.model_comparison_forecasts.find(query).sort('commence_time',-1).to_list(length=20000)
     return {**_summarize_model_comparisons(rows),'days':days,'total_records':total,

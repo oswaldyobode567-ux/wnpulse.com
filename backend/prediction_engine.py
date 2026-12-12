@@ -2786,6 +2786,61 @@ def _diverse_market_choices(markets, limit=6):
     return selected
 
 
+def _verified_recent_score_grid(match, stats_map, now):
+    """Independent recent-form challenger, never a production override."""
+    import math
+    stats = lookup_real_stats(stats_map or {}, match.get('home_team',''), match.get('away_team','')) or {}
+    if stats.get('estimated_ai') or not stats.get('real_data_used'):
+        return None
+    kickoff = _hybrid_dt(match.get('commence_time'))
+    if not kickoff or now >= kickoff:
+        return None
+    def sample(side):
+        unique = {}
+        for row in stats.get('history_'+side) or []:
+            if not isinstance(row, dict) or row.get('id') is None: continue
+            date = _hybrid_dt(row.get('date'))
+            gf, ga = _hybrid_number(row.get('goals_for')), _hybrid_number(row.get('goals_against'))
+            if not date or not timedelta(0) < now-date <= timedelta(days=180): continue
+            if gf is None or ga is None or not (0 <= gf <= 30 and 0 <= ga <= 30) or gf%1 or ga%1: continue
+            venue = row.get('venue')
+            item = (date,gf,ga,venue)
+            key = str(row['id'])
+            if key in unique and unique[key] != item: return None
+            unique[key] = item
+        rows = sorted(unique.values(),key=lambda r:r[0],reverse=True)[:12]
+        if len(rows) < 6 or now-rows[0][0] > timedelta(days=35): return None
+        return rows
+    home, away = sample('home'), sample('away')
+    if not home or not away: return None
+    def rates(rows, venue):
+        weights=[math.exp(-math.log(2)*(now-r[0]).days/45)*(1.25 if r[3]==venue else 1.) for r in rows]
+        # Shrink small samples toward a transparent weak prior.
+        return [(sum(w*r[i] for w,r in zip(weights,rows))+3*1.3)/(sum(weights)+3) for i in (1,2)]
+    hf,ha=rates(home,'home'); af,aa=rates(away,'away')
+    lh,la=max(.15,min(5.,(hf+aa)/2)),max(.15,min(5.,(af+ha)/2))
+    ph=[math.exp(-lh)*lh**i/math.factorial(i) for i in range(25)]
+    pa=[math.exp(-la)*la**i/math.factorial(i) for i in range(25)]
+    grid=[(h,a,x*y) for h,x in enumerate(ph) for a,y in enumerate(pa)]
+    return (grid,lh,la), {'home_games':len(home),'away_games':len(away),
+        'home_attack':round(hf,3),'home_defence_conceded':round(ha,3),
+        'away_attack':round(af,3),'away_defence_conceded':round(aa,3),
+        'latest_home':home[0][0].isoformat(),'latest_away':away[0][0].isoformat(),
+        'method':'recency_weighted_verified_scores_venue_weighted_poisson',
+        'probability_validated':False}
+
+
+def _recent_form_eligible(candidate):
+    win = _absolute_win_probability(candidate)
+    sport = _hybrid_number(candidate.get('sport_probability'))
+    market = _hybrid_number(candidate.get('market_probability'))
+    return bool(candidate.get('selection_available') and candidate.get('quote_status') == 'fresh'
+        and (candidate.get('num_books') or 0) >= 2
+        and win is not None and win >= 60
+        and (_hybrid_number(candidate.get('pick_odds')) or 0) >= 1.20
+        and sport is not None and market is not None and abs(sport-market) <= 20)
+
+
 def _independent_football_markets(match, result, stats_map):
     import os
     report = (stats_map or {}).get('__hybrid_models__', {}).get(str(match.get('sport_key') or '')) or {}
@@ -2798,14 +2853,20 @@ def _independent_football_markets(match, result, stats_map):
         return result
     kickoff, trained = _hybrid_dt(match.get('commence_time')), _hybrid_dt(report.get('as_of'))
     now = datetime.now(timezone.utc)
-    if (not str(match.get('sport_key') or '').startswith('soccer_') or not report.get('model')
-        or report.get('version') != HYBRID_VERSION or report.get('status') != 'shadow_ready'
-        or int(report.get('fixtures') or 0) < HYBRID_MIN_FIXTURES
-        or not kickoff or not trained or not trained < now < kickoff or (now-trained).days > 7):
+    if not str(match.get('sport_key') or '').startswith('soccer_') or not kickoff or now >= kickoff:
         return result
-    prediction = _hybrid_grid(report['model'], match.get('home_team'), match.get('away_team'))
+    trained_ok = (report.get('model') and report.get('version') == HYBRID_VERSION
+        and report.get('status') == 'shadow_ready' and int(report.get('fixtures') or 0) >= HYBRID_MIN_FIXTURES
+        and trained and trained < now and (now-trained).days <= 7)
+    prediction = _hybrid_grid(report['model'], match.get('home_team'), match.get('away_team')) if trained_ok else None
+    recent = None
     if not prediction:
-        return result
+        fallback = _verified_recent_score_grid(match, stats_map, now)
+        if not fallback:
+            result['football_data_quality'] = {'status':'insufficient_verified_history','independent_probability_available':False}
+            return result
+        prediction, recent = fallback
+    source = 'recent_form_pilot' if recent else 'dixon_coles_pilot'
     grid, expected_home, expected_away = prediction
     home, away = match.get('home_team'), match.get('away_team')
     markets = []
@@ -2827,7 +2888,7 @@ def _independent_football_markets(match, result, stats_map):
                 estimated_win_probability=100*mass['win'], estimated_loss_probability=100*mass['loss'],
                 probability_basis='conditional_on_no_push' if mass['push'] > 1e-8 else 'unconditional',
                 push_probability=100*mass['push'], expected_return=mass['win']*(odds-1)-mass['loss'],
-                probability_source='dixon_coles_pilot', sport_weight=1., hybrid_applied=True,
+                probability_source=source, sport_weight=1., hybrid_applied=True,
                 hybrid_validation='experimental_independent', probability_validated=False,
                 quote_freshness_verified=fresh, quote_status='fresh' if fresh else 'stale', quote_updated_at=at.isoformat() if at else None,
                 selection_available=fresh, source='bookmaker', synthetic=False,
@@ -2841,7 +2902,8 @@ def _independent_football_markets(match, result, stats_map):
             candidate['risk_policy_version'] = 'full-payout-distribution-2'
             for field in ('confidence', 'model_probability', 'estimated_win_probability', 'sport_probability', 'estimated_loss_probability', 'push_probability'):
                 candidate[field] = round(candidate[field], 2)
-            _market_evidence(candidate, report, report['model'], match)
+            _market_evidence(candidate, report, report.get('model'), match)
+            if recent: candidate.update(evidence_level='partial', evidence_team_games=min(recent['home_games'],recent['away_games']))
             markets.append(candidate)
     # Compute useful analysis even when a bookmaker does not quote that market.
     theoretical = []
@@ -2863,13 +2925,18 @@ def _independent_football_markets(match, result, stats_map):
         row = {'market':key, 'market_label':_label_for_market(key), 'pick':pick, 'pick_raw':raw,
                'pick_point':point, 'team':team, 'estimated_win_probability':round(100*mass['win'],2),
                'push_probability':round(100*mass['push'],2), 'estimated_loss_probability':round(100*mass['loss'],2),
-               'probability_source':'dixon_coles_pilot', 'probability_validated':False,
+               'probability_source':source, 'probability_validated':False,
                'analysis_only':quoted is None, 'selection_available':quoted is not None,
                'pick_odds':quoted['pick_odds'] if quoted else None,
                'best_bookmaker':quoted['best_bookmaker'] if quoted else None}
-        _market_evidence(row, report, report['model'], match)
+        _market_evidence(row, report, report.get('model'), match)
+        if recent: row.update(evidence_level='partial', evidence_team_games=min(recent['home_games'],recent['away_games']))
         theoretical.append(row)
     quoted_fresh = [m for m in markets if m['selection_available']]
+    if recent:
+        # Publish only supported, sufficiently evidenced recent-form candidates.
+        # A high estimated probability alone is not a qualification.
+        quoted_fresh = [m for m in quoted_fresh if _recent_form_eligible(m)]
     diverse = _diverse_market_choices(quoted_fresh)
     result['multi_market'] = {'version':'independent-football-1', 'status':'independent_pilot',
         'expected_home_goals':round(expected_home,2), 'expected_away_goals':round(expected_away,2),
@@ -2878,11 +2945,22 @@ def _independent_football_markets(match, result, stats_map):
         'performance_improvement_proven':False, 'choices':diverse, 'analysis':theoretical,
         'quoted_families':len(diverse), 'estimated_families':len({x['market'] for x in theoretical}),
         'correlated_selections':True, 'quote_collection':match.get('multi_market_quote_status')}
+    if recent:
+        result['multi_market'].update(status='recent_form_pilot', trained_at=now.isoformat(),
+            recent_evidence=recent, model_fixtures=recent['home_games']+recent['away_games'],
+            latest_fixture_at=max(recent['latest_home'],recent['latest_away']))
+        # Keep unqualified calculations visible only as analysis, never shareable alternatives.
+        eligible_keys={(m['market'],m['pick_raw'],m.get('pick_point'),m.get('team')) for m in quoted_fresh}
+        for row in theoretical:
+            key=(row['market'],row['pick_raw'],row.get('pick_point'),row.get('team'))
+            if key not in eligible_keys:
+                row.update(analysis_only=True,selection_available=False)
+
     if diverse:
         best = diverse[0]
         for key, value in best.items():
             result[key] = value
-        result['markets'] = sorted(markets, key=_market_sort_key, reverse=True)
+        result['markets'] = sorted(quoted_fresh if recent else markets, key=_market_sort_key, reverse=True)
         result['recommendations'] = diverse
         result['public_hybrid'] = {'mode':'independent_pilot', 'status':'applied',
             'applied_markets':len(markets), 'reason':'sports_score_distribution', 'performance_improvement_proven':False}
@@ -2893,7 +2971,7 @@ def _independent_football_markets(match, result, stats_map):
             'sports_history_fixtures':report.get('fixtures'),
             'sports_history_latest':report.get('latest_fixture_at')}
     else:
-        result['multi_market']['status'] = 'analysis_without_fresh_quotes'
+        result['multi_market']['status'] = 'analysis_without_qualified_quotes' if recent else 'analysis_without_fresh_quotes'
     result['engine_revision'] = 'independent-probability-first-2026-11-06'
     return result
 
@@ -2909,7 +2987,7 @@ def _paired_forecast_snapshot(match, baseline, challenger):
     kickoff = _hybrid_dt(match.get('commence_time'))
     model = challenger.get('multi_market') or {}
     if (not kickoff or kickoff <= now or not match.get('id')
-        or model.get('status') != 'independent_pilot' or not model.get('choices')
+        or model.get('status') not in ('independent_pilot','recent_form_pilot') or not model.get('choices')
         or baseline.get('is_live') or baseline.get('is_finished')):
         return None
     fields = ('market', 'pick', 'pick_raw', 'pick_point', 'team', 'pick_odds',
@@ -2929,11 +3007,11 @@ def _paired_forecast_snapshot(match, baseline, challenger):
     left, right = freeze(baseline), freeze(model['choices'][0])
     if not left or not right:
         return None
-    return {'version':MODEL_COMPARISON_VERSION, 'captured_at':now.isoformat(),
+    return {'version':'paired-football-recent-form-20261212' if model.get('status') == 'recent_form_pilot' else MODEL_COMPARISON_VERSION, 'captured_at':now.isoformat(),
         'baseline':left, 'challenger':right,
         'baseline_definition':'existing_public_hybrid_before_independent_override',
         'challenger_definition':'independent_score_distribution',
-        'training_as_of':model.get('trained_at'), 'performance_improvement_proven':False,
+        'training_as_of':model.get('trained_at'), 'recent_evidence':model.get('recent_evidence'), 'performance_improvement_proven':False,
         'automatic_promotion':False}
 
 
