@@ -251,17 +251,16 @@ export default function MatchDetailPage() {
               </div>
               <div className="font-heading text-2xl font-extrabold leading-tight text-slate-900 [overflow-wrap:anywhere] sm:text-3xl">
                 {i18n.bet(p.pick)}
-                <span className="text-slate-500 text-xl font-mono font-semibold ms-2">@ {i18n.tx(p.pick_odds)}</span>
+
               </div>
-            </div>  <PredictionEvidence prediction={p} official />
+            </div>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-4 pt-4 border-t border-slate-200/60">
-            <Stat label={i18n.t("Bookmakers")} value={p.num_books} />
-            <Stat label={i18n.t("Écart estimé")} value={readableNumber(i18n, p.edge, " points")} />
+          <div className="grid grid-cols-2 gap-4 mt-4 pt-4 border-t border-slate-200/60">
             <Stat label={i18n.t("Estimation du moteur")} value={readableNumber(i18n, marketWinProbability(p), " %")} />
             <Stat label={i18n.t("Cote publiée")} value={p.pick_odds} mono />
           </div>
-          <PublishedQuoteDetails prediction={p} />
+          <div className="mt-3"><PredictionEvidence prediction={p} compact /></div>
+          {isAdmin && <PublishedQuoteDetails prediction={p} />}
           {i18n.tx(isAdmin && <div className="mt-4 pt-4 border-t border-slate-200/60 flex items-center justify-between gap-2">
               <div className="text-xs text-slate-500">
                 <strong className="text-slate-700">{i18n.t("Bookmakers utilis\xE9s :")}</strong>{i18n.tx(" ")}
@@ -270,40 +269,21 @@ export default function MatchDetailPage() {
               <AdminShareActions isAdmin={isAdmin} item={{ ...data, prediction: p }} />
             </div>)}
         </Card>)}
-        {!locked && <DecisionReport matchId={matchId} owner={owner} match={data} />}
-        {i18n.tx(!locked && <Card className="mb-5 rounded-3xl border-orange-200 bg-orange-50/40 p-4 sm:p-6" data-testid="pick-explanation">
-          <details><summary className="min-h-11 cursor-pointer py-2 font-heading text-lg font-bold text-slate-900">{i18n.t("Comprendre ce pronostic")}</summary>
-          <div className="mt-3 space-y-3 text-sm leading-relaxed text-slate-700">
-            <p>{i18n.tx(pickExplanation(i18n, p))}</p>
-            <p>{i18n.t("Le moteur compare les march\xE9s et les cotes disponibles pour classer les s\xE9lections. L\u2019estimation affich\xE9e est un indicateur calcul\xE9 ; elle ne garantit pas le r\xE9sultat du match.")}</p>
-            {i18n.tx(p.num_books != null && <p>{i18n.rich("Nombre de bookmakers annonc\xE9 pour cette analyse : {{v0}}. Cote de la s\xE9lection : {{v1}}.", {
-              v0: <strong>{i18n.tx(readableNumber(i18n, p.num_books))}</strong>,
-              v1: <strong>{i18n.tx(readableNumber(i18n, p.pick_odds))}</strong>
-            })}</p>)}
-            {i18n.tx(p.reasoning?.real_data_used ? <p>{i18n.t("Des statistiques externes sont disponibles pour compl\xE9ter cette analyse. Leur d\xE9tail figure plus bas.")}</p> : <p>{i18n.t("Les informations disponibles ne permettent pas ici d\u2019ajouter une analyse v\xE9rifi\xE9e de la forme des \xE9quipes ou des absences.")}</p>)}
-          </div>
-        </details></Card>)}
-        {!locked && <div className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4" data-testid="match-risk-note">
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
-          <div><h2 className="text-sm font-extrabold text-amber-950">{detailWords.riskTitle}</h2><p className="mt-1 text-sm leading-6 text-amber-900">{detailWords.risk}</p></div>
-        </div>}
-        <div className="mb-2 text-sm leading-6 text-slate-500">{detailWords.source}</div>
+        {isAdmin && !locked && <details className="mb-4"><summary className="cursor-pointer text-xs text-slate-500">Administration · diagnostic</summary><DecisionReport matchId={matchId} owner={owner} match={data} /></details>}
         </aside><section className="wp-detail-analysis" id="match-statistics">
-        <MediaCredits match={data} />
-        <MatchInsights key={`${owner}:${matchId}`} match={data} />
         {!locked && p.free_daily_pick && <Card className="mb-6 space-y-3 rounded-2xl border-orange-200 bg-gradient-to-br from-slate-950 to-slate-900 p-5 text-white" data-testid="free-analysis-upgrade">
           <h2 className="font-heading text-lg font-bold">{freeWords.offer}</h2>
           <p className="text-sm leading-6 text-slate-200">{freeWords.offerText}</p>
           <FollowPickButton matchId={matchId} pick={p.pick} market={p.market} disabled={p.is_live || p.is_finished} />
           <Button className="h-auto min-h-11 w-full whitespace-normal bg-orange-600 px-4 py-3 text-white hover:bg-orange-700 sm:w-auto" onClick={()=>{discoveryEvent("upgrade_click", "match_detail");setPayState({isOpen:true,tier:"PRO"});}}>{freeWords.cta}</Button>
         </Card>}
-        {!locked && <MultiMarketBoard prediction={p} match={data} />}
+
         {/* AI Analysis */}
         {i18n.tx(!locked && <Card className="bg-white border-slate-200 p-6 mb-6" data-testid="ai-analysis-card">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-2">
               <Brain className="h-5 w-5 text-orange-600" />
-              <h2 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Explication compl\xE9mentaire")}</h2>
+              <h2 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Analyse IA")}</h2>
             </div>
             {i18n.tx(!analysis && !locked && <Button size="sm" className="wp-gradient-warm text-white border-0 hover:opacity-90" onClick={fetchAnalysis} disabled={loadingAnalysis} data-testid="run-analysis-btn">
                 {i18n.tx(loadingAnalysis ? <Loader2 className="h-4 w-4 animate-spin" /> : analysisError ? "Réessayer" : "Enrichir l’explication")}
@@ -347,7 +327,11 @@ export default function MatchDetailPage() {
               {["gemini", "anthropic", "openai"].includes(analysis.source) && <p className="mt-2 text-xs text-slate-500">{i18n.t("Résumé assisté par IA")}</p>}
             </div>)}
         </Card>)}
-        {!locked && <MarketQuotes match={data} />}
+        <MatchInsights key={`${owner}:${matchId}`} match={data} />
+        {!locked && <MultiMarketBoard prediction={p} match={data} />}
+        {isAdmin && !locked && <details className="mb-4"><summary className="cursor-pointer text-xs text-slate-500">Administration · cotes</summary><MarketQuotes match={data} /></details>}
+        <MediaCredits match={data} />
+        {!locked && <p className="mb-4 text-xs leading-5 text-slate-500">{detailWords.risk}</p>}
         </section></div>
       </div>
       <PaymentModal isOpen={payState.isOpen} onClose={() => setPayState({
