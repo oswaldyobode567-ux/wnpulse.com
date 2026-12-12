@@ -11,7 +11,7 @@ import uuid
 
 
 class MontanteService:
-    VERSION = "3.3.0"
+    VERSION = "3.3.1"
 
     def __init__(
         self,
@@ -197,7 +197,7 @@ class MontanteService:
             pairs = preferred
         self.last_observation = {"selector_version": self.VERSION, "recorded_at": self._now(),
             "contenders": sorted(candidates, key=self._rank, reverse=True)[:20],
-            "selected": [], "baseline_pair": [], "baseline_policy": "legacy_score_on_same_v3_eligible_pool" if not expanded else "legacy_score_on_expanded_qualified_pool"}
+            "selected": [], "baseline_pair": [], "probability_first_pair": [], "baseline_policy": "legacy_score_on_same_v3_eligible_pool" if not expanded else "legacy_score_on_expanded_qualified_pool"}
         if not pairs:
             self.last_diagnostic["waiting_reason"] = "Deux matchs distincts et suffisamment documentés ne sont pas disponibles."
             return []
@@ -208,6 +208,20 @@ class MontanteService:
         selected = sorted([a, b], key=lambda p: p["start_time"])
         self.last_observation["selected"] = self._clone(selected)
         self.last_observation["baseline_pair"] = self._clone(list(baseline[2:]))
+        # Shadow comparison only: select the strongest estimated joint chance
+        # from exactly the same eligible pool; never overwrite a published pair.
+        challenger = max(pairs,key=lambda row:(row[1],row[0]))
+        self.last_observation["probability_first_pair"] = self._clone(list(challenger[2:]))
+        # The reporting endpoint already retrieves outcomes for saved contenders.
+        # Keep challenger selections in that bounded list even outside the top 20.
+        contenders = list(challenger[2:]) + self.last_observation["contenders"]
+        seen = set()
+        unique = []
+        for row in contenders:
+            key = (row.get("event_id"),row.get("market"),row.get("pick"),row.get("pick_point"),row.get("team"))
+            if key in seen:continue
+            seen.add(key);unique.append(row)
+        self.last_observation["contenders"] = self._clone(unique[:20])
         self.last_diagnostic["selected"] = 2
         self.last_diagnostic["fallback_used"] = not bool(preferred)
         return selected
@@ -676,10 +690,12 @@ def evaluate_selection_observations(observations, results, evaluate):
     by_event = {}
     for row in results:
         by_event.setdefault(str(row.get("match_id")), []).append(row)
-    groups = {"selected": [], "baseline_pair": [], "contenders": []}
+    groups = {"selected": [], "baseline_pair": [], "contenders": [], "probability_first_pair": []}
     breakdown = {"market": {}, "sport": {}, "odds_band": {}, "source": {}}
     seen = {k:set() for k in groups}
-    pairs = {"selected": [], "baseline_pair": []}
+    pairs = {"selected": [], "baseline_pair": [], "probability_first_pair": []}
+    comparable = {"selected": [], "probability_first_pair": []}
+    compared = set()
     pending = {k:0 for k in groups}
     seen_pairs = {k:set() for k in pairs}
 
@@ -727,6 +743,7 @@ def evaluate_selection_observations(observations, results, evaluate):
                 if any(x[2] is not None for x in rows) else None}
 
     for row in observations:
+        paired = {}
         captured = MontanteService._dt(row.get("captured_at"))
         for key in groups:
             evaluated_pair = []
@@ -759,13 +776,20 @@ def evaluate_selection_observations(observations, results, evaluate):
             if key in pairs and len(row.get(key) or []) == 2 and len(evaluated_pair) == 2:
                 pair_result = "lost" if any(x[0]=="lost" for x in evaluated_pair) else "void" if all(x[0]=="void" for x in evaluated_pair) else "won"
                 pair_identity = tuple(sorted((str(p.get("match_id")),str(p.get("market")),str(p.get("pick_raw")),str(p.get("pick_point")),str(p.get("team"))) for p in row[key]))
+                paired[key] = (pair_identity,(pair_result,math.prod(x[1] for x in evaluated_pair),None))
                 if pair_identity not in seen_pairs[key]:
                     seen_pairs[key].add(pair_identity)
                     pairs[key].append((pair_result,math.prod(x[1] for x in evaluated_pair),None))
+        if all(key in paired for key in comparable):
+            identity=tuple(paired[key][0] for key in comparable)
+            if identity not in compared:
+                compared.add(identity)
+                for key in comparable:comparable[key].append(paired[key][1])
     return {"selector_version":MontanteService.VERSION,"observations":len(observations),
         "sample_limit":200,"method":"first_pre_match_snapshot_only", "automatic_promotion":False,
         "baseline_policy":"legacy_score_on_same_v3_eligible_pool_not_exact_v2_replay",
         "note":"Comparaison prospective exploratoire ; échantillons possiblement liés. Aucun taux futur garanti.",
         "selections":{key:{**summary(rows),"pending_or_unresolved":pending[key]} for key,rows in groups.items()},
         "pairs":{key:summary(rows) for key,rows in pairs.items()},
+        "matched_pair_comparison":{key:summary(rows) for key,rows in comparable.items()},
         "breakdown":{key:{value:summary(rows) for value,rows in values.items()} for key,values in breakdown.items()}}
