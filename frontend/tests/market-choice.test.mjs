@@ -19,3 +19,14 @@ test('unknown conditional probabilities are not ranked as absolute win probabili
  const real={market:'h2h',confidence:70,pick_odds:1.7};
  assert.equal(context.preferredDetailChoice([{market:'double_chance',confidence:99,probability_basis:'conditional_on_no_draw',pick_odds:1.3},real]),real);
 });
+
+const summarySource=source.slice(source.indexOf('export function observedSummary'),source.indexOf('export function MatchInsights')).replaceAll('export function','function');
+vm.runInContext(summarySource,context);
+test('sport summary reports real samples only and preserves zero goals',()=>{
+ const data={status:'ready',metric_family:'football',home:{overall:{played:6,wins:4,goals_for:2,goals_against:0}},away:{overall:{played:0,wins:0}}};
+ const rows=context.observedSummary(data);
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].goalsAgainst,0);
+ assert.equal(rows[0].played,6);
+ assert.equal(context.observedSummary({status:'unavailable'}).length,0);
+});
