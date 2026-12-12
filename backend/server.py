@@ -8758,16 +8758,23 @@ async def get_predictions(payload: Optional[dict] = Depends(get_optional_user_pa
 async def football_market_coverage(payload: dict = Depends(get_current_user_payload)):
     """Count matches at each stage using the current prediction snapshot."""
     await _require_admin(payload)
-    snapshot = await _get_prediction_snapshot()
+    # Never wait on the expensive refresh lock in the admin diagnostics.
+    snapshot = dict(_prediction_cache)
+    if not snapshot.get("timestamp"):
+        return {"scope":"upcoming_football_snapshot","status":"warming","competitions":None,"totals":None,"providers":None}
     from data_coverage import build_coverage
     from stats_service import lookup_real_stats, _engine_recent_history, _as_daily_budget
     report=build_coverage(snapshot,lookup_real_stats,_engine_recent_history)
+    report["status"]="ready"
+    report["cache_age_seconds"]=max(0,int(time.monotonic()-snapshot["timestamp"]))
     now=datetime.now(timezone.utc);day=now.strftime("%Y-%m-%d")
     ids=["apisports:football:"+day,"enrichment:openfootball:"+day]
     try:
-        usage=await asyncio.wait_for(db.stats_cache.find({"_id":{"$in":ids}},{"_id":1,"calls":1}).to_list(length=2),timeout=2)
-        budget=await asyncio.wait_for(db.scores_cache.find_one({"_id":"primary_credit_budget_v1:"+now.strftime("%Y-%m")},{"provider_remaining":1,"provider_used":1,"total":1,"categories":1,"initialized":1}),timeout=2)
-        status=await asyncio.wait_for(db.enrichment_state.find({"_id":{"$in":["source:openfootball","source:apisports:football","last_cycle"]}},{"_id":1,"status":1,"checked_at":1,"backoff_until":1}).to_list(length=3),timeout=2)
+        usage,budget,status=await asyncio.wait_for(asyncio.gather(
+            db.stats_cache.find({"_id":{"$in":ids}},{"_id":1,"calls":1}).to_list(length=2),
+            db.scores_cache.find_one({"_id":"primary_credit_budget_v1:"+now.strftime("%Y-%m")},{"provider_remaining":1,"provider_used":1,"total":1,"categories":1,"initialized":1}),
+            db.enrichment_state.find({"_id":{"$in":["source:openfootball","source:apisports:football","last_cycle"]}},{"_id":1,"status":1,"checked_at":1,"backoff_until":1}).to_list(length=3)
+        ),timeout=2.5)
         calls={row["_id"]:row.get("calls") for row in usage}
         report["providers"]=[{"name":"OpenFootball","used":calls.get(ids[1]),"local_limit":30,"unit":"requests/day"},
             {"name":"API-Football","used":calls.get(ids[0]),"local_limit":_as_daily_budget("football"),"unit":"requests/day"},
