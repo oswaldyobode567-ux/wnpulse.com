@@ -259,8 +259,9 @@ export default function MatchDetailPage() {
             <Stat label={i18n.t("Bookmakers")} value={p.num_books} />
             <Stat label={i18n.t("Écart estimé")} value={readableNumber(i18n, p.edge, " points")} />
             <Stat label={i18n.t("Estimation du moteur")} value={readableNumber(i18n, marketWinProbability(p), " %")} />
-            <Stat label={i18n.t("Cote optimale")} value={p.pick_odds} mono />
+            <Stat label={i18n.t("Cote publiée")} value={p.pick_odds} mono />
           </div>
+          <PublishedQuoteDetails prediction={p} />
           {i18n.tx(isAdmin && <div className="mt-4 pt-4 border-t border-slate-200/60 flex items-center justify-between gap-2">
               <div className="text-xs text-slate-500">
                 <strong className="text-slate-700">{i18n.t("Bookmakers utilis\xE9s :")}</strong>{i18n.tx(" ")}
@@ -355,6 +356,26 @@ export default function MatchDetailPage() {
     })} targetTier={payState.tier} />
     </AppLayout>;
 }
+function PublishedQuoteDetails({ prediction }) {
+  const i18n = usePageLanguage();
+  const copy = {
+    fr: ["Source de la cote", "Heure de la cote", "Heure indisponible", "Cote ancienne lors de l’analyse"],
+    en: ["Odds source", "Quote time", "Quote time unavailable", "Quote was stale at analysis time"],
+    es: ["Fuente de la cuota", "Hora de la cuota", "Hora no disponible", "Cuota desactualizada durante el análisis"],
+    pt: ["Fonte da cota", "Hora da cota", "Hora indisponível", "Cota desatualizada durante a análise"],
+    de: ["Quotenquelle", "Zeitpunkt der Quote", "Zeitpunkt unbekannt", "Quote war bei der Analyse veraltet"],
+    ar: ["مصدر المعامل", "وقت المعامل", "وقت المعامل غير متاح", "المعامل كان قديماً عند التحليل"],
+  }[i18n.language] || ["Odds source", "Quote time", "Quote time unavailable", "Quote was stale at analysis time"];
+  if (!Number.isFinite(Number(prediction.pick_odds)) || Number(prediction.pick_odds) <= 1) return null;
+  const stamp = prediction.quote_updated_at;
+  const hasTime = Boolean(stamp && Number.isFinite(Date.parse(stamp)));
+  return <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs leading-5 text-slate-600" data-testid="published-quote-details">
+    {prediction.best_bookmaker && <span>{copy[0]} <strong className="text-slate-800">{prediction.best_bookmaker}</strong></span>}
+    {hasTime ? <span>{copy[1]} <time dateTime={stamp}>{i18n.formatDate(stamp, { dateStyle: "medium", timeStyle: "short" })}</time></span> : <span>{copy[2]}</span>}
+    {prediction.quote_status === "stale" && <span className="font-semibold text-amber-800">{copy[3]}</span>}
+  </div>;
+}
+
 function Stat({ label, value, mono }) {
   const i18n = usePageLanguage();
   return <div className="min-w-0">

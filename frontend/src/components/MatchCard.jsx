@@ -770,6 +770,29 @@ export function MatchInsights({ match }) {
     <div className="min-w-0"><p className="mb-1 text-xs leading-5 text-slate-500"><time dateTime={r.date}>{date(r.date)}</time> · {r.competition || words[36]}</p><p className="break-words font-semibold leading-6 text-slate-800"><bdi>{r.home_team}</bdi><span className="mx-1 text-xs text-slate-400">vs</span><bdi>{r.away_team}</bdi></p></div>
     <bdi aria-label={words[20]} className="rounded-xl bg-slate-100 px-3 py-2 font-mono font-extrabold tabular-nums text-slate-800">{number(r.score_home)}–{number(r.score_away)}</bdi>
   </article>)}</div>;
+  // Compare only exact opponent names in the verified recent samples.
+  // No fuzzy joins or transitive prediction from common opponents.
+  const opponentGroups = side => {
+    const groups = new Map();
+    for (const row of data?.[side]?.recent || []) {
+      const opponent = row.venue === "home" ? row.away_team : row.venue === "away" ? row.home_team : null;
+      if (!opponent) continue;
+      const key = opponent.trim().toLowerCase();
+      if (!groups.has(key)) groups.set(key, {name: opponent, rows: []});
+      groups.get(key).rows.push(row);
+    }
+    return groups;
+  };
+  const homeOpponents = opponentGroups("home"), awayOpponents = opponentGroups("away");
+  const common = [...homeOpponents].filter(([key]) => awayOpponents.has(key) &&
+    ![match.home_team, match.away_team].some(name => String(name || "").trim().toLowerCase() === key));
+  const commonCopy = ({
+    fr:["Adversaires communs","Échantillon récent vérifié ; une confrontation indirecte ne prédit pas le résultat.","Aucun adversaire commun identifié dans cet échantillon."],
+    en:["Common opponents","Verified recent sample; indirect comparisons do not predict the outcome.","No common opponent identified in this sample."],
+    es:["Rivales comunes","Muestra reciente verificada; la comparación indirecta no predice el resultado.","No se han identificado rivales comunes en esta muestra."],
+    pt:["Adversários comuns","Amostra recente verificada; comparações indiretas não preveem o resultado.","Nenhum adversário comum nesta amostra."],
+    de:["Gemeinsame Gegner","Verifizierte Stichprobe; indirekte Vergleiche sagen das Ergebnis nicht voraus.","Keine gemeinsamen Gegner in dieser Stichprobe."]
+  })[i18n.language] || ["Common opponents","Verified recent sample; indirect comparisons do not predict the outcome.","No common opponent identified in this sample."];
   return <section id="match-insights" dir={i18n.direction} className="mb-6 min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" data-testid="match-insights">
     <header className="border-b border-slate-100 bg-gradient-to-r from-orange-50 to-white p-4 sm:p-6"><p className="text-xs font-bold uppercase tracking-wider text-orange-700">WinPulse · Stats</p><h2 className="mt-1 font-heading text-xl font-extrabold text-slate-900 sm:text-2xl">{words[0]}</h2><p className="mt-2 text-sm leading-6 text-slate-600">{words[1]}</p></header>
     {error ? <div role="alert" className="p-5 text-sm leading-6 text-slate-600">{words[34]}<button type="button" onClick={()=>setRetry(v=>v+1)} className="mt-3 block min-h-11 rounded-xl border px-4 font-bold text-orange-700">{words[22]}</button></div> : !data ? <p role="status" className="p-6 text-sm text-slate-500">{words[23]}</p> : data.status !== "ready" ? <div className="p-5"><p className="font-semibold text-slate-800">{words[24]}</p><p className="mt-2 text-sm leading-6 text-slate-500">{words[25]}</p></div> : <>
@@ -784,6 +807,7 @@ export function MatchInsights({ match }) {
         </>}
         {tab === "recent" && <div className="grid min-w-0 gap-6 lg:grid-cols-2">{[[match.home_team,data.home?.recent],[match.away_team,data.away?.recent]].map(([name,rows],index)=><div key={index} className="min-w-0"><h3 className="mb-2 break-words text-base font-extrabold text-slate-900">{name}</h3>{history(rows)}</div>)}</div>}
         {tab === "h2h" && <><p className="mb-3 text-sm leading-6 text-slate-500">{words[37]}</p>{data.h2h?.length ? history(data.h2h) : <p className="rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">{words[26]}</p>}</>}
+        {tab === "h2h" && data.metric_family === "football" && <section className="mt-5 border-t border-slate-200 pt-4" data-testid="common-opponents"><h3 className="font-bold text-slate-900">{commonCopy[0]}</h3><p className="my-2 text-xs text-slate-500">{commonCopy[1]}</p>{common.length ? common.map(([key, group]) => <div key={key} className="border-b border-slate-100 py-3"><h4 className="font-semibold">{group.name}</h4><div className="grid gap-3 sm:grid-cols-2">{[["home",group.rows],["away",awayOpponents.get(key).rows]].map(([side, rows]) => <div key={side}><p className="text-xs font-bold">{match[side+"_team"]}</p>{history(rows)}</div>)}</div></div>) : <p className="text-sm text-slate-600">{commonCopy[2]}</p>}</section>}
         <p className="mt-4 rounded-xl bg-orange-50 p-3 text-xs leading-5 text-orange-900">{words[27]}</p><p className="mt-3 text-xs leading-5 text-slate-500">{words[33]}</p>
         <footer className="mt-4 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-500"><span>{words[28]} : {data.source}</span><span>{words[29]} : {date(data.updated_at)}</span></footer>
       </div>

@@ -16,6 +16,18 @@ def candidate(odds, probability, **extra):
 
 class PrimaryTests(unittest.TestCase):
     def setUp(self):self.ns=load()
+    def test_football_extreme_total_does_not_crowd_out_strong_real_market(self):
+        extreme=candidate(1.22,88,sport_key="soccer_test",market="totals",pick_point=7.5)
+        winner=candidate(1.55,74,sport_key="soccer_test",market="h2h")
+        self.assertIs(self.ns["_choose_primary"]([extreme,winner]),winner)
+    def test_football_does_not_force_weak_alternative(self):
+        extreme=candidate(1.22,88,sport_key="soccer_test",market="totals",pick_point=7.5)
+        weak=candidate(1.55,63,sport_key="soccer_test",market="h2h")
+        self.assertIs(self.ns["_choose_primary"]([extreme,weak]),extreme)
+    def test_football_considers_expected_return_within_probability_band(self):
+        a=candidate(1.35,76,sport_key="soccer_test",market="btts",expected_return=.026)
+        b=candidate(1.55,72,sport_key="soccer_test",market="double_chance",expected_return=.116)
+        self.assertIs(self.ns["_choose_primary"]([a,b]),b)
     def test_default_floor_120(self):
         with patch.dict(os.environ,{},clear=True):self.assertEqual(self.ns["_primary_config"]()[0],1.20)
     def test_120_is_not_rejected_for_more_expensive_pick(self):

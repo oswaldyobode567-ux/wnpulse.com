@@ -4,7 +4,7 @@ const CHOICE = "wp_measure_journey";
 const VISIT = "wp_journey_session";
 const RETURN = "wp_journey_signup";
 const DAY = 86400000;
-const SOURCES = ["telegram", "facebook", "instagram", "tiktok", "campaign"];
+const SOURCES = ["telegram", "facebook", "fb_analysis", "fb_pro", "instagram", "tiktok", "campaign"];
 const sent = new Map();
 
 export function journeyChoice() {

@@ -434,7 +434,7 @@ def _quoted_market_candidates(market_key, bookmakers, home, away, sport_key=None
             expected_return = (1-push)*expected_return if push is not None else None
         elif entry["basis"] == "conditional_on_no_push":
             expected_return = None
-        result.append({"market": market_key, "market_label": _label_for_market(market_key),
+        result.append({"market": market_key, "sport_key": sport_key, "market_label": _label_for_market(market_key),
             "pick": pick, "pick_raw": name, "pick_point": point, "team": description,
             "pick_odds": round(odds, 2), "best_bookmaker": title,
             "confidence": round(confidence, 1), "model_probability": round(confidence, 1),
@@ -2617,6 +2617,7 @@ def _public_hybrid_and_risk(match, result, stats_map):
         market["selection_score"] = market["wp_score"] = _wp_score(p,market.get("stability_score",0),edge,market.get("num_books",0))
     for candidate in markets:
         quote_at=_quote_timestamp_for(match,candidate)
+        candidate['quote_updated_at'] = quote_at.isoformat() if quote_at else None
         age=(datetime.now(timezone.utc)-quote_at).total_seconds() if quote_at else None
         candidate['quote_status']='fresh' if age is not None and 0<=age<=21600 else 'stale' if age is not None else 'unknown'
     if markets:
@@ -2626,7 +2627,7 @@ def _public_hybrid_and_risk(match, result, stats_map):
                     "model_probability", "estimated_win_probability", "edge", "expected_return", "selection_score",
                     "wp_score", "num_books", "best_bookmaker", "stability_score", "probability_source",
                     "probability_validated", "probability_basis", "push_probability", "label", "risk_level",
-                    "analysis_quality", "estimated_loss_probability", "risk_reason", "risk_policy_version", "quote_status",
+                    "analysis_quality", "estimated_loss_probability", "risk_reason", "risk_policy_version", "quote_status", "quote_updated_at",
                     "risk_is_estimated", "quote_freshness_verified", "model_market_disagreement",
                     "market_probability", "sport_probability", "sport_weight", "hybrid_applied", "hybrid_validation"):
             result[key] = best.get(key)
@@ -2812,7 +2813,7 @@ def _independent_football_markets(match, result, stats_map):
     keys = ('h2h', 'totals', 'btts', 'draw_no_bet', 'double_chance', 'spreads', 'team_totals')
     fresh_books = _fresh_football_quotes(match, now)
     for key in keys:
-        for candidate in _quoted_market_candidates(key, fresh_books, home, away):
+        for candidate in _quoted_market_candidates(key, fresh_books, home, away, sport_key=match.get("sport_key")):
             mass = _score_market_mass(grid, key, candidate.get('pick_raw'), candidate.get('pick_point'),
                                       candidate.get('team'), home, away)
             if not mass:
@@ -2978,7 +2979,7 @@ def _market_coverage(match,prediction):
         'received_without_eligible_candidate':sorted((received & supported)-analyzed),
         'unsupported_received':sorted(received-supported),
         'selected_market':prediction.get('market'),
-        'selection_policy':'highest_existing_score_no_market_quota',
+        'selection_policy':'football_balanced_evidence_no_market_quota',
         'complete_provider_coverage_guaranteed':False}
 
 
@@ -2999,7 +3000,7 @@ def _prediction_match_view(match):
 
 
 
-PRIMARY_POLICY_VERSION='probability-first-floor120-20261106'
+PRIMARY_POLICY_VERSION='football-balanced-evidence-20261212'
 
 
 def _primary_config():
@@ -3038,15 +3039,37 @@ def _choose_primary(candidates):
     floor,min_probability=_primary_config()
     preferred=[c for c in measured if float(c['pick_odds'])>=floor and _absolute_win_probability(c)>=min_probability]
     pool=preferred or measured
+    # For football, compare meaningful prices within an evidence floor rather
+    # than automatically rewarding very broad goal lines. Keep fallback when
+    # no qualified alternative exists; do not manufacture diversity.
+    football = bool(preferred and any(str(c.get('sport_key') or '').startswith('soccer_') for c in pool))
+    if football:
+        def standard(c):
+            point = _hybrid_number(c.get('pick_point'))
+            return not (c.get('market') == 'totals' and point is not None and (point < 1.5 or point > 4.5))
+        qualified = [c for c in preferred if standard(c) and int(c.get('num_books') or 0) >= 2
+                     and _absolute_win_probability(c) >= max(min_probability, 70.)
+                     and c.get('quote_status') != 'stale']
+        if qualified:
+            pool = qualified
+        # Cote and probability both matter; restrict comparison to candidates
+        # with strong estimated win chance, then compare observed price.
+        strong = [c for c in pool if _absolute_win_probability(c) >= max(min_probability, 70.)
+                  and float(c['pick_odds']) >= 1.35]
+        if strong:
+            pool = strong
     best_probability=max(_absolute_win_probability(c) for c in pool)
     # Within a narrow two-point band, favor supporting market evidence before
     # price value. This is a ranking tolerance, not a confidence interval.
-    close=[c for c in pool if _absolute_win_probability(c)>=best_probability-2.]
+    close=[c for c in pool if _absolute_win_probability(c)>=best_probability-(5. if football else 2.)]
     def evidence(c):
         quality={'strong':2,'moderate':1,'limited':0}.get(c.get('analysis_quality'),
             2 if int(c.get('num_books') or 0)>=5 else 1 if int(c.get('num_books') or 0)>=2 else 0)
         stability=_hybrid_number(c.get('stability_score')) or 0.
         expected=_hybrid_number(c.get('expected_return'))
+        if football:
+            return (quality,min(int(c.get('num_books') or 0),5),
+                expected if expected is not None else -999.,_absolute_win_probability(c),stability,_market_sort_key(c))
         return (quality,min(int(c.get('num_books') or 0),5),stability,
             _absolute_win_probability(c),expected if expected is not None else -999.,_market_sort_key(c))
     return max(close,key=evidence)
@@ -3065,7 +3088,7 @@ def _describe_primary_policy(result):
     odds=_hybrid_number(result.get('pick_odds'))
     result['selection_policy_version']=PRIMARY_POLICY_VERSION
     result['primary_selection']={'policy':PRIMARY_POLICY_VERSION,
-        'objective':'estimated_win_probability_first_with_odds_preference',
+        'objective':'estimated_win_probability_with_football_market_and_price_quality',
         'preferred_min_odds':floor,'preferred_min_win_percent':min_probability,
         'estimated_win_probability':round(probability,2) if probability is not None else None,
         'quote_status':result.get('quote_status','unknown'),

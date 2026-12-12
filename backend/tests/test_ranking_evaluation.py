@@ -13,7 +13,7 @@ stats.lookup_real_stats = lambda *_: None
 # The ranking test uses the real quote and settlement logic, with no database.
 with patch.dict(sys.modules, {"stats_service": stats}):
     import prediction_engine
-    from ranking_evaluation import PROTOCOL, comparison_forecast, select_candidate, summarize
+    from ranking_evaluation import PROTOCOL, compare_premier_league_selection, comparison_forecast, select_candidate, summarize
 
 
 class RankingEvaluationTests(unittest.TestCase):
@@ -25,6 +25,23 @@ class RankingEvaluationTests(unittest.TestCase):
                     "best_bookmaker": "Fixture", "estimated_win_probability": 69, "num_books": 3}
         self.add_quote()
 
+    def test_premier_league_comparison_uses_the_same_outcome(self):
+        match = {**self.match, "match_id": "m1", "sport_key": "soccer_epl"}
+        snapshot = {**match, "market": "h2h", "pick_raw": "Draw", "estimated_win_probability": 30}
+        official = {**match, "official_snapshot": snapshot, "is_primary_official": True,
+                    "official_frozen_at": self.now.isoformat(), "result": "won"}
+        observed = {**match, "captured_at": self.now.isoformat(), "evaluation": {"outcome": "Draw"},
+                    "sport_probabilities": {"Alpha": .45, "Draw": .35, "Beta": .20},
+                    "market_probabilities": {"Alpha": .5, "Draw": .25, "Beta": .25}}
+        comparison = compare_premier_league_selection(official, observed)
+        self.assertEqual(comparison["probabilities"], {"official": .30, "score_model": .35, "market": .25})
+        self.assertAlmostEqual(comparison["brier"]["official"], .49)
+        self.assertIsNone(compare_premier_league_selection(
+            official, {**observed, "captured_at": match["commence_time"]}))
+        self.assertIsNone(compare_premier_league_selection(
+            {**official, "official_snapshot": {**snapshot, "market": "totals"}}, observed))
+        self.assertIsNone(compare_premier_league_selection({**official, "result": "lost"}, observed))
+
     def add_quote(self, age=10):
         self.match["bookmakers"] = [{"title": "Fixture", "last_update": (self.now-timedelta(minutes=age)).isoformat(),
             "markets": [{"key": "h2h", "outcomes": [{"name": "Alpha", "price": 1.60}]}]}]
@@ -33,6 +50,19 @@ class RankingEvaluationTests(unittest.TestCase):
         self.assertEqual(select_candidate([self.row], self.match, self.now)["pick"], "Alpha")
         self.add_quote(age=91)
         self.assertIsNone(select_candidate([self.row], self.match, self.now))
+
+    def test_price_first_compares_quoted_markets_without_lowering_the_evidence_floor(self):
+        quote_books = self.match["bookmakers"]
+        quote_books[0]["markets"].append({"key": "totals", "outcomes": [
+            {"name": "Over", "point": 2.5, "price": 1.90},
+        ]})
+        total = {**self.row, "pick": "Over 2.5 goals", "market": "totals",
+                 "pick_raw": "Over", "pick_point": 2.5, "pick_odds": 1.90,
+                 "estimated_win_probability": 66, "push_probability": 0}
+        self.assertEqual(select_candidate([self.row, total], self.match, self.now)["market"], "h2h")
+        self.assertEqual(select_candidate([self.row, total], self.match, self.now, price_first=True)["market"], "totals")
+        self.assertEqual(select_candidate([self.row, {**total, "num_books": 2}], self.match, self.now,
+                                          price_first=True)["market"], "h2h")
 
     def test_rejects_unsupported_price_low_evidence_and_conditional_only(self):
         for change in ({"pick_odds": 1.29}, {"num_books": 2}, {"synthetic": True},

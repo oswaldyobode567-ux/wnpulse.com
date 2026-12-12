@@ -1047,7 +1047,9 @@ const BET_FILTERS = [
   { key: "all",           label: "Tous les marchés" },
   { key: "victoire",      label: "🏆 Victoire" },
   { key: "double_chance", label: "🔄 Double chance" },
+  { key: "over_15",       label: "Plus de 1,5 but" },
   { key: "over_25",       label: "📈 Plus de 2,5 buts" },
+  { key: "under_25",      label: "Moins de 2,5 buts" },
   { key: "btts",          label: "🎯 Les deux équipes marquent" },
   { key: "handicap",      label: "⚖️ Handicap" },
   { key: "cartons",       label: "🟨 Cartons" },
@@ -1067,10 +1069,14 @@ function matchesBetFilter(pick = "", filterKey, marketLabel = "", marketKey = ""
   if (filterKey === "all") return true;
   const text = normalizeSearch([pick, marketLabel, marketKey].filter(value => typeof value === "string").join(" "));
   const selection = normalizeSearch(pick);
+  const market = String(marketKey || "").trim().toLowerCase();
+  const fullMatchGoals = !market || market === "totals" || market === "alternate_totals";
   switch (filterKey) {
     case "victoire": return /\b(victoire|vainqueur|winner|h2h|1x2)\b/.test(text);
-    case "double_chance": return text.includes("double chance") || /^(1x|x2|12)$/.test(selection);
-    case "over_25": return /(?:plus de|over)\s*2 5(?:\s|$)/.test(selection);
+    case "double_chance": return market === "double_chance" || text.includes("double chance") || /^(1x|x2|12)$/.test(selection);
+    case "over_15": return fullMatchGoals && /^(?:plus de|over)\s+1 5\s+(?:buts?|goals?)$/.test(selection);
+    case "over_25": return fullMatchGoals && /^(?:plus de|over)\s+2 5(?:\s+(?:buts?|goals?))?$/.test(selection);
+    case "under_25": return fullMatchGoals && /^(?:moins de|under)\s+2 5\s+(?:buts?|goals?)$/.test(selection);
     case "btts": return text.includes("equipes marquent") || text.includes("both teams") || text.includes("btts");
     case "handicap": return /\b(handicap|spread|spreads)\b/.test(text);
     case "cartons": return /\b(carton|cartons|cards)\b/.test(text);
@@ -1352,14 +1358,14 @@ export function MatchCataloguePage() {
     if (sport !== "all")
       list = list.filter(m => (m.sport_key || "").toLowerCase().includes(sport));
     if (betFilter !== "all")
-      list = list.filter(m => matchesBetFilter(m.prediction?.pick, betFilter, m.prediction?.market_label, m.prediction?.market_key));
+      list = list.filter(m => matchesBetFilter(m.prediction?.pick, betFilter, m.prediction?.market_label, m.prediction?.market_key || m.prediction?.market));
     if (riskFilter !== "all")
       list = list.filter(m => (m.prediction?.label || "") === riskFilter);
     return list;
   }, [catalogueWithScores, sport, betFilter, riskFilter, hasSearch, searchQuery, searchIndex]);
   const visibleTopPicks = useMemo(() => topPicks.filter(p => matchesSearch({ ...p, prediction: p }, searchQuery)
       && (sport === "all" || (p.sport_key || "").toLowerCase().includes(sport))
-      && matchesBetFilter(p.pick, betFilter, p.market_label, p.market_key)
+      && matchesBetFilter(p.pick, betFilter, p.market_label, p.market_key || p.market)
       && (riskFilter === "all" || p.label === riskFilter))
     , [topPicks, searchQuery, sport, betFilter, riskFilter]);
   const sportCounts = useMemo(() => {
