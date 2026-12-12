@@ -260,7 +260,7 @@ export default function MatchDetailPage() {
             <Stat label={i18n.t("Cote publiée")} value={p.pick_odds} mono />
           </div>
           <div className="mt-3"><PredictionEvidence prediction={p} compact /></div>
-          {isAdmin && <PublishedQuoteDetails prediction={p} />}
+          <PublishedQuoteDetails prediction={p} compact={!isAdmin} />
           {i18n.tx(isAdmin && <div className="mt-4 pt-4 border-t border-slate-200/60 flex items-center justify-between gap-2">
               <div className="text-xs text-slate-500">
                 <strong className="text-slate-700">{i18n.t("Bookmakers utilis\xE9s :")}</strong>{i18n.tx(" ")}
@@ -278,6 +278,7 @@ export default function MatchDetailPage() {
           <Button className="h-auto min-h-11 w-full whitespace-normal bg-orange-600 px-4 py-3 text-white hover:bg-orange-700 sm:w-auto" onClick={()=>{discoveryEvent("upgrade_click", "match_detail");setPayState({isOpen:true,tier:"PRO"});}}>{freeWords.cta}</Button>
         </Card>}
 
+        <MatchInsights key={`${owner}:${matchId}`} match={data} />
         {/* AI Analysis */}
         {i18n.tx(!locked && <Card className="bg-white border-slate-200 p-6 mb-6" data-testid="ai-analysis-card">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -327,7 +328,6 @@ export default function MatchDetailPage() {
               {["gemini", "anthropic", "openai"].includes(analysis.source) && <p className="mt-2 text-xs text-slate-500">{i18n.t("Résumé assisté par IA")}</p>}
             </div>)}
         </Card>)}
-        <MatchInsights key={`${owner}:${matchId}`} match={data} />
         {!locked && <MultiMarketBoard prediction={p} match={data} />}
         {isAdmin && !locked && <details className="mb-4"><summary className="cursor-pointer text-xs text-slate-500">Administration · cotes</summary><MarketQuotes match={data} /></details>}
         <MediaCredits match={data} />
@@ -340,7 +340,7 @@ export default function MatchDetailPage() {
     })} targetTier={payState.tier} />
     </AppLayout>;
 }
-function PublishedQuoteDetails({ prediction }) {
+function PublishedQuoteDetails({ prediction, compact = false }) {
   const i18n = usePageLanguage();
   const copy = {
     fr: ["Source de la cote", "Heure de la cote", "Heure indisponible", "Cote ancienne lors de l’analyse"],
@@ -354,7 +354,7 @@ function PublishedQuoteDetails({ prediction }) {
   const stamp = prediction.quote_updated_at;
   const hasTime = Boolean(stamp && Number.isFinite(Date.parse(stamp)));
   return <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs leading-5 text-slate-600" data-testid="published-quote-details">
-    {prediction.best_bookmaker && <span>{copy[0]} <strong className="text-slate-800">{prediction.best_bookmaker}</strong></span>}
+    {!compact && prediction.best_bookmaker && <span>{copy[0]} <strong className="text-slate-800">{prediction.best_bookmaker}</strong></span>}
     {hasTime ? <span>{copy[1]} <time dateTime={stamp}>{i18n.formatDate(stamp, { dateStyle: "medium", timeStyle: "short" })}</time></span> : <span>{copy[2]}</span>}
     {prediction.quote_status === "stale" && <span className="font-semibold text-amber-800">{copy[3]}</span>}
   </div>;
