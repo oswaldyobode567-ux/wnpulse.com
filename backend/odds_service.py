@@ -2357,6 +2357,67 @@ def _merge_market_quotes(base, extra):
     return merged
 
 
+def _supplement_market_priority(match, now):
+    """Prefer gaps in verified football markets, not inflated probabilities."""
+    if not str(match.get("sport_key") or "").startswith("soccer_"):
+        return 0
+    available = set()
+    home,away=match.get("home_team"),match.get("away_team")
+    for book in match.get("bookmakers") or []:
+        for market in book.get("markets") or []:
+            key = _EXTRA_MARKET_CANONICAL.get(market.get("key"), market.get("key"))
+            if key not in ("spreads", "double_chance", "btts", "draw_no_bet"):
+                continue
+            lines = {}
+            for outcome in market.get("outcomes") or []:
+                if not isinstance(outcome, dict):
+                    continue
+                stamp = _result_dt(outcome.get("_quote_updated_at") if "_quote_updated_at" in outcome else
+                    (market.get("last_update") or book.get("last_update")))
+                try:
+                    price = float(outcome.get("price"))
+                except (TypeError, ValueError):
+                    continue
+                if not stamp or not 0 <= (now-stamp).total_seconds() <= 21600 or not 1 < price < float("inf"):
+                    continue
+                name, line = outcome.get("name"),None
+                if key=="spreads":
+                    if name not in (home,away):continue
+                    try:
+                        point=float(outcome.get("point"))
+                    except (TypeError,ValueError):continue
+                    if not -100 < point < 100:continue
+                    line=point if name==home else -point
+                elif key=="double_chance":
+                    name=_dc_outcome_code(name,home,away)
+                lines.setdefault(line,set()).add(name)
+            expected = {"Yes","No"} if key=="btts" else {"1X","X2","12"} if key=="double_chance" else {home,away}
+            if any(names==expected for names in lines.values()):
+                available.add(key)
+    return 2*int("spreads" not in available)+2*int("double_chance" not in available)+int("btts" not in available)+int("draw_no_bet" not in available)
+
+
+def _supplement_jobs(candidates, offset, limit, now):
+    groups = {}
+    for item in candidates:
+        groups.setdefault(str(item[1].get("sport_key") or "").split("_")[0], []).append(item)
+    # Stable rotation within equal priorities, and one spot per sport per round.
+    for group, items in groups.items():
+        anchor = offset % len(items)
+        rotated = items[anchor:]+items[:anchor]
+        groups[group] = sorted(rotated, key=lambda item: _supplement_market_priority(item[1],now),reverse=True)
+    ordered = []
+    keys = sorted(groups)
+    if keys:
+        anchor = offset % len(keys)
+        keys = keys[anchor:]+keys[:anchor]
+    while any(groups.values()) and len(ordered)<limit:
+        for key in keys:
+            if groups[key] and len(ordered)<limit:
+                ordered.append(groups[key].pop(0))
+    return ordered
+
+
 async def _enrich_extra_football_markets(db, matches):
     now = datetime.now(timezone.utc)
     enabled = os.environ.get('WNPULSE_EXTRA_MARKETS_ENABLED', 'true').lower() not in ('false', '0', 'no')
@@ -2365,6 +2426,23 @@ async def _enrich_extra_football_markets(db, matches):
     horizon = min(48, max(1, int(os.environ.get('WNPULSE_EXTRA_MARKETS_HORIZON_HOURS', '24'))))
     candidates = []
     result = []
+    # One bounded internal lookup instead of one database round trip per event.
+    # A cache read failure must not trigger paid duplicate requests.
+    ids = []
+    for match in matches:
+        event_id = str(match.get('id') or '')
+        kickoff = _result_dt(match.get('commence_time'))
+        if str(match.get('sport_key') or '').startswith(('soccer_','basketball_','icehockey_','baseball_','americanfootball_')) and re.fullmatch(r'[a-f0-9]{32}',event_id) and kickoff and now < kickoff <= now+timedelta(hours=horizon):
+            ids.append('extra_odds:'+event_id)
+    cached_rows = {}
+    try:
+        for start in range(0,len(ids),100):
+            batch = ids[start:start+100]
+            rows = await asyncio.wait_for(db.scores_cache.find({'_id':{'$in':batch}}).to_list(length=len(batch)),timeout=8)
+            cached_rows.update({row['_id']:row for row in rows if isinstance(row,dict) and row.get('_id') in batch})
+    except Exception as exc:
+        logger.warning("Supplemental quote cache unavailable: %s",type(exc).__name__)
+        return matches
     # Reattach a previously acquired supplement without resetting timestamps.
     for match in matches:
         event_id = str(match.get('id') or '')
@@ -2372,7 +2450,7 @@ async def _enrich_extra_football_markets(db, matches):
         if not str(match.get('sport_key') or '').startswith(('soccer_','basketball_','icehockey_','baseball_','americanfootball_')) or not re.fullmatch(r'[a-f0-9]{32}', event_id) or not kickoff or not now < kickoff <= now+timedelta(hours=horizon):
             result.append(match)
             continue
-        cached = await db.scores_cache.find_one({'_id':'extra_odds:'+event_id}) or {}
+        cached = cached_rows.get('extra_odds:'+event_id) or {}
         at = _result_dt(cached.get('fetched_at'))
         data = cached.get('data')
         valid = bool(at and 0 <= (now-at).total_seconds() <= 21600 and isinstance(data, dict)
@@ -2392,16 +2470,8 @@ async def _enrich_extra_football_markets(db, matches):
     if not candidates or not limit:
         return result
     cursor = await db.scores_cache.find_one({'_id':'extra_odds_cursor'}) or {}
-    offset = int(cursor.get('offset') or 0) % len(candidates)
-    # Alternate sports in the bounded supplement instead of starving smaller feeds.
-    groups={}
-    for item in candidates:
-        groups.setdefault(str(item[1].get('sport_key') or '').split('_')[0],[]).append(item)
-    ordered=[]
-    while any(groups.values()):
-        for group in sorted(groups):
-            if groups[group]:ordered.append(groups[group].pop(0))
-    jobs = (ordered[offset:]+ordered[:offset])[:limit]
+    offset = max(0,int(cursor.get('offset') or 0))
+    jobs = _supplement_jobs(candidates,offset,limit,now)
     await db.scores_cache.update_one({'_id':'extra_odds_cursor'}, {'$set':{'offset':offset+len(jobs)}}, upsert=True)
     async with httpx.AsyncClient(timeout=10.) as client:
         for index, match in jobs:
