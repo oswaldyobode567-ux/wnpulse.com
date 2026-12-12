@@ -107,7 +107,7 @@ class MontanteService:
                 for market in book.get("markets") or []:
                     outcomes = []
                     for outcome in market.get("outcomes") or []:
-                        stamp = self._dt(outcome.get("_quote_updated_at") or market.get("last_update") or book.get("last_update"))
+                        stamp = self._dt(outcome.get("_quote_updated_at") if "_quote_updated_at" in outcome else (market.get("last_update") or book.get("last_update")))
                         if stamp and 0 <= (now-stamp).total_seconds() <= self.max_odds_age_minutes*60:
                             outcomes.append(outcome)
                     if outcomes:markets.append({**market,"outcomes":outcomes})
@@ -426,7 +426,7 @@ class MontanteService:
                 for outcome in data.get("outcomes", []) if isinstance(data.get("outcomes"), list) else []:
                     if not isinstance(outcome, dict):
                         continue
-                    stamp = self._dt(outcome.get("_quote_updated_at")) if outcome.get("_quote_updated_at") else updated
+                    stamp = self._dt(outcome.get("_quote_updated_at")) if "_quote_updated_at" in outcome else updated
                     if not stamp or not 0 <= (now-stamp).total_seconds() <= self.max_odds_age_minutes*60:
                         continue
                     name, price = self._name(outcome.get("name")), self._num(outcome.get("price"))
@@ -439,7 +439,7 @@ class MontanteService:
                         continue
                     if key == "spreads" and not (name == raw_pick and line == point or name != raw_pick and line == -point):
                         continue
-                    rows.append((name, price, line))
+                    rows.append((name, price, line, stamp))
                 if {r[0] for r in rows} != expected or len(rows) != len(expected):
                     continue
                 chosen = next((r for r in rows if r[0] == raw_pick), None)
@@ -460,7 +460,7 @@ class MontanteService:
                         continue
                     probability = (1/chosen[1])/denominator
                 values.append(probability)
-                prices.append(chosen[1]); updates.append(updated.isoformat()); books.add(book_id)
+                prices.append(chosen[1]); updates.append(min(r[3] for r in rows).isoformat()); books.add(book_id)
                 quoted_books[book_id] = chosen[1]
                 break
         if len(books) < self.min_books:
@@ -479,8 +479,8 @@ class MontanteService:
             outcomes = data.get("outcomes") or []
             if len(outcomes) != 3 or any(not isinstance(o,dict) for o in outcomes):
                 continue
-            if any(not self._dt(o.get("_quote_updated_at") or stamp.isoformat()) or
-                not 0 <= (now-self._dt(o.get("_quote_updated_at") or stamp.isoformat())).total_seconds() <= self.max_odds_age_minutes*60 for o in outcomes):
+            if any(not self._dt(o.get("_quote_updated_at") if "_quote_updated_at" in o else stamp.isoformat()) or
+                not 0 <= (now-self._dt(o.get("_quote_updated_at") if "_quote_updated_at" in o else stamp.isoformat())).total_seconds() <= self.max_odds_age_minutes*60 for o in outcomes):
                 continue
             prices = {self._name(o.get("name")):self._num(o.get("price")) for o in outcomes}
             if set(prices) != {home,away,"draw"} or any(p is None or p <= 1 for p in prices.values()):
