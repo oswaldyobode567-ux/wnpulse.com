@@ -413,8 +413,14 @@ def _engine_recent_history(rows, cutoff):
     return [x[1] for x in ordered] if len(ordered)>=6 and cutoff-ordered[0][0]<=timedelta(days=35) else []
 
 
+# In-memory only: keep a bounded history index between catalogue refreshes.
+_ENGINE_HISTORY_CACHE = {"signature":None,"rows":[],"checked_at":None}
+_ENGINE_HISTORY_TASK = None
+
+
 async def _enrich_engine_history(db,matches,result):
-    """One bounded cached read per competition; no paid calls or collection writes."""
+    """One batched Mongo read; continue in background when the catalogue is cold."""
+    global _ENGINE_HISTORY_TASK
     now=datetime.now(timezone.utc);needed={}
     for match in matches:
         kickoff=_display_date(match.get("commence_time"))
@@ -427,33 +433,51 @@ async def _enrich_engine_history(db,matches,result):
         h,a=entity_name(home,"football"),entity_name(away,"football")
         if not h or not a or h==a:continue
         needed.setdefault(league,[]).append((key,h,a))
-    sem=asyncio.Semaphore(4)
-    async def load(league,items):
-        keys=sorted({k for _,h,a in items for k in (h,a)})
-        async with sem:
-            rows=await db.observed_results.find({"sport":"football","sport_key":league,
-                "team_keys":{"$in":keys},"conflicting":{"$ne":True},
+    if not needed:return
+    keys=sorted({k for items in needed.values() for _,h,a in items for k in (h,a)})
+    signature=(tuple(sorted(needed)),tuple(keys))
+    checked=_ENGINE_HISTORY_CACHE.get("checked_at")
+    refresh=signature!=_ENGINE_HISTORY_CACHE.get("signature") or not checked or now-checked>timedelta(minutes=5)
+    async def load():
+        try:
+            # Exact league partition is checked again when indexing results.
+            rows=await asyncio.wait_for(db.observed_results.find({"sport":"football",
+                "sport_key":{"$in":list(signature[0])},"team_keys":{"$in":keys},"conflicting":{"$ne":True},
                 "date":{"$gte":(now-timedelta(days=180)).isoformat(),"$lt":now.isoformat()}},
-                {"_id":1,"home_key":1,"away_key":1,"score_home":1,"score_away":1,"date":1,"source":1}
-                ).sort("date",-1).limit(3000).to_list(length=3000)
-        by_team={};sources={}
-        for row in rows:
-            for side,other in (("home","away"),("away","home")):
-                team=row.get(side+"_key")
-                if team not in keys:continue
-                by_team.setdefault(team,[]).append({"id":row.get("_id"),"date":row.get("date"),
-                    "goals_for":row.get("score_"+side),"goals_against":row.get("score_"+other),"venue":side})
-                sources.setdefault(team,set()).add(str(row.get("source") or "Observed results"))
+                {"_id":1,"sport_key":1,"home_key":1,"away_key":1,"score_home":1,"score_away":1,"date":1,"source":1}
+                ).sort("date",-1).limit(6000).to_list(length=6000),timeout=25)
+            _ENGINE_HISTORY_CACHE.update(signature=signature,rows=rows,checked_at=datetime.now(timezone.utc))
+            logger.info("Free engine histories cached: %s rows across %s leagues",len(rows),len(signature[0]))
+        except Exception as exc:
+            logger.warning("Free history background read unavailable (%s)",type(exc).__name__)
+    if refresh and (_ENGINE_HISTORY_TASK is None or _ENGINE_HISTORY_TASK.done()):
+        _ENGINE_HISTORY_TASK=asyncio.create_task(load())
+    if not _ENGINE_HISTORY_CACHE.get("rows") and _ENGINE_HISTORY_TASK:
+        try:await asyncio.wait_for(asyncio.shield(_ENGINE_HISTORY_TASK),timeout=1.5)
+        except asyncio.TimeoutError:pass
+    checked=_ENGINE_HISTORY_CACHE.get("checked_at")
+    if not checked or now-checked>timedelta(hours=1):return
+    by_team={};sources={}
+    for row in _ENGINE_HISTORY_CACHE.get("rows") or []:
+        league=row.get("sport_key")
+        if league not in needed:continue
+        for side,other in (("home","away"),("away","home")):
+            team=row.get(side+"_key")
+            if team not in keys:continue
+            pair=(league,team)
+            by_team.setdefault(pair,[]).append({"id":row.get("_id"),"date":row.get("date"),
+                "goals_for":row.get("score_"+side),"goals_against":row.get("score_"+other),"venue":side})
+            sources.setdefault(pair,set()).add(str(row.get("source") or "Observed results"))
+    for league,items in needed.items():
         for key,h,a in items:
             current=result.get(key) or {}
             if current.get("estimated_ai"):continue
-            home=_engine_recent_history(current.get("history_home"),now) or _engine_recent_history(by_team.get(h),now)
-            away=_engine_recent_history(current.get("history_away"),now) or _engine_recent_history(by_team.get(a),now)
+            home=_engine_recent_history(current.get("history_home"),now) or _engine_recent_history(by_team.get((league,h)),now)
+            away=_engine_recent_history(current.get("history_away"),now) or _engine_recent_history(by_team.get((league,a)),now)
             if not home or not away:continue
             result[key]={**current,"history_home":home,"history_away":away,"real_data_used":True,
-                "history_fallback_source":" + ".join(sorted(sources.get(h,set())|sources.get(a,set()))),
+                "history_fallback_source":" + ".join(sorted(sources.get((league,h),set())|sources.get((league,a),set()))),
                 "source":current.get("source") or "Observed results", "history_fallback":True}
-    await asyncio.gather(*(load(league,items) for league,items in needed.items()),return_exceptions=True)
 
 
 def lookup_real_stats(real_stats_map: Dict[str, Dict], home: str, away: str) -> Optional[Dict]:
