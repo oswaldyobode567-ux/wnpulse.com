@@ -971,6 +971,8 @@ function VisualAssetsPanel(){
 function RankingEvaluationPanel() {
   const [report, setReport] = useState(null);
   const [previous, setPrevious] = useState(null);
+  const [priceRanking, setPriceRanking] = useState(null);
+  const [marketCoverage, setMarketCoverage] = useState(null);
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -980,10 +982,14 @@ function RankingEvaluationPanel() {
     Promise.allSettled([
       request("/admin/prediction-comparison/ranking?days=30"),
       request("/admin/prediction-comparison/status?days=30"),
-    ]).then(([current, legacy]) => {
+      request("/admin/predictions/football-market-coverage"),
+      request("/admin/prediction-comparison/ranking?days=30&price_first=true"),
+    ]).then(([current, legacy, coverage, price]) => {
       if (controller.signal.aborted) return;
       setReport(current.status === "fulfilled" ? current.value : null);
       setPrevious(legacy.status === "fulfilled" ? legacy.value : null);
+      setMarketCoverage(coverage.status === "fulfilled" ? coverage.value?.competitions ?? null : null);
+      setPriceRanking(price.status === "fulfilled" ? price.value : null);
       setLoading(false);
     });
     return () => controller.abort();
@@ -1039,6 +1045,37 @@ function RankingEvaluationPanel() {
       <h3 className="font-bold text-slate-900">Autre test : modèle de scores indépendant</h3>
       <p>{number(previous.resolved_pairs)} matchs évalués · rendement simulé du modèle de référence : {percent(previous.arms?.baseline?.roi_percent)} · modèle de scores : {percent(previous.arms?.challenger?.roi_percent)}.</p>
     </div>}
+    {!loading && priceRanking && <section className="mt-6 border-t pt-5 text-sm leading-6 text-slate-600">
+      <h3 className="font-bold text-slate-900">Test du classement par cote et probabilité</h3>
+      <p>{number(priceRanking.observed)} matchs suivis · {number(priceRanking.paired)} matchs comparables.</p>
+      {priceRanking.paired > 0 && <p>Rendement simulé sur les mêmes matchs · pronostic publié {percent(priceRanking.same_event_arms?.baseline?.roi)} · pilote {percent(priceRanking.same_event_arms?.challenger?.roi)}.</p>}
+    </section>}
+    {!loading && <FootballMarketCoverage competitions={marketCoverage} />}
+  </section>;
+}
+
+function FootballMarketCoverage({ competitions }) {
+  const marketNames = { h2h: "Résultat du match", totals: "Total de buts", btts: "Les deux équipes marquent", double_chance: "Double chance", draw_no_bet: "Remboursé si nul", spreads: "Handicap", team_totals: "Buts par équipe", h2h_h1: "Résultat mi-temps", totals_h1: "Buts 1re mi-temps", totals_h2: "Buts 2e mi-temps" };
+  const groups = Object.entries(competitions || {});
+  return <section className="mt-6 border-t pt-5" data-testid="football-market-coverage">
+    <h3 className="font-bold text-slate-900">Marchés de football par championnat</h3>
+    <p className="mt-1 text-sm text-slate-600">Catalogue courant. Les totaux regroupent tous les seuils de buts.</p>
+    {competitions === null ? <p role="status" className="mt-3 text-sm text-slate-600">Diagnostic indisponible.</p>
+      : groups.length === 0 ? <p className="mt-3 text-sm text-slate-600">Aucun match couvert dans le catalogue courant.</p>
+      : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[36rem] text-left text-sm">
+        <thead><tr>{["Championnat", "Marché", "Cote reçue", "Analysé", "Retenu"].map(label =>
+          <th key={label} scope="col" className="border-b p-2">{label}</th>)}</tr></thead>
+        {groups.map(([competition, group]) => <tbody key={competition}>{Object.entries(marketNames).map(([market, label], index) =>
+          <tr key={competition + market}>
+            {index === 0 && <th scope="rowgroup" rowSpan={3} className="border-b p-2 align-top">
+              {competition.replace(/^soccer_/, "").replaceAll("_", " ")} · {group.matches} matchs
+            </th>}
+            <th scope="row" className="border-b p-2 font-medium">{label}</th>
+            {["received", "analyzed", "selected"].map(stage => <td key={stage} className="border-b p-2 tabular-nums">
+              {group.markets?.[market]?.[stage] ?? "—"}
+            </td>)}
+          </tr>)}</tbody>)}
+      </table></div>}
   </section>;
 }
 
@@ -1055,7 +1092,7 @@ function JourneyReport() {
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [refresh]);
-  const titles = { direct: "Direct / non renseigné", telegram: "Telegram", facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", campaign: "Autre campagne" };
+  const titles = { direct: "Direct / non renseigné", telegram: "Telegram", facebook: "Facebook", fb_analysis: "Facebook · Analyse", fb_pro: "Facebook · Offre Pro", instagram: "Instagram", tiktok: "TikTok", campaign: "Autre campagne" };
   const cols = [["visits", "Visites"], ["free_pick", "Aperçu vu"], ["signup", "Inscription terminée"], ["return", "Retour J+1 à J+7"], ["telegram", "Clic Telegram"], ["pro", "Offre Pro"], ["checkout", "Paiement demandé"], ["paid", "Paiement confirmé"]];
   const format = value => new Intl.NumberFormat("fr-FR").format(value || 0);
   const rows = report ? [["Total", report.totals], ...Object.entries(report.sources || {}).map(([key, values]) => [titles[key] || key, values])] : [];

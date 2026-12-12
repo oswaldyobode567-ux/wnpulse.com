@@ -54,9 +54,9 @@ from odds_service import (
 )
 from stats_service import (refresh_real_stats_cache, get_real_stats_map, enrich_match_badges, get_match_insights, refresh_apisports_cache)
 import stats_service as _optional_stats_service
-from conversion_metrics import JOURNEY_EVENTS, JOURNEY_SOURCES, journey_key, summarize_journeys, record_published_roi, published_roi
+from conversion_metrics import JOURNEY_EVENTS, JOURNEY_SOURCES, journey_key, summarize_journeys, record_published_roi, published_roi, football_total_band
 import prediction_engine as _optional_prediction_engine
-from ranking_evaluation import PROTOCOL as RANKING_PROTOCOL, comparison_forecast, summarize as summarize_rankings
+from ranking_evaluation import PROTOCOL as RANKING_PROTOCOL, PRICE_PROTOCOL, comparison_forecast, premier_league_archive_report, summarize as summarize_rankings
 from prediction_engine import (
     analyze_all, analyze_match, top_predictions, build_multi_combos, find_value_bets,
     build_super_combos, build_today_combos_by_sport, build_ultra_safe_combo,
@@ -8754,6 +8754,35 @@ async def get_predictions(payload: Optional[dict] = Depends(get_optional_user_pa
     return [_discovery_prediction(pred,manifest) for pred in predictions]
 
 
+@app.get("/api/admin/predictions/football-market-coverage")
+async def football_market_coverage(payload: dict = Depends(get_current_user_payload)):
+    """Count matches at each stage using the current prediction snapshot."""
+    await _require_admin(payload)
+    snapshot = await _get_prediction_snapshot()
+    competitions = {}
+    seen = set()
+    for prediction in snapshot["predictions"]:
+        competition = prediction.get("sport_key") or ""
+        coverage = prediction.get("market_coverage")
+        match_id = prediction.get("match_id")
+        if (not competition.startswith("soccer_") or not isinstance(coverage, dict) or not match_id
+                or match_id in seen or prediction.get("is_live") or prediction.get("is_finished")
+                or prediction.get("is_mock")):
+            continue
+        seen.add(match_id)
+        group = competitions.setdefault(competition, {
+            "matches": 0,
+            "markets": {key: {"received": 0, "analyzed": 0, "selected": 0}
+                        for key in ("h2h", "totals", "btts", "double_chance", "draw_no_bet", "spreads", "team_totals", "h2h_h1", "totals_h1", "totals_h2")},
+        })
+        group["matches"] += 1
+        for key, counts in group["markets"].items():
+            counts["received"] += int(key in (coverage.get("received") or []))
+            counts["analyzed"] += int(key in (coverage.get("analyzed") or []))
+            counts["selected"] += int(coverage.get("selected_market") == key and bool(prediction.get("pick")))
+    return {"scope": "current_prediction_snapshot", "competitions": competitions}
+
+
 @app.get("/api/predictions/model-status")
 async def get_prediction_model_status():
     snapshot = await _get_prediction_snapshot()
@@ -12923,12 +12952,12 @@ _TRACK_HISTORY_PROJECTION = {key: 1 for key in (
     "id", "signature", "match_id", "home_team", "away_team", "sport_title", "sport_key",
     "commence_time", "created_at", "reconciled_at", "official_frozen_at", "is_primary_official",
     "official_track_eligible", "is_combo", "analysis_only", "source", "result", "pick", "pick_odds",
-    "market", "market_label", "confidence", "label", "model_version", "final_score",
+    "market", "market_label", "pick_raw", "pick_point", "confidence", "label", "model_version", "final_score",
     "home_logo", "away_logo", "home_media", "away_media", "home_image_candidates", "away_image_candidates",
 )}
 _TRACK_HISTORY_PROJECTION.update({f"official_snapshot.{key}": 1 for key in (
     "match_id", "home_team", "away_team", "sport_title", "sport_key", "commence_time", "pick",
-    "market", "market_label", "pick_odds", "confidence", "label", "model_version", "is_combo",
+    "market", "market_label", "pick_raw", "pick_point", "pick_odds", "confidence", "label", "model_version", "is_combo",
     "official_track_eligible",
 )})
 
@@ -13018,12 +13047,22 @@ async def track_record_analytics(days: int = 30, sport: str = "all"):
     if recent_only:
         raise HTTPException(status_code=503, detail="Les statistiques complètes sont en cours d’actualisation.")
     analytics_rows = [row for row in history if (stamp := _track_datetime(row.get("commence_time"))) and cutoff <= stamp <= now]
+    pending = 0
+    football_count = 0
+    total_bands = {key: {"won": 0, "lost": 0, "void": 0, "pending": 0} for key in ("over", "under")}
     for row in await asyncio.to_thread(_official_history_rows, analytics_rows):
-        if row.get('result') not in ('won','lost','void'):continue
         kind = _normalize_sport(row)
         if requested != "all" and kind != requested:
             continue
         result = row.get("result")
+        if kind == "football" and result in {"won", "lost", "void", "pending"}:
+            football_count += 1
+            band = football_total_band(row)
+            if band:
+                total_bands[band][result] += 1
+                record_published_roi(total_bands[band], result, row.get("pick_odds"))
+        if result == "pending":
+            pending += 1
         if result not in overall:
             continue
         overall[result] += 1
@@ -13051,8 +13090,17 @@ async def track_record_analytics(days: int = 30, sport: str = "all"):
     def finish(bucket):
         resolved = bucket["won"] + bucket["lost"]
         return {**{k: v for k, v in bucket.items() if k not in {"priced", "net"}}, **published_roi(bucket), "evaluated":resolved,"total":resolved+bucket["void"],"win_rate":round(bucket["won"]*100/resolved,1) if resolved else None}
+    settled = sum(overall.values())
+    total = settled + pending
+    coverage = {"settled": settled, "pending": pending, "total": total,
+                "percent": round(settled * 100 / total, 1) if total else None}
+    football_totals = {"all_official": football_count}
+    for key, band in total_bands.items():
+        count = sum(band[state] for state in ("won", "lost", "void", "pending"))
+        football_totals[key] = {**finish(band), "published": count,
+                                "share_percent": round(100 * count / football_count, 1) if football_count else None}
     payload = {"days":days,"sport":requested,"from":cutoff.isoformat(),"to":now.isoformat(),"basis":"commence_time",
-            "summary":finish(overall),"groups":{key:[finish(v) for _,v in sorted(rows.items())] for key,rows in groups.items()},
+            "summary":finish(overall),"coverage":coverage,"football_totals_2_5":football_totals,"groups":{key:[finish(v) for _,v in sorted(rows.items())] for key,rows in groups.items()},
             "note":"Historique confirmé et archivé avant le début du match ; remboursements séparés, dates et versions manquantes non inventées. Les modèles expérimentaux ne sont pas des prédictions officielles."}
     _track_analytics_cache[cache_key] = {"at":time.monotonic(),"data":copy.deepcopy(payload)}
     return payload
@@ -13069,16 +13117,16 @@ async def subscription_analysis_example(response: Response):
     fields["_id"] = 0
     example = await db.predictions_history.find_one(
         {"is_primary_official": True, "is_combo": {"$ne": True},
-         "result": "won",
+         "result": {"$in": ["won", "lost", "void"]},
          "pick": {"$type": "string", "$ne": ""},
          "commence_time": {"$lt": datetime.now(timezone.utc).isoformat()}},
         fields, sort=[("commence_time", -1)], max_time_ms=3500,
     )
     if example:
         snapshot = example.get("official_snapshot") or {}
-        example = {key: snapshot.get(key, example.get(key)) for key in public_fields if key != "result"} | {"result": "won"}
+        example = {key: snapshot.get(key, example.get(key)) for key in public_fields if key != "result"} | {"result": example["result"]}
     response.headers["Cache-Control"] = "public, max-age=120"
-    return {"example": example, "selection": "recent_winner"}
+    return {"example": example, "selection": "recent_settled"}
 
 
 @app.get("/api/track-record")
@@ -17515,7 +17563,7 @@ def _model_comparison_records(predictions, captured_at):
         trained=_parse_iso(pair.get('training_as_of'))
         if (not prediction.get('match_id') or not kickoff or not captured or not trained
             or not trained < captured <= captured_at < kickoff
-            or pair.get('version')!='paired-football-probability-floor120-20261106'
+            or pair.get('version') not in ('paired-football-probability-floor120-20261106','paired-football-recent-form-20261212')
             or not pair.get('baseline') or not pair.get('challenger')):
             continue
         identity=hashlib.sha256(json.dumps([pair['version'],str(prediction['match_id']),kickoff.isoformat()]).encode()).hexdigest()
@@ -17556,19 +17604,21 @@ def _ranking_comparison_rows(predictions, matches, captured_at):
         kickoff = _parse_iso(match.get("commence_time"))
         if not kickoff or not 0 < (kickoff-captured_at).total_seconds() <= 12*3600:
             continue
-        comparison = comparison_forecast(prediction, match, captured_at)
-        if comparison is None:
-            continue
         identity = _official_fixture_key(match) or _official_event_key(prediction)
         if not identity:
             continue
-        rows.append({
-            "_id": f"{RANKING_PROTOCOL}:{identity}",
-            "protocol": RANKING_PROTOCOL, "match_id": str(match["id"]),
-            "commence_time": kickoff.isoformat(), "captured_at": captured_at.isoformat(),
-            "sport_key": match.get("sport_key"), "home_team": match["home_team"],
-            "away_team": match["away_team"], "comparison": comparison, "state": "pending",
-        })
+        for price_first in (False, True):
+            comparison = comparison_forecast(prediction, match, captured_at, price_first=price_first)
+            if comparison is None:
+                continue
+            protocol = comparison["version"]
+            rows.append({
+                "_id": f"{protocol}:{identity}",
+                "protocol": protocol, "match_id": str(match["id"]),
+                "commence_time": kickoff.isoformat(), "captured_at": captured_at.isoformat(),
+                "sport_key": match.get("sport_key"), "home_team": match["home_team"],
+                "away_team": match["away_team"], "comparison": comparison, "state": "pending",
+            })
     return rows
 
 
@@ -17608,7 +17658,7 @@ def _model_comparison_outcome(record,score):
     home,away=values.get(record['home_team']),values.get(record['away_team'])
     if home is None or away is None:return None
     pair=record.get('comparison') or {};evaluated={}
-    if record.get("protocol") == RANKING_PROTOCOL and pair.get("challenger") is None:
+    if (record.get("protocol") == RANKING_PROTOCOL or record.get("protocol") == PRICE_PROTOCOL) and pair.get("challenger") is None:
         baseline = settle_comparison_candidate(pair.get("baseline") or {}, home, away, record["home_team"], record["away_team"])
         return {"baseline": baseline, "challenger": None, "same_selection": False,
                 "final_score": f"{home}-{away}"} if baseline else None
@@ -17627,7 +17677,9 @@ async def _settle_model_comparisons():
     pending = {'state':'pending', 'commence_time':{'$lte':(now-timedelta(hours=2)).isoformat()},
         '$or':[{'next_check_at':{'$exists':False}},{'next_check_at':{'$lte':now.isoformat()}}]}
     rows = await db.model_comparison_forecasts.find({**pending, 'protocol':RANKING_PROTOCOL}).sort('commence_time',1).to_list(length=250)
+    rows += await db.model_comparison_forecasts.find({**pending, 'protocol':PRICE_PROTOCOL}).sort('commence_time',1).to_list(length=250)
     rows += await db.model_comparison_forecasts.find({**pending, 'protocol':'paired-football-probability-floor120-20261106'}).sort('commence_time',1).to_list(length=250)
+    rows += await db.model_comparison_forecasts.find({**pending, 'protocol':'paired-football-recent-form-20261212'}).sort('commence_time',1).to_list(length=250)
     if not rows:return
     scores=await db.scores_archive.find({'event_id':{'$in':list({r['match_id'] for r in rows})},'completed':True}).to_list(length=1000)
     # Conflicting final scores are deferred, never resolved arbitrarily.
@@ -17674,10 +17726,10 @@ def _summarize_model_comparisons(rows):
 
 
 @app.get('/api/admin/prediction-comparison/status')
-async def prediction_comparison_status(days:int=30,payload:dict=Depends(get_current_user_payload)):
+async def prediction_comparison_status(days:int=30,recent_form:bool=False,payload:dict=Depends(get_current_user_payload)):
     await _require_admin(payload)
     days=max(1,min(365,days));cutoff=(datetime.now(timezone.utc)-timedelta(days=days)).isoformat()
-    query={'protocol':'paired-football-probability-floor120-20261106','commence_time':{'$gte':cutoff}}
+    query={'protocol':'paired-football-recent-form-20261212' if recent_form else 'paired-football-probability-floor120-20261106','commence_time':{'$gte':cutoff}}
     total=await db.model_comparison_forecasts.count_documents(query)
     rows=await db.model_comparison_forecasts.find(query).sort('commence_time',-1).to_list(length=20000)
     return {**_summarize_model_comparisons(rows),'days':days,'total_records':total,
@@ -17685,14 +17737,22 @@ async def prediction_comparison_status(days:int=30,payload:dict=Depends(get_curr
 
 
 @app.get("/api/admin/prediction-comparison/ranking")
-async def selective_ranking_status(days: int = 30, payload: dict = Depends(get_current_user_payload)):
+async def selective_ranking_status(days: int = 30, price_first: bool = False, payload: dict = Depends(get_current_user_payload)):
     await _require_admin(payload)
     days = max(1, min(90, days))
     cutoff = (datetime.now(timezone.utc)-timedelta(days=days)).isoformat()
-    query = {"protocol": RANKING_PROTOCOL, "commence_time": {"$gte": cutoff}}
+    protocol = PRICE_PROTOCOL if price_first else RANKING_PROTOCOL
+    query = {"protocol": protocol, "commence_time": {"$gte": cutoff}}
     rows = await db.model_comparison_forecasts.find(query, {"_id":0, "state":1, "evaluation":1, "sport_key":1, "commence_time":1}
         ).sort("commence_time", -1).limit(10001).max_time_ms(8000).to_list(length=10001)
-    return {**summarize_rankings(rows[:10000]), "days": days, "truncated": len(rows)>10000}
+    return {**summarize_rankings(rows[:10000]), "days": days, "protocol": protocol, "truncated": len(rows)>10000}
+
+
+@app.get("/api/admin/prediction-comparison/premier-league")
+async def premier_league_comparison(days: int = 30, payload: dict = Depends(get_current_user_payload)):
+    await _require_admin(payload)
+    now = datetime.now(timezone.utc)
+    return await premier_league_archive_report(db, now - timedelta(days=max(1, min(90, days))), now)
 
 
 async def _scheduled_model_comparison_settlement():

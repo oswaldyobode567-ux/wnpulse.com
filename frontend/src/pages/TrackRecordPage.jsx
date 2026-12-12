@@ -112,10 +112,30 @@ function TrackPerformance({ sport }) {
     return ()=>{active=false;controller.abort();};
   },[days,sport,retry]);
   const groups=Array.isArray(state.data?.groups?.[dimension]) ? state.data.groups[dimension] : [];
+  const coverage = state.data?.coverage;
+  const footballTotals = state.data?.football_totals_2_5;
   const summary=state.data?.summary || {}; const count=v=>i18n.formatNumber(Number(v)||0); const rate=v=>v == null ? "—" : `${new Intl.NumberFormat(i18n.locale,{maximumFractionDigits:1}).format(v)} %`;
   return <section className="my-5 rounded-2xl border border-orange-200 bg-white p-4 sm:p-6" data-testid="track-performance">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-extrabold text-slate-900">{w[0]}</h2><p className="mt-1 text-sm text-slate-500">{w[1]}</p></div><div className="flex flex-wrap gap-2">{[7,30,90].map((v,i)=><button type="button" key={v} aria-pressed={days===v} onClick={()=>setDays(v)} className={`min-h-11 rounded-xl border px-3 text-sm font-bold ${days===v?"border-orange-500 bg-orange-50 text-orange-800":"border-slate-200 text-slate-600"}`}>{w[i+2]}</button>)}</div></div>
     {state.error ? <div role="alert" className="mt-4 rounded-xl bg-amber-50 p-4 text-sm">{w[16]} <button className="min-h-11 font-bold text-orange-700" onClick={()=>setRetry(v=>v+1)}>{w[17]}</button></div> : state.loading ? <p role="status" className="mt-4 text-sm text-slate-500">{w[22]}</p> : <><div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">{[[w[5],count(summary.evaluated)],[w[6],count(summary.won)],[w[7],count(summary.lost)],[w[8],count(summary.void)],[w[9],rate(summary.win_rate)],[i18n.t("Rendement simulé"),rate(summary.roi_percent)]].map(([label,value])=><div key={label} className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 font-mono text-lg font-bold text-slate-900">{value}</p></div>)}</div>
+    {coverage?.total > 0 && <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700" data-testid="track-results-coverage">
+      <strong>{i18n.t("Couverture des résultats")} · {rate(coverage.percent)}</strong>
+      <span className="block">{i18n.t("{{settled}} / {{total}} pronostics réglés · {{pending}} en attente", coverage)}</span>
+    </p>}
+    {footballTotals?.all_official > 0 && <div className="mt-4 overflow-x-auto" data-testid="track-football-goal-line">
+      <table className="min-w-[34rem] w-full text-left text-sm">
+        <caption className="mb-2 text-left font-bold text-slate-800">{i18n.t("Football · Seuil de 2,5 buts")}</caption>
+        <thead><tr>{[w[12], i18n.t("Publiés"), i18n.t("Part des pronostics football"), w[9], i18n.t("Rendement simulé")].map(label =>
+          <th key={label} scope="col" className="border-b p-2">{label}</th>)}</tr></thead>
+        <tbody>{[["over", "Plus de 2,5 buts"], ["under", "Moins de 2,5 buts"]].map(([key, label]) => {
+          const row = footballTotals[key];
+          return <tr key={key}><th scope="row" className="border-b p-2">{i18n.t(label)}</th>
+            {[count(row.published), rate(row.share_percent), rate(row.win_rate), rate(row.roi_percent)].map((value, index) =>
+              <td key={index} className="border-b p-2 tabular-nums">{value}</td>)}
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>}
     <label className="mt-5 block text-sm font-bold text-slate-700" htmlFor="track-analytics-dimension">{w[10]}</label><select id="track-analytics-dimension" value={dimension} onChange={e=>setDimension(e.target.value)} className="mt-2 min-h-11 w-full rounded-xl border border-slate-200 px-3 sm:w-auto"><option value="sport_risk">{i18n.t("Niveau par sport")}</option>{[["sport",11],["market",12],["odds",13],["model",14]].map(([key,i])=><option key={key} value={key}>{w[i]}</option>)}</select>
     {dimension === "sport_risk" && groups.length > 0 ? (
       <div className="mt-4 space-y-4" data-testid="track-sport-risk">
@@ -348,6 +368,8 @@ function ResultCard({
 // Catalogue local : compatible avec le dernier AppLayout, sans fichier annexe.
 const RESULTS_MESSAGES = {
   "fr": {
+    "Couverture des résultats": "Couverture des résultats",
+    "{{settled}} / {{total}} pronostics réglés · {{pending}} en attente": "{{settled}} / {{total}} pronostics réglés · {{pending}} en attente",
     "Track record": "Track record",
     "Tableau de bord": "Tableau de bord",
     "Retour à l’accueil": "Retour à l’accueil",
@@ -465,6 +487,8 @@ const RESULTS_MESSAGES = {
     "Équipe, championnat, compétition…": "Équipe, championnat, compétition…"
   },
   "en": {
+    "Couverture des résultats": "Results coverage",
+    "{{settled}} / {{total}} pronostics réglés · {{pending}} en attente": "{{settled}} / {{total}} picks settled · {{pending}} pending",
     "Track record": "Track record",
     "Tableau de bord": "Dashboard",
     "Retour à l’accueil": "Back to home",
@@ -582,6 +606,8 @@ const RESULTS_MESSAGES = {
     "Équipe, championnat, compétition…": "Team, league, competition…"
   },
   "es": {
+    "Couverture des résultats": "Cobertura de resultados",
+    "{{settled}} / {{total}} pronostics réglés · {{pending}} en attente": "{{settled}} / {{total}} pronósticos resueltos · {{pending}} pendientes",
     "Track record": "Historial de resultados",
     "Tableau de bord": "Panel principal",
     "Retour à l’accueil": "Volver al inicio",
@@ -699,6 +725,8 @@ const RESULTS_MESSAGES = {
     "Équipe, championnat, compétition…": "Equipo, liga, competición…"
   },
   "pt": {
+    "Couverture des résultats": "Cobertura dos resultados",
+    "{{settled}} / {{total}} pronostics réglés · {{pending}} en attente": "{{settled}} / {{total}} prognósticos resolvidos · {{pending}} pendentes",
     "Track record": "Histórico de resultados",
     "Tableau de bord": "Painel principal",
     "Retour à l’accueil": "Voltar ao início",
@@ -816,6 +844,8 @@ const RESULTS_MESSAGES = {
     "Équipe, championnat, compétition…": "Equipa, liga, competição…"
   },
   "de": {
+    "Couverture des résultats": "Ergebnisabdeckung",
+    "{{settled}} / {{total}} pronostics réglés · {{pending}} en attente": "{{settled}} / {{total}} Tipps abgerechnet · {{pending}} ausstehend",
     "Track record": "Ergebnisbilanz",
     "Tableau de bord": "Dashboard",
     "Retour à l’accueil": "Zur Startseite",
@@ -933,6 +963,8 @@ const RESULTS_MESSAGES = {
     "Équipe, championnat, compétition…": "Team, Liga, Wettbewerb…"
   },
   "ar": {
+    "Couverture des résultats": "تغطية النتائج",
+    "{{settled}} / {{total}} pronostics réglés · {{pending}} en attente": "{{settled}} / {{total}} توقعات محسومة · {{pending}} قيد الانتظار",
     "Track record": "سجل النتائج",
     "Tableau de bord": "لوحة التحكم",
     "Retour à l’accueil": "العودة إلى الرئيسية",

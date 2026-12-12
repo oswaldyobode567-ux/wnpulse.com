@@ -358,13 +358,13 @@ function ProDiscoveryExample() {
   useEffect(() => {
     const controller = new AbortController();
     api.get("/subscription/analysis-example", { signal: controller.signal, timeout: 6500 })
-      .then(({ data }) => { if (!controller.signal.aborted) setExample(data?.example?.result === "won" ? data.example : null); })
+      .then(({ data }) => { if (!controller.signal.aborted) setExample(["won", "lost", "void"].includes(data?.example?.result) ? data.example : null); })
       .catch(() => { if (!controller.signal.aborted) setExample(null); });
     return () => controller.abort();
   }, []);
   return <section id="pro-example" className="wp-editorial-example scroll-mt-20 rounded-3xl border border-slate-200 bg-white p-5 sm:p-8" data-testid="pro-real-example">
     <p className="wp-editorial-eyebrow">{i18n.t("Exemple sélectionné")}</p>
-    <h2 className="mt-2 text-xl font-extrabold text-slate-900">{i18n.t("Une sélection gagnante récente")}</h2>
+    <h2 className="mt-2 text-xl font-extrabold text-slate-900">{i18n.t("Sélection publiée")}</h2>
     {example ? <article className="wp-editorial-example-card mt-5 rounded-2xl p-4 sm:p-6">
       <p className="break-words text-sm font-medium text-slate-600">{i18n.tx(example.sport_title)} · {i18n.formatDate(example.commence_time, { dateStyle: "medium", timeStyle: "short" })}</p>
       <h3 className="mt-2 break-words text-lg font-bold text-slate-900">{example.home_team} · {example.away_team}</h3>
@@ -373,7 +373,7 @@ function ProDiscoveryExample() {
         <div><p className="text-xs text-slate-600">{i18n.t("Sélection publiée")}</p><p className="break-words font-bold">{i18n.bet(example.pick)}</p></div>
         <div><p className="text-xs text-slate-600">{i18n.t("Cote publiée")}</p><p className="font-bold">{i18n.formatNumber(example.pick_odds, { maximumFractionDigits: 2 })}</p></div>
       </div>
-      <p className="wp-winner-label mt-4 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-bold"><CheckCircle2 className="h-4 w-4" aria-hidden="true" />{i18n.t("Gagné")}</p>
+      <p className="mt-4 inline-flex rounded-full bg-slate-100 px-3 py-1.5 text-sm font-bold text-slate-800">{i18n.t({ won: "Gagné", lost: "Perdu", void: "Remboursé" }[example.result])}</p>
       <p className="mt-2 text-sm text-slate-600">{i18n.t("Un exemple choisi dans l’historique. Les résultats passés ne garantissent pas les prochains.")}</p>
     </article> : <p className="mt-4 text-sm text-slate-600" role="status">{i18n.t(example === undefined ? "Chargement…" : "L’exemple n’est pas disponible pour le moment.")}</p>}
     <div className="mt-2 flex flex-wrap gap-x-5">

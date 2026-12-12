@@ -4,7 +4,7 @@ import math
 import re
 
 JOURNEY_EVENTS = ("visit", "free_pick", "signup", "return", "telegram", "pro")
-JOURNEY_SOURCES = ("direct", "telegram", "facebook", "instagram", "tiktok", "campaign")
+JOURNEY_SOURCES = ("direct", "telegram", "facebook", "fb_analysis", "fb_pro", "instagram", "tiktok", "campaign")
 
 
 def journey_key(token):
@@ -71,3 +71,18 @@ def published_roi(bucket):
     priced = bucket.get("priced", 0)
     return {"roi_sample": priced,
             "roi_percent": round(100 * bucket.get("net", 0.0) / priced, 2) if priced else None}
+
+
+def football_total_band(row):
+    """Classify an archived full-match 2.5 selection without guessing."""
+    if row.get("market") != "totals":
+        return None
+    raw = str(row.get("pick_raw") or "").strip().lower()
+    point = row.get("pick_point")
+    if raw in {"over", "under"} and point is not None:
+        return raw if str(point).strip() in {"2.5", "2,5"} else None
+    label = str(row.get("pick") or "").strip().lower().replace("\u00a0", " ")
+    match = re.fullmatch(r"(over|under|plus de|moins de)\s+2[.,]5(?:\s+(?:goals?|buts?))?", label)
+    if not match:
+        return None
+    return "over" if match[1] in {"over", "plus de"} else "under"
