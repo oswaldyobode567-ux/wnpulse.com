@@ -186,7 +186,7 @@ def _context(match: Dict, prediction: Dict) -> Dict:
 
 def _cache_key(context: Dict) -> str:
     encoded = json.dumps({
-        "version": "8.5", "gemini_model": GEMINI_MODEL,
+        "version": "8.6", "gemini_model": GEMINI_MODEL,
         "anthropic_model": ANTHROPIC_MODEL, "context": context,
     }, ensure_ascii=False, sort_keys=True, allow_nan=False)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
@@ -255,35 +255,33 @@ def _alternative(context: Dict) -> str:
 def _fallback_from_context(context: Dict) -> Dict:
     p = context["official_prediction"]
     probability, probability_label = _probability(context)
-    factors = [f"{probability_label} : {probability:.1f} %." if probability is not None else probability_label + "."]
-    odds = _number(p.get("pick_odds"))
-    if odds is not None and odds > 1:
-        bookmaker = _text(p.get("best_bookmaker"), 100)
-        quoted_at = _text(p.get("quote_updated_at"), 80)
-        quote_details = ", ".join(detail for detail in (bookmaker, quoted_at) if detail)
-        factors.append(f"Cote officielle : {odds:g}" + (f" ({quote_details})." if quote_details else "."))
-    else:
-        factors.append("Cote officielle non communiquée.")
-    confidence = _number(p.get("confidence"))
+    factors = []
+    stats = context.get("verified_external_stats") or {}
+    forms = stats.get("form_last_5")
+    match = context.get("match") or {}
+    if isinstance(forms, dict):
+        for side in ("home","away"):
+            form = forms.get(side)
+            if isinstance(form, str) and form.strip():
+                factors.append(f"{match.get(side+'_team') or side} : forme récente observée {form}.")
+    h2h = stats.get("h2h_last_10")
+    if isinstance(h2h, dict):
+        values = [_number(h2h.get(key)) for key in ("home_wins","draws","away_wins")]
+        if all(v is not None and v >= 0 for v in values) and sum(values)>0:
+            factors.append(f"Confrontations observées : {values[0]:g} victoires domicile, {values[1]:g} nuls, {values[2]:g} victoires extérieur.")
+    if not factors:
+        factors.append("Les données sportives vérifiées disponibles ne permettent pas de justifier ce choix avec davantage de précision.")
     edge = _number(p.get("edge"))
     books = _number(p.get("num_books"))
-    signals = []
-    if confidence is not None and 0 <= confidence <= 100:
-        signals.append(f"Indicateur de confiance fourni : {confidence:g} %")
-    if edge is not None:
-        signals.append(f"écart fourni avec la probabilité implicite : {edge:+.2f} points de pourcentage")
-    if books is not None and books >= 0 and books.is_integer():
-        signals.append(f"{int(books)} bookmaker(s)")
-    factors.append(" ; ".join(signals) + "." if signals else "Aucun indicateur complémentaire communiqué.")
-    risk = "Cette sélection peut perdre ; les probabilités et la confiance fournies ne garantissent pas le résultat."
+    risk = "Estimation incertaine."
     if not context["verified_external_stats_available"]:
         risk += " Aucune statistique externe vérifiée n'est disponible ici pour expliquer la forme ou les absences."
     if p.get("quote_status") == "stale":
         risk += " La cote enregistrée est ancienne et peut avoir changé."
     if books is not None and books < 2:
-        risk += " Le nombre de bookmakers fourni ne permet pas un consensus entre plusieurs sources."
+        risk += " Les cotes disponibles sont peu nombreuses."
     if edge is not None and edge <= 0:
-        risk += " L'écart fourni n'indique pas d'avantage positif par rapport à la probabilité implicite de la cote."
+        risk += " Les données ne démontrent pas un avantage de cette sélection."
     return {
         "verdict": _market_explanation(context), "key_factors": factors,
         "risk_alert": risk, "alternative_bet": _alternative(context), "source": "engine",
@@ -304,8 +302,9 @@ Explique le marché sélectionné et ce qui doit se produire pour ce pari.
 Relie les statistiques vérifiées au scénario du match quand elles le permettent.
 Si une alternative cotée est fournie, explique la différence entre les scénarios
 couverts par les deux marchés. N’invente pas la raison de son classement.
-Précise la source et l’heure de la cote quand elles sont fournies, et indique
-dans risk_alert le fait manquant ou l’incertitude qui affaiblit le plus l’analyse.
+Ne cite aucun nom de fournisseur, de bookmaker, ni de détail interne du moteur.
+Les cotes et les dates sont affichées séparément dans la fiche.
+Dans risk_alert, indique seulement la limite sportive concrète la plus importante.
 Les probabilités sont en pourcentage (0–100). La confiance n'est pas nécessairement
 une probabilité de victoire. Le score WNPulse sert d'indicateur, pas de garantie.
 L'edge fourni est un écart en POINTS DE POURCENTAGE ; ce n'est pas un rendement attendu.
