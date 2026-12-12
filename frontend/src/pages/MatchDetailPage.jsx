@@ -1,4 +1,4 @@
-import { MatchInsights, TeamBadge, badgeUrl, badgeUrls, MediaCredits, MarketQuotes, PredictionEvidence, MultiMarketBoard, marketWinProbability } from "@/components/MatchCard";
+import { MatchInsights, TeamBadge, badgeUrl, badgeUrls, MediaCredits, MarketQuotes, PredictionEvidence, MultiMarketBoard, marketWinProbability, currentMarketPreview } from "@/components/MatchCard";
 import { useEffect, useRef, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import api from "@/lib/api";
@@ -188,6 +188,8 @@ export default function MatchDetailPage() {
   }
   const p = data.prediction || {};
   const locked = p.locked || !p.pick;
+  const preview = locked ? [] : currentMarketPreview(p);
+  const previewWords = ({fr:["Analyse actualisée","Autre marché analysé","Probabilité estimée","Cote observée","Pronostic publié"],en:["Updated analysis","Other analysed market","Estimated probability","Observed odds","Published prediction"],es:["Análisis actualizado","Otro mercado analizado","Probabilidad estimada","Cuota observada","Pronóstico publicado"],pt:["Análise atualizada","Outro mercado analisado","Probabilidade estimada","Odd observada","Palpite publicado"],de:["Aktualisierte Analyse","Weiterer analysierter Markt","Geschätzte Wahrscheinlichkeit","Beobachtete Quote","Veröffentlichter Tipp"],ar:["تحليل محدّث","سوق آخر محلل","احتمال تقديري","معامل مرصود","التوقع المنشور"]})[i18n.language] || ["Updated analysis","Other analysed market","Estimated probability","Observed odds","Published prediction"];
   const labelColor = "bg-white border-slate-200";
   const isPaid = Boolean(user?.is_admin || user && String(user.subscription || user.subscription_tier || "free").toLowerCase() !== "free");
   return <AppLayout>
@@ -221,6 +223,15 @@ export default function MatchDetailPage() {
         </Card>
         <div className="wp-detail-grid"><aside className="wp-detail-pick" id="match-prediction">
 
+        {preview.length > 0 && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary">
+          {preview.map((row,index)=><div key={index} className={index ? "mt-4 border-t border-slate-100 pt-4" : ""}>
+            <p className="text-xs font-bold uppercase tracking-wide text-orange-700">{previewWords[index]}</p>
+            <h2 className="mt-1 text-xl font-extrabold text-slate-900">{i18n.bet(row.pick)}</h2>
+            <div className="mt-2 grid grid-cols-2 gap-3"><Stat label={previewWords[2]} value={readableNumber(i18n,marketWinProbability(row)," %")} /><Stat label={previewWords[3]} value={row.pick_odds} mono /></div>
+            {row.quote_updated_at && <PublishedQuoteDetails prediction={row} compact />}
+          </div>)}
+          {p.multi_market && Number.isFinite(p.multi_market.expected_home_goals) && Number.isFinite(p.multi_market.expected_away_goals) && <p className="mt-3 text-xs text-slate-600">{i18n.t("Buts attendus")} : {data.home_team} {readableNumber(i18n,p.multi_market.expected_home_goals)} · {data.away_team} {readableNumber(i18n,p.multi_market.expected_away_goals)}</p>}
+        </Card>}
         {/* Prediction summary */}
         {i18n.tx(!p.pick && !p.locked ? <Card className="mb-6 p-5 text-sm text-slate-600" data-testid="prediction-unavailable">{freeWords.unavailable}</Card> : locked ? <Card className="border border-dashed border-orange-300 bg-gradient-to-br from-orange-50 to-rose-50 p-6 mb-6" data-testid="prediction-locked">
             <div className="flex items-start justify-between gap-4 mb-4">
@@ -244,7 +255,7 @@ export default function MatchDetailPage() {
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="text-xs uppercase tracking-wider text-slate-600 font-semibold mb-1 flex items-center gap-2">
-                <span>{i18n.t("Pronostic principal")}</span>
+                <span>{preview.length ? previewWords[4] : i18n.t("Pronostic principal")}</span>
                 {i18n.tx(p.market_label && <span className="inline-flex items-center rounded-full bg-white border border-orange-200 text-orange-700 px-1.5 py-0 text-[10px] font-bold uppercase tracking-wide">
                     {i18n.bet(p.market_label)}
                   </span>)}
@@ -260,12 +271,11 @@ export default function MatchDetailPage() {
             <Stat label={i18n.t("Cote publiée")} value={p.pick_odds} mono />
           </div>
           <div className="mt-3"><PredictionEvidence prediction={p} compact /></div>
-          <PublishedQuoteDetails prediction={p} compact={!isAdmin} />
+          <PublishedQuoteDetails prediction={p} compact />
           {i18n.tx(isAdmin && <div className="mt-4 pt-4 border-t border-slate-200/60 flex items-center justify-between gap-2">
-              <div className="text-xs text-slate-500">
-                <strong className="text-slate-700">{i18n.t("Bookmakers utilis\xE9s :")}</strong>{i18n.tx(" ")}
+              <details className="text-xs text-slate-500"><summary className="cursor-pointer font-semibold">{i18n.t("Bookmakers utilis\xE9s :")}</summary>{i18n.tx(" ")}
                 {i18n.tx((p.bookmakers_used || []).slice(0, 5).map(b => b.title || b.key).join(", ") || "—")}
-              </div>
+              </details>
               <AdminShareActions isAdmin={isAdmin} item={{ ...data, prediction: p }} />
             </div>)}
         </Card>)}
@@ -315,10 +325,7 @@ export default function MatchDetailPage() {
                       </li>))}
                   </ul>
                 </div>)}
-              {i18n.tx(analysis.risk_alert && <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 flex gap-2">
-                  <AlertTriangle className="h-4 w-4 text-rose-600 flex-shrink-0 mt-0.5" />
-                  <div className="text-sm text-rose-900">{i18n.tx(analysis.risk_alert)}</div>
-                </div>)}
+              {i18n.tx(analysis.risk_alert && <details className="text-xs text-slate-500"><summary className="cursor-pointer">{detailWords.riskTitle}</summary><p className="mt-2">{i18n.tx(analysis.risk_alert)}</p></details>)}
               {i18n.tx(analysis.alternative_bet && <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 flex gap-2">
                   <Lightbulb className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
                   <div className="text-sm text-emerald-900">

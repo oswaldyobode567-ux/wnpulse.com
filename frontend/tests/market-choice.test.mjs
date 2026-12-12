@@ -30,3 +30,15 @@ test('sport summary reports real samples only and preserves zero goals',()=>{
  assert.equal(rows[0].played,6);
  assert.equal(context.observedSummary({status:'unavailable'}).length,0);
 });
+
+test('opening summary follows current qualified engine order, not archived pick or unverified calculations',()=>{
+ const a={market:'spreads',pick:'A',pick_odds:1.45,estimated_win_probability:76,quote_status:'fresh'};
+ const b={market:'h2h',pick:'B',pick_odds:1.70,estimated_win_probability:59.8,quote_status:'fresh'};
+ const stale={...a,pick:'old',quote_status:'stale'};
+ const theoretical={...a,pick:'no quote',analysis_only:true};
+ const payload={multi_market:{choices:[stale,theoretical,a,b]},market:'totals',pick:'Published'};
+ const rows=context.currentMarketPreview(payload);
+ assert.equal(rows.length,2);assert.equal(rows[0],a);assert.equal(rows[1],b);
+ assert.equal(context.currentMarketPreview({...payload,analysis_snapshot:{archived:true}}).length,0);
+ assert.equal(context.currentMarketPreview({...payload,is_live:true}).length,0);
+});
