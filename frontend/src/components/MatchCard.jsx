@@ -985,7 +985,7 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
   const choices=[...priority,...quoted.filter(row=>!priority.some(item=>sameLine(item,row)))];
   const shareItem=row=>({...match,prediction:{...row,is_alternative:true,status:row.alternative_result_confirmed?row.result:"pending",won:undefined,locked:false}});
   const analysis = calculated.filter(row=>!choices.some(choice=>sameLine(row,choice)));
-  const visibleAnalysis = analysis.filter(row=>family==="all" || row.market===family);
+  const visibleAnalysis = analysis.filter(row=>family==="all" || row.market===family).sort((a,b)=>(marketWinProbability(b) ?? -1)-(marketWinProbability(a) ?? -1));
   const families = [...new Set([...choices,...analysis].map(item=>item.market))];
   const number = value => finiteNumber(value) === null ? "—" : formatNumber(Number(value), {maximumFractionDigits:1});
   const percent = value => value == null ? "—" : `${number(value)} %`;
@@ -1013,7 +1013,7 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
     <h3 className="mt-5 text-sm font-bold text-slate-700">{preferred && (preferred.analysis_only || preferred.selection_available===false || !(finiteNumber(preferred.pick_odds)>1)) ? w.analysis : w.choices}</h3><div className="mt-3 grid min-w-0 gap-2">{choices.filter(row=>family==="all" || row.market===family).slice(0, family==="all" && !showAll ? 2 : choices.length).map((row,i)=>renderRow(row,i))}</div>
     {family==="all" && choices.length>2 && <button type="button" onClick={()=>setShowAll(v=>!v)} className="mt-3 min-h-11 rounded-xl border px-4 text-sm font-bold">{t(showAll?"Voir moins":"Voir tous les marchés")} ({choices.length})</button>}
     {!choices.some(row=>family==="all" || row.market===family) && <p className="mt-3 text-sm text-slate-500">{w.empty}</p>}
-    {visibleAnalysis.length > 0 && <details open={family !== "all" || undefined} className="mt-5 rounded-2xl border border-slate-200 bg-white p-3"><summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-slate-800">{w.analysis}</summary><div className="mt-3 grid min-w-0 gap-2">{visibleAnalysis.map((row,i)=>renderRow(row,i,true))}</div></details>}
+    {visibleAnalysis.length > 0 && <details open={family !== "all" || undefined} className="mt-5 rounded-2xl border border-slate-200 bg-white p-3"><summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-slate-800">{w.analysis} ({visibleAnalysis.length})</summary><div className="mt-3 grid min-w-0 gap-2">{visibleAnalysis.map((row,i)=>renderRow(row,i,true))}</div></details>}
     {hasModel && <details className="mt-4 border-t border-slate-200 pt-3"><summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-slate-700">{profileWords.method}</summary><p className="mt-2 text-xs leading-6 text-slate-600">{profileWords.experimental}</p><p className="mt-2 text-xs text-slate-600">{profileWords.history} : {number(model.model_fixtures)}</p>{model.latest_fixture_at && <p className="mt-2 text-xs text-slate-600">{profileWords.updated} : {String(model.latest_fixture_at).slice(0,10)}</p>}</details>}<p className="mt-2 text-xs leading-6 text-slate-600">{w.note}</p>
   </section></AdminShareProvider>;
 }

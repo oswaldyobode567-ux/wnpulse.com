@@ -188,7 +188,18 @@ function LocalizedToaster() {
 
 function RouteLoading(){const w=useExperienceCopy();return <div role="status" className="grid min-h-[65vh] place-items-center bg-neutral-50 p-6"><div className="text-center"><RefreshCw className="mx-auto h-7 w-7 animate-spin text-orange-600 motion-reduce:animate-none"/><p className="mt-4 text-sm font-bold text-slate-600">WinPulse · {w.open}…</p></div></div>;}
 class RouteErrorBoundary extends Component {
-  componentDidCatch() { window.dispatchEvent(new Event('wnpulse:render-error')); }
+  componentDidCatch(error) {
+    window.dispatchEvent(new Event('wnpulse:render-error'));
+    // An old tab can reference a removed hashed route bundle after a deploy.
+    // Reload at most once per tab in 90 seconds, and only for asset-load failures.
+    if (/ChunkLoadError|Loading chunk|dynamically imported module|Importing a module script failed/i.test(String(error?.message || error))) {
+      try {
+        const key='wnpulse:route-bundle-recovery';
+        const previous=Number(sessionStorage.getItem(key)||0);
+        if(Date.now()-previous>90000){sessionStorage.setItem(key,String(Date.now()));window.location.reload();}
+      } catch {}
+    }
+  }
  constructor(props){super(props);this.state={failed:false};}
  static getDerivedStateFromError(){return {failed:true};}
  componentDidUpdate(previous){if(previous.route!==this.props.route&&this.state.failed)this.setState({failed:false});}
