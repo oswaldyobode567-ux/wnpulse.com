@@ -87,6 +87,15 @@ class CatalogueCache(unittest.IsolatedAsyncioTestCase):
         self.assertIsNot(snapshot, ns['_prediction_cache'])
 
 
+class DetailCacheRouting(unittest.TestCase):
+    def test_detail_and_insights_use_bounded_cached_catalogue(self):
+        tree=ast.parse((ROOT / "server.py").read_text())
+        for name in ("get_single_match", "match_observed_insights"):
+            route=next(n for n in tree.body if getattr(n,"name",None)==name)
+            calls=[n for n in ast.walk(route) if isinstance(n,ast.Call) and isinstance(n.func,ast.Name)]
+            self.assertTrue(any(n.func.id=="_catalogue_snapshot" and n.args and isinstance(n.args[0],ast.Constant) and n.args[0].value is True for n in calls))
+            self.assertFalse(any(n.func.id=="_get_prediction_snapshot" for n in calls))
+
 class RenewalCohort(unittest.TestCase):
     def test_first_month_requires_completed_grace_and_counts_one_cycle_per_customer(self):
         now = datetime(2026, 11, 10, tzinfo=timezone.utc)

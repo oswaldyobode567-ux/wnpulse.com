@@ -12319,7 +12319,7 @@ async def get_discovery_stats(payload: dict = Depends(get_current_user_payload))
 
 @app.get("/api/matches/{match_id}")
 async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_optional_user_payload)):
-    snapshot = await _get_prediction_snapshot()
+    snapshot, _ = await _catalogue_snapshot(True)
     matches = [m for m in snapshot["matches"] if not _match_is_finished(m)]
 
     match = next((m for m in matches if str(m.get("id")) == str(match_id)), None)
@@ -16312,7 +16312,7 @@ async def shutdown_event():
 @app.get("/api/matches/{match_id}/insights")
 async def match_observed_insights(match_id: str, payload: Optional[dict] = Depends(get_optional_user_payload)):
     # Separate public historical facts from protected betting recommendations.
-    snapshot = await _get_prediction_snapshot()
+    snapshot, _ = await _catalogue_snapshot(True)
     match = next((m for m in snapshot.get("matches", []) if _discovery_match_id(m)==str(match_id)),None)
     if not match:
         manifest = await _discovery_manifest(snapshot)
