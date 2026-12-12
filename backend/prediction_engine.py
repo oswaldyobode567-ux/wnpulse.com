@@ -2826,6 +2826,8 @@ def _verified_recent_score_grid(match, stats_map, now):
         'home_attack':round(hf,3),'home_defence_conceded':round(ha,3),
         'away_attack':round(af,3),'away_defence_conceded':round(aa,3),
         'latest_home':home[0][0].isoformat(),'latest_away':away[0][0].isoformat(),
+        'home_competition':stats.get('history_home_competition'),'away_competition':stats.get('history_away_competition'),
+        'cross_competition':bool(stats.get('history_cross_competition')),
         'method':'recency_weighted_verified_scores_venue_weighted_poisson',
         'probability_validated':False}
 
@@ -2937,6 +2939,10 @@ def _independent_football_markets(match, result, stats_map):
         # Publish only supported, sufficiently evidenced recent-form candidates.
         # A high estimated probability alone is not a qualification.
         quoted_fresh = [m for m in quoted_fresh if _recent_form_eligible(m)]
+        # Domestic rates from different divisions are not directly comparable.
+        # Expose those calculations as analysis, not as a new official pick.
+        if recent.get('cross_competition') and recent.get('home_competition') != recent.get('away_competition'):
+            quoted_fresh = []
     diverse = _diverse_market_choices(quoted_fresh)
     result['multi_market'] = {'version':'independent-football-1', 'status':'independent_pilot',
         'expected_home_goals':round(expected_home,2), 'expected_away_goals':round(expected_away,2),
