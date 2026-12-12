@@ -1,0 +1,46 @@
+import ast, asyncio, unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+def load():
+    tree=ast.parse((Path(__file__).parents[1]/'stats_service.py').read_text())
+    names={'_engine_recent_history','_enrich_engine_history','_display_date'}
+    ns={'datetime':datetime,'timedelta':timedelta,'timezone':timezone,'asyncio':asyncio,
+        '_normalize_name':lambda x:x.lower(),'entity_name':lambda x,s:x.lower()}
+    exec(compile(ast.Module(body=[n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name in names],type_ignores=[]),'stats-extract','exec'),ns)
+    return ns
+
+class Cursor:
+    def __init__(self,rows):self.rows=rows
+    def sort(self,*args):return self
+    def limit(self,*args):return self
+    async def to_list(self,**kwargs):return self.rows
+
+class Store:
+    def __init__(self,rows):self.rows=rows;self.queries=[]
+    def find(self,query,projection):self.queries.append(query);return Cursor(self.rows)
+
+class Tests(unittest.IsolatedAsyncioTestCase):
+    async def test_cached_results_feed_uncovered_league(self):
+        now=datetime.now(timezone.utc);ns=load()
+        rows=[]
+        for i in range(8):
+            for team in ('a','b'):
+                rows.append({'_id':team+str(i),'home_key':team,'away_key':'opponent','score_home':2,'score_away':1,'date':(now-timedelta(days=2+i*3)).isoformat(),'source':'OpenFootball'})
+        db=type('DB',(),{'observed_results':Store(rows)})()
+        matches=[{'sport_key':'soccer_example','home_team':'A','away_team':'B','commence_time':(now+timedelta(days=1)).isoformat()}]
+        result={}
+        await ns['_enrich_engine_history'](db,matches,result)
+        self.assertTrue(result['a|b']['real_data_used'])
+        self.assertEqual(len(result['a|b']['history_home']),8)
+        self.assertEqual(result['a|b']['history_fallback_source'],'OpenFootball')
+        self.assertEqual(db.observed_results.queries[0]['sport_key'],'soccer_example')
+        self.assertEqual(db.observed_results.queries[0]['conflicting'],{'$ne':True})
+    async def test_invalid_and_old_history_rejected(self):
+        ns=load();now=datetime.now(timezone.utc)
+        rows=[{'id':str(i),'date':(now-timedelta(days=90+i)).isoformat(),'goals_for':2,'goals_against':1} for i in range(8)]
+        self.assertEqual(ns['_engine_recent_history'](rows,now),[])
+        rows=[{'id':str(i),'date':(now-timedelta(days=2+i)).isoformat(),'goals_for':2,'goals_against':1} for i in range(8)]
+        self.assertEqual(len(ns['_engine_recent_history'](rows,now)),8)
+        rows.append({**rows[0],'goals_for':3})
+        self.assertEqual(ns['_engine_recent_history'](rows,now),[])

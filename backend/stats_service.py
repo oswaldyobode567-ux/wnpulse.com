@@ -369,7 +369,7 @@ async def get_real_stats_map(db, matches: List[Dict]) -> Dict[str, Dict]:
     uniquement pour les matchs ou une vraie donnee a ete mise en cache.
     """
     result: Dict[str, Dict] = {}
-    covered = [m for m in matches if is_covered(m.get("sport_key", ""))]
+    covered = [m for m in matches if str(m.get("sport_key","")).startswith("soccer_")]
     if not covered:
         return result
 
@@ -389,7 +389,71 @@ async def get_real_stats_map(db, matches: List[Dict]) -> Dict[str, Dict]:
             "source": doc.get("source", "football-data.org"),
             "updated_at": doc.get("updated_at"),
         }
+    try:
+        await asyncio.wait_for(_enrich_engine_history(db, covered, result), timeout=5)
+    except Exception as exc:
+        logger.warning("Observed history fallback unavailable (%s)", type(exc).__name__)
     return result
+
+
+def _engine_recent_history(rows, cutoff):
+    """Reject stale/invalid samples; use only finished scores before kickoff."""
+    seen={}
+    for row in rows or []:
+        if not isinstance(row,dict) or row.get("id") is None: continue
+        date=_display_date(row.get("date"))
+        if not date or not timedelta(0)<cutoff-date<=timedelta(days=180):continue
+        a,b=row.get("goals_for"),row.get("goals_against")
+        if isinstance(a,bool) or isinstance(b,bool) or not isinstance(a,(int,float)) or not isinstance(b,(int,float)):continue
+        if not (0<=a<=30 and 0<=b<=30 and a%1==0 and b%1==0):continue
+        key=str(row["id"])
+        if key in seen and (seen[key][1]["goals_for"],seen[key][1]["goals_against"])!=(a,b):return []
+        seen[key]=(date,row)
+    ordered=sorted(seen.values(),key=lambda pair:pair[0],reverse=True)[:12]
+    return [x[1] for x in ordered] if len(ordered)>=6 and cutoff-ordered[0][0]<=timedelta(days=35) else []
+
+
+async def _enrich_engine_history(db,matches,result):
+    """One bounded cached read per competition; no paid calls or collection writes."""
+    now=datetime.now(timezone.utc);needed={}
+    for match in matches:
+        kickoff=_display_date(match.get("commence_time"))
+        if not kickoff or kickoff<=now:continue
+        league=match.get("sport_key")
+        home,away=match.get("home_team",""),match.get("away_team","")
+        key=f"{_normalize_name(home)}|{_normalize_name(away)}"
+        current=result.get(key) or {}
+        if all(_engine_recent_history(current.get("history_"+side),now) for side in ("home","away")):continue
+        h,a=entity_name(home,"football"),entity_name(away,"football")
+        if not h or not a or h==a:continue
+        needed.setdefault(league,[]).append((key,h,a))
+    sem=asyncio.Semaphore(4)
+    async def load(league,items):
+        keys=sorted({k for _,h,a in items for k in (h,a)})
+        async with sem:
+            rows=await db.observed_results.find({"sport":"football","sport_key":league,
+                "team_keys":{"$in":keys},"conflicting":{"$ne":True},
+                "date":{"$gte":(now-timedelta(days=180)).isoformat(),"$lt":now.isoformat()}},
+                {"_id":1,"home_key":1,"away_key":1,"score_home":1,"score_away":1,"date":1,"source":1}
+                ).sort("date",-1).limit(3000).to_list(length=3000)
+        by_team={};sources={}
+        for row in rows:
+            for side,other in (("home","away"),("away","home")):
+                team=row.get(side+"_key")
+                if team not in keys:continue
+                by_team.setdefault(team,[]).append({"id":row.get("_id"),"date":row.get("date"),
+                    "goals_for":row.get("score_"+side),"goals_against":row.get("score_"+other),"venue":side})
+                sources.setdefault(team,set()).add(str(row.get("source") or "Observed results"))
+        for key,h,a in items:
+            current=result.get(key) or {}
+            if current.get("estimated_ai"):continue
+            home=_engine_recent_history(current.get("history_home"),now) or _engine_recent_history(by_team.get(h),now)
+            away=_engine_recent_history(current.get("history_away"),now) or _engine_recent_history(by_team.get(a),now)
+            if not home or not away:continue
+            result[key]={**current,"history_home":home,"history_away":away,"real_data_used":True,
+                "history_fallback_source":" + ".join(sorted(sources.get(h,set())|sources.get(a,set()))),
+                "source":current.get("source") or "Observed results", "history_fallback":True}
+    await asyncio.gather(*(load(league,items) for league,items in needed.items()),return_exceptions=True)
 
 
 def lookup_real_stats(real_stats_map: Dict[str, Dict], home: str, away: str) -> Optional[Dict]:
