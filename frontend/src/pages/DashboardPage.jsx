@@ -1927,7 +1927,7 @@ function ExperienceHome(){
    <div className="wp-home-grid"><div className="wp-home-main">
      {!paid&&<FreeDiscoveryPanel compact user={user} lastUpdate={lastUpdate} onUpgrade={()=>navigate('/app/abonnement')}/>}
      {(paid||preferences.sports.length>0||preferences.leagues.length>0)&&<section><HomeSectionTitle title={preferences.sports.length||preferences.leagues.length?w.forYou:w.upcoming} to="/app/aujourdhui"/><div className="mt-4">{loading&&!matches.length?<div className="wp-home-cards">{[1,2,3,4].map(i=><Skeleton key={i} className="h-80 rounded-2xl"/>)}</div>:preferred.length?<div className="wp-home-cards">{preferred.map(match=><MatchCard key={match.id} match={match} isFree={!paid} isAdmin={Boolean(user?.is_admin)} onUpgrade={()=>navigate('/app/abonnement')}/>)}</div>:<p className="rounded-2xl bg-white p-5 text-sm leading-6 text-slate-500">{w.emptyMatches}</p>}</div></section>}
-     <div className="grid gap-4 sm:grid-cols-2"><ExperienceTool to="/app/combines" title={w.combos} text={w.comboIntro} icon={Layers}/><ExperienceTool to="/app/explorer" title={w.explore} text={w.exploreIntro} icon={SlidersHorizontal}/></div>
+     <div className="grid gap-4 sm:grid-cols-2"><ExperienceTool to="/app/combines" title={w.combos} text={w.comboIntro} icon={Layers}/><ExperienceTool to="/app/montante" title={w.montante} text={w.montanteText} icon={TrendingUp}/><ExperienceTool to="/app/value-bets" title={w.value} text={w.valueText} icon={Activity}/><ExperienceTool to="/app/live" title={w.live} text={w.liveText} icon={Radio}/></div>
    </div><aside className="wp-home-rail" aria-label={w.follow}>
      <section className="wp-rail-section"><HomeSectionTitle title={w.next} to="/app/suivi"/><div className="mt-4">{follows?.failed?<p className="rounded-xl bg-amber-50 p-4 text-sm">{w.error}</p>:active.length?<HomeFollowRows rows={active}/>:<div className="wp-empty-state"><Bookmark className="h-6 w-6" aria-hidden="true"/><p>{w.emptyFollow}</p><Link to="/app/aujourdhui">{w.allMatches} →</Link></div>}</div></section>
      <section className="wp-rail-section"><HomeSectionTitle title={w.lastResults} to="/app/suivi"/><div className="mt-4">{resolved.length?<HomeFollowRows rows={resolved}/>:<p className="text-sm leading-6 text-slate-500">{w.noResults}</p>}</div></section>
@@ -1946,7 +1946,15 @@ export function attachDashboardMedia(match, catalogue) {
   const entry=catalogue[identity];
   if(!entry)return match;
   const result={...match};
-  for(const field of PARTICIPANT_MEDIA_FIELDS)if(entry[field] != null)result[field]=entry[field];
+  for(const field of PARTICIPANT_MEDIA_FIELDS){
+    const incoming=entry[field], existing=match[field];
+    if(field.endsWith("_image_candidates")){
+      const combined=[...new Set([...(Array.isArray(incoming)?incoming:[]),...(Array.isArray(existing)?existing:[])])];
+      if(combined.length) result[field]=combined.slice(0,8);
+    } else if(field.endsWith("_media")){
+      if(incoming?.url)result[field]=incoming;
+    } else if(typeof incoming==="string" && incoming.trim())result[field]=incoming;
+  }
   return result;
 }
 let dashboardMediaCache = {};
@@ -1964,8 +1972,10 @@ function useDashboardMedia() {
         if(active&&Array.isArray(response.data?.items)){
           const next={};for(const row of response.data.items)if(row.match_id)next[String(row.match_id)]=row;
           if (Object.keys(next).length) {
-            dashboardMediaCache = next;
-            setCatalogue(next);
+            // Keep the last known valid image fields for IDs still in the current catalogue.
+            const merged={};for(const [id,row] of Object.entries(next))merged[id]=attachDashboardMedia(dashboardMediaCache[id]||{match_id:id},next);
+            dashboardMediaCache = merged;
+            setCatalogue(merged);
           }
         }
       }catch{/* Keep existing source images; optional media never blocks match cards. */}
