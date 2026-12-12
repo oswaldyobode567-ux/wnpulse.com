@@ -951,6 +951,17 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
   const preferred=quoted.find(row=>sameLine(row,prediction)) || quoted[0] || null;
   const alternative=quoted.find(row=>preferred && !sameLine(row,preferred) && row.market!==preferred.market && marketWinProbability(row)>=60);
   const priority=[preferred,alternative].filter(Boolean);
+  const publishedValues = row => sameLine(row,prediction) &&
+    finiteNumber(row.pick_odds) === finiteNumber(prediction.pick_odds) &&
+    marketWinProbability(row) === marketWinProbability(prediction);
+  const marketHeading = ({
+    fr:["Sélection publiée","Analyse actualisée","Alternative analysée"],
+    en:["Published selection","Updated analysis","Analysed alternative"],
+    es:["Selección publicada","Análisis actualizado","Alternativa analizada"],
+    pt:["Seleção publicada","Análise atualizada","Alternativa analisada"],
+    de:["Veröffentlichte Auswahl","Aktualisierte Analyse","Analysierte Alternative"],
+    ar:["الاختيار المنشور","تحليل محدّث","بديل محلل"]
+  })[language] || ["Published selection","Updated analysis","Analysed alternative"];
   const choices=[...priority,...quoted.filter(row=>!priority.some(item=>sameLine(item,row)))];
   const shareItem=row=>({...match,prediction:{...row,is_alternative:true,status:row.alternative_result_confirmed?row.result:"pending",won:undefined,locked:false}});
   const analysis = calculated.filter(row=>!choices.some(choice=>sameLine(row,choice)));
@@ -965,8 +976,8 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
     return null;
   };
   const renderRow = (row, index, theoretical = false) => <article key={`${row.market}:${row.team}:${row.pick}:${row.pick_point}:${index}`} data-testid="market-choice" className={`min-w-0 rounded-2xl border bg-white p-4 shadow-sm ${row===preferred?"border-orange-400 ring-2 ring-orange-100":"border-slate-200"}`}>
-    {row===preferred && <div className="mb-3 rounded-xl bg-orange-50 p-3" data-testid="preferred-market-choice"><p className="text-sm font-extrabold text-orange-800">{t(sameLine(row,prediction)?"Sélection publiée":"Sélection analysée")}</p><p className="mt-1 text-xs leading-5 text-orange-900">{t("Estimation du moteur, sans garantie de résultat.")}</p></div>}
-    {row===alternative && <p className="mb-3 rounded-xl bg-indigo-50 p-2 text-xs font-bold text-indigo-800">{t("Alternative analysée")}</p>}<div className="flex flex-wrap items-start justify-between gap-2"><span className="text-xs font-bold uppercase tracking-wide text-indigo-700">{w.families[row.market] || row.market_label}</span></div>
+    {row===preferred && <div className="mb-3 rounded-xl bg-orange-50 p-3" data-testid="preferred-market-choice"><p className="text-sm font-extrabold text-orange-800">{publishedValues(row) ? marketHeading[0] : marketHeading[1]}</p><p className="mt-1 text-xs leading-5 text-orange-900">{t("Estimation du moteur, sans garantie de résultat.")}</p></div>}
+    {row===alternative && <p className="mb-3 rounded-xl bg-indigo-50 p-2 text-xs font-bold text-indigo-800">{marketHeading[2]}</p>}<div className="flex flex-wrap items-start justify-between gap-2"><span className="text-xs font-bold uppercase tracking-wide text-indigo-700">{w.families[row.market] || row.market_label}</span></div>
     <h3 className="mt-3 break-words text-base font-extrabold leading-6 text-slate-900">{translateBetText(row.pick,t,formatNumber)}</h3>
     <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs text-slate-600">{[[w.win, probability(row,"estimated_win_probability")],[w.push, probability(row,"push_probability")],[w.loss, probability(row,"estimated_loss_probability")]].map(([label,value])=><div key={label} className="min-w-0"><span className="block break-words leading-4">{label}</span><bdi className="mt-1 block text-sm font-extrabold text-slate-900">{percent(value)}</bdi></div>)}</div>
     {!theoretical && row.pick_odds != null && row.selection_available !== false ? <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3"><span className="text-xs text-slate-500">{w.odds}{row.quote_status !== "fresh" && <span className="block text-xs text-slate-500">{({fr:"Heure non vérifiée",en:"Time not verified",es:"Hora no verificada",pt:"Hora não verificada",de:"Zeit nicht verifiziert",ar:"الوقت غير مؤكد"})[language] || "Time not verified"}</span>}{user?.is_admin && <strong className="mt-1 block break-words text-slate-700">{row.best_bookmaker}</strong>}</span><bdi className="font-mono text-2xl font-black text-orange-600">{formatOdds(row.pick_odds,formatNumber)}</bdi></div> : <p className="mt-3 rounded-lg bg-slate-50 p-2 text-xs leading-5 text-slate-600">{w.noQuote}</p>}
