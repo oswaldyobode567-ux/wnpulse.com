@@ -18,6 +18,32 @@ function formatXof(i18n, value) {
   const amount = Number(value || 0);
   return Number.isFinite(amount) ? amount.toLocaleString(i18n.locale) : "0";
 }
+
+const EUROPE_DURATION_COPY = {
+  fr:["Choisir la durée de ton accès Pro","30 jours","6 mois","12 mois","Offre actuelle","Bientôt disponible","soit par mois","Même accès Pro. Les offres de 6 et 12 mois ouvriront après activation du paiement par carte.","Voir l’offre actuelle"],
+  en:["Choose the duration of your Pro access","30 days","6 months","12 months","Current offer","Coming soon","per month","Same Pro access. The 6- and 12-month offers will open after card payments are enabled.","View current offer"],
+  es:["Elige la duración del acceso Pro","30 días","6 meses","12 meses","Oferta actual","Próximamente","al mes","El mismo acceso Pro. Las ofertas de 6 y 12 meses estarán disponibles al activar el pago con tarjeta.","Ver oferta actual"],
+  pt:["Escolhe a duração do acesso Pro","30 dias","6 meses","12 meses","Oferta atual","Em breve","por mês","O mesmo acesso Pro. As ofertas de 6 e 12 meses estarão disponíveis após ativação dos pagamentos por cartão.","Ver oferta atual"],
+  de:["Wähle die Dauer deines Pro-Zugangs","30 Tage","6 Monate","12 Monate","Aktuelles Angebot","Demnächst","pro Monat","Der gleiche Pro-Zugang. Die Angebote für 6 und 12 Monate werden nach Aktivierung der Kartenzahlung verfügbar.","Aktuelles Angebot ansehen"],
+  ar:["اختر مدة الوصول إلى Pro","30 يوماً","6 أشهر","12 شهراً","العرض الحالي","قريباً","شهرياً","نفس الوصول إلى Pro. ستتاح عروض 6 و12 شهراً عند تفعيل الدفع بالبطاقة.","عرض العرض الحالي"],
+};
+function EuropeanDurationOffers({i18n,monthlyAmount}) {
+  const w=EUROPE_DURATION_COPY[i18n.language]||EUROPE_DURATION_COPY.en;
+  const money=value=>i18n.formatNumber(value,{style:"currency",currency:"EUR",maximumFractionDigits:2});
+  const offers=[{months:1,amount:monthlyAmount,label:w[1],available:true},{months:6,amount:89,label:w[2],available:false},{months:12,amount:149,label:w[3],available:false}];
+  return <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6" data-testid="europe-duration-offers" aria-label={w[0]}>
+    <h2 className="text-xl font-extrabold text-slate-900">{w[0]}</h2>
+    <div className="mt-4 grid gap-3 sm:grid-cols-3">
+      {offers.map(offer=><article key={offer.months} data-testid={`europe-plan-${offer.months}`} className={`min-w-0 rounded-xl border p-4 ${offer.months===12?"border-orange-300 bg-orange-50":"border-slate-200 bg-white"}`}>
+        <p className="text-sm font-bold text-slate-700">{offer.label}</p><p className="mt-2 font-heading text-3xl font-black text-slate-900">{money(offer.amount)}</p>
+        <p className="mt-1 text-xs text-slate-600">{money(offer.amount/offer.months)} · {w[6]}</p>
+        {offer.available?<a href="#current-pro-offer" className="mt-4 inline-flex min-h-11 items-center text-sm font-bold text-orange-700 underline">{w[8]}</a>:<span className="mt-4 inline-flex rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">{w[5]}</span>}
+      </article>)}
+    </div>
+    <p className="mt-4 text-sm leading-6 text-slate-600">{w[7]}</p>
+  </section>;
+}
+
 export default function SubscriptionPage() {
   const i18n = usePageLanguage();
   const w = useExperienceCopy();
@@ -214,11 +240,12 @@ export default function SubscriptionPage() {
           <a className="wp-editorial-link mt-4 inline-flex min-h-11 items-center text-sm font-bold" href="#pro-example">{i18n.t("Voir un exemple")} ↓</a>
         </header>
         <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">{paymentCountryField("subscription-country")}</section>
+        {isEurope && !detectingCountry && <EuropeanDurationOffers i18n={i18n} monthlyAmount={regionPrice.amount} />}
         <PaymentReturnStatus refreshUser={refresh} />
         <ProDiscoveryExample />
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,.8fr)]">
           <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 sm:p-6" data-testid="pro-comparison"><h2 className="text-xl font-extrabold text-slate-900">{w.compare}</h2><div className="mt-5 grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b pb-3 text-xs font-bold text-slate-500"><span>{w.feature}</span><span>Free</span><span className="text-orange-700">Pro</span></div>{[[w.selections,w.freeSelections,w.paidSelections],[w.availableData,w.preview,w.included],[w.savedSearches,'3','8'],[w.follow,w.included,w.included],[w.history,w.included,w.included],[w.combos,w.preview,w.included]].map(([label,free,pro],index)=><div key={index} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-4 text-xs leading-5 sm:text-sm"><span className="break-words font-semibold text-slate-800">{label}</span><span className="break-words text-slate-500">{free}</span><span className="break-words font-bold text-orange-700">{pro}</span></div>)}<p className="mt-4 text-xs leading-6 text-slate-500">{w.coverage}</p></section>
-          <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{amountText}</strong><span className="text-sm text-slate-500">/ {duration} {i18n.language==='fr'?'jours':i18n.language==='en'?'days':i18n.language==='es'?'días':i18n.language==='pt'?'dias':i18n.language==='de'?'Tage':'يوماً'}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{duration === 7 ? i18n.t("Accès Pro pendant 7 jours après confirmation du paiement. Sans renouvellement automatique.") : w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent ? i18n.t('Plan actuel') : subscriptionTier !== 'free' ? i18n.t('Prolonger de 7 jours') : w.upgrade}</Button>}{isEurope ? <div className="mt-4">{europePaymentNotice}</div> : <p className="mt-4 text-xs leading-6 text-slate-500">{w.payment}</p>}</section>
+          <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" id="current-pro-offer" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{amountText}</strong><span className="text-sm text-slate-500">/ {duration} {i18n.language==='fr'?'jours':i18n.language==='en'?'days':i18n.language==='es'?'días':i18n.language==='pt'?'dias':i18n.language==='de'?'Tage':'يوماً'}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{duration === 7 ? i18n.t("Accès Pro pendant 7 jours après confirmation du paiement. Sans renouvellement automatique.") : w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent ? i18n.t('Plan actuel') : subscriptionTier !== 'free' ? i18n.t('Prolonger de 7 jours') : w.upgrade}</Button>}{isEurope ? <div className="mt-4">{europePaymentNotice}</div> : <p className="mt-4 text-xs leading-6 text-slate-500">{w.payment}</p>}</section>
         </div>
         <p className="rounded-2xl bg-slate-100 p-4 text-xs leading-6 text-slate-600">{w.note}</p>
       </div>
