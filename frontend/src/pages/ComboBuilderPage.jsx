@@ -408,6 +408,8 @@ const BUILDER_CSS = `.cb-page { --cb-ink:#162338; --cb-muted:#526176; --cb-line:
 .cb-page .cb-search input { border:0; background:transparent; }
 .cb-page .cb-search button { display:grid; place-items:center; min-width:44px; border:0; border-radius:10px; color:#526176; background:#fff; }
 .cb-page .cb-filter select { display:block; margin-top:8px; }
+.cb-page .cb-competition-control { margin:0 0 18px; max-width:560px; }
+.cb-page .cb-competition-heading { margin:14px 0 4px; padding:10px 13px; border-inline-start:4px solid #ea580c; background:#f1f5f9; color:#142033; font-size:15px; font-weight:800; overflow-wrap:anywhere; border-radius:8px; }
 .cb-page .cb-sports { display:flex; flex-wrap:wrap; gap:9px; margin-bottom:26px; }
 .cb-page .cb-sports button { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:10px 15px; border:1px solid #dbe2eb; border-radius:24px; background:#fff; color:#43536a; font-size:15px; font-weight:700; }
 .cb-page .cb-sports button[aria-pressed="true"] { color:#fff; background:#142033; border-color:#142033; }
@@ -631,7 +633,8 @@ export default function ComboBuilderPage() {
     [query, setQuery] = useState(""),
     [day, setDay] = useState("all");
   const [confidenceFilter, setConfidenceFilter] = useState("all");
-  const [order, setOrder] = useState("time"),
+  const [competitionFilter, setCompetitionFilter] = useState("all");
+  const [order, setOrder] = useState("competition"),
     [limit, setLimit] = useState(12);
   const [selectedPicks, setSelectedPicks] = useState([]),
     [comboName, setComboName] = useState("");
@@ -845,7 +848,7 @@ export default function ComboBuilderPage() {
   }, [account, isPaid, loadSaved]);
   useEffect(() => {
     setLimit(12);
-  }, [sport, query, day, order, confidenceFilter]);
+  }, [sport, query, day, order, confidenceFilter, competitionFilter]);
   useEffect(() => {
     copyGeneration.current += 1;
     setManualCopy("");
@@ -861,6 +864,19 @@ export default function ComboBuilderPage() {
     });
     return counts;
   }, [eligible]);
+  const competitionKey = match => JSON.stringify([match.sport,match.country || "",match.competition]);
+  const competitionOptions = useMemo(() => {
+    const counts = new Map();
+    for (const match of eligible) {
+      if (sport !== "all" && match.sport !== sport) continue;
+      if(day !== "all") {const start=dateValue(match.commence_time);const target=new Date(now);if(day==="tomorrow")target.setDate(target.getDate()+1);if(start===null||new Date(start).toDateString()!==target.toDateString())continue;}
+      const key = competitionKey(match);
+      const entry = counts.get(key) || {key,label:match.competition,country:match.country,count:0};
+      entry.count++; counts.set(key,entry);
+    }
+    return [...counts.values()].sort((a,b)=>a.label.localeCompare(b.label,i18n.locale) || a.key.localeCompare(b.key));
+  }, [eligible,sport,day,now,i18n.locale]);
+  const activeCompetition = competitionOptions.some(option=>option.key===competitionFilter) ? competitionFilter : "all";
   const baseFiltered = useMemo(() => {
     const wanted = normalize(query).trim().split(/\s+/).filter(Boolean),
       today = new Date(now),
@@ -869,12 +885,13 @@ export default function ComboBuilderPage() {
     const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
     return eligible.filter(match => {
       if (sport !== "all" && match.sport !== sport) return false;
+      if (activeCompetition !== "all" && competitionKey(match) !== activeCompetition) return false;
       const haystack = normalize([match.home_team, match.away_team, match.competition, match.country, i18n.tx(match.country), match.sport_title, SPORT_TABS.find(s => s.key === match.sport)?.label, i18n.tx(SPORT_TABS.find(s => s.key === match.sport)?.label)].join(" "));
       if (!wanted.every(word => haystack.includes(word))) return false;
       const start = dateValue(match.commence_time);
       return day === "all" || start !== null && sameDay(new Date(start), day === "today" ? today : tomorrow);
-    }).sort((a, b) => order === "competition" ? a.competition.localeCompare(b.competition, i18n.locale) || (dateValue(a.commence_time) ?? Infinity) - (dateValue(b.commence_time) ?? Infinity) : (dateValue(a.commence_time) ?? Infinity) - (dateValue(b.commence_time) ?? Infinity) || a.match_id.localeCompare(b.match_id));
-  }, [eligible, sport, query, day, order, now, i18n, i18n.language]);
+    }).sort((a, b) => order === "competition" ? a.competition.localeCompare(b.competition, i18n.locale) || competitionKey(a).localeCompare(competitionKey(b)) || (dateValue(a.commence_time) ?? Infinity) - (dateValue(b.commence_time) ?? Infinity) : (dateValue(a.commence_time) ?? Infinity) - (dateValue(b.commence_time) ?? Infinity) || a.match_id.localeCompare(b.match_id));
+  }, [eligible, sport, query, day, order, now, i18n, i18n.language, activeCompetition]);
   const bestPicks = useMemo(() => {
     const best = new Map();
     for (const match of baseFiltered) {
@@ -900,7 +917,8 @@ export default function ComboBuilderPage() {
     const scoreA = bestPicks.get(a.match_id).confidence;
     const scoreB = bestPicks.get(b.match_id).confidence;
     const tier = score => score >= 90 ? 3 : score >= 80 ? 2 : 1;
-    return tier(scoreB) - tier(scoreA) || (order === "competition" ? 0 : scoreB - scoreA);
+    if (order === "competition") return a.competition.localeCompare(b.competition,i18n.locale) || competitionKey(a).localeCompare(competitionKey(b)) || tier(scoreB)-tier(scoreA) || scoreB-scoreA;
+    return tier(scoreB) - tier(scoreA) || scoreB - scoreA;
   });
   const selectedKeys = useMemo(() => new Set(selectedPicks.map(p => p._key)), [selectedPicks]);
   const availableOptions = useMemo(() => eligible.reduce((sum, match) => sum + match.picks.filter(p => selectable(match, p, now)).length, 0), [eligible, now]);
@@ -1071,7 +1089,8 @@ export default function ComboBuilderPage() {
             })}</label><label className="cb-filter" htmlFor="cb-order">{i18n.rich("Classer par{{v0}}", {
               v0: <select id="cb-order" value={order} onChange={event => setOrder(event.target.value)}><option value="time">{i18n.t("Horaire")}</option><option value="competition">{i18n.t("Comp\xE9tition")}</option></select>
             })}</label></section>
-        <div className="cb-sports" aria-label={i18n.t("Choisir un sport")} data-testid="builder-sport-tabs">{i18n.tx(SPORT_TABS.filter(tab => tab.key !== "other" || sportCounts.other).map(tab => <button key={tab.key} type="button" onClick={() => setSport(tab.key)} aria-pressed={sport === tab.key} data-testid={`builder-tab-${tab.key}`}>{i18n.tx(tab.label)}<span>{i18n.tx(loading ? "—" : sportCounts[tab.key] || 0)}</span></button>))}</div>
+        <div className="cb-sports" aria-label={i18n.t("Choisir un sport")} data-testid="builder-sport-tabs">{i18n.tx(SPORT_TABS.filter(tab => tab.key !== "other" || sportCounts.other).map(tab => <button key={tab.key} type="button" onClick={() => {setSport(tab.key);setCompetitionFilter("all");}} aria-pressed={sport === tab.key} data-testid={`builder-tab-${tab.key}`}>{i18n.tx(tab.label)}<span>{i18n.tx(loading ? "—" : sportCounts[tab.key] || 0)}</span></button>))}</div>
+        <section className="cb-competition-control" aria-label={i18n.t("Compétition")}><label className="cb-filter" htmlFor="cb-competition">{i18n.t("Compétition")}<select id="cb-competition" data-testid="builder-competition-filter" value={activeCompetition} onChange={event=>setCompetitionFilter(event.target.value)}><option value="all">{i18n.t("Toutes les compétitions")} ({competitionOptions.length})</option>{competitionOptions.map(option=><option key={option.key} value={option.key}>{option.label}{option.country ? ` · ${i18n.tx(option.country)}` : ""} ({option.count})</option>)}</select></label></section>
         <section className="wp-confidence-panel" aria-labelledby="builder-confidence-title">
           <h2 id="builder-confidence-title">{i18n.t("Confiance du moteur")}</h2>
           <div className="cb-sports wp-confidence-tabs" role="group" aria-label={i18n.t("Filtrer par confiance du moteur")} data-testid="builder-confidence-filters">
@@ -1097,6 +1116,7 @@ export default function ComboBuilderPage() {
             {i18n.tx(skipped > 0 && <p className="cb-small-note">{i18n.t("Certaines donn\xE9es incompl\xE8tes n\u2019ont pas pu \xEAtre affich\xE9es.")}</p>)}
             {i18n.tx(loading || authLoading ? <div className="cb-empty" role="status"><Loader2 aria-hidden="true" className="cb-spin" /><h3>{i18n.t("Chargement des rencontres")}</h3><p>{i18n.t("Les options disponibles appara\xEEtront ici.")}</p></div> : !filtered.length ? <div className="cb-empty"><Search aria-hidden="true" /><h3>{i18n.tx(eligible.length && confidenceFilter !== "all" ? "Aucun pronostic disponible dans cette tranche" : eligible.length ? "Aucune rencontre pour ces filtres" : "Aucune rencontre disponible actuellement")}</h3><p>{i18n.tx(eligible.length ? "Essaie une autre équipe ou élargis les filtres." : "Actualise plus tard pour retrouver les prochains marchés proposés.")}</p>{i18n.tx(eligible.length > 0 && <button type="button" className="cb-button cb-button--outline" onClick={() => {
                 setSport("all");
+                setCompetitionFilter("all");
                 setDay("all");
                 setQuery("");
                 setConfidenceFilter("all");
@@ -1104,10 +1124,12 @@ export default function ComboBuilderPage() {
               const pick = bestPicks.get(match.match_id);
               const band = confidenceOptions.slice(2).find(filter => pick?.confidence >= filter.min && pick?.confidence < filter.max);
               const previous = bestPicks.get(filtered[index - 1]?.match_id);
-              const showBand = confidenceFilter === "70+" && band &&
+              const showCompetition = order === "competition" && (index===0 || competitionKey(match)!==competitionKey(filtered[index-1]));
+              const showBand = order !== "competition" && confidenceFilter === "70+" && band &&
                 !(previous?.confidence >= band.min && previous?.confidence < band.max);
               return <Fragment key={match.match_id}>
-                {showBand && <h3 className="wp-confidence-band">{i18n.t(band.label)} <span>{band.count}</span></h3>}
+                {showCompetition && <h3 className="cb-competition-heading" data-testid="builder-competition-heading">{match.competition}{match.country ? ` · ${i18n.tx(match.country)}` : ""}</h3>}
+                 {showBand && <h3 className="wp-confidence-band">{i18n.t(band.label)} <span>{band.count}</span></h3>}
                 <MatchCard key={match.match_id} match={match} preferredPick={confidenceFilter === "all" ? null : bestPicks.get(match.match_id)} expanded={expandedMatchId === match.match_id} onToggle={() => setExpandedMatchId(value => value === match.match_id ? null : match.match_id)} onPickToggle={togglePick} selectedKeys={selectedKeys} now={now} fresh={fresh} canStats={canPersist} stats={canPersist ? matchStats[match.match_id] : null} onStats={() => loadStats(match)} />
               </Fragment>;
             }))}</div><p className="cb-results-count">{i18n.rich("{{v0}} sur {{v1}} rencontres affich\xE9es", {
