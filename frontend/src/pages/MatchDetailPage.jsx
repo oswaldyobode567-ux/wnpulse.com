@@ -294,13 +294,13 @@ export default function MatchDetailPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-2">
               <Brain className="h-5 w-5 text-orange-600" />
-              <h2 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Analyse IA")}</h2>
+              <h2 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Analyse du match")}</h2>
             </div>
             {i18n.tx(!analysis && !locked && <Button size="sm" className="wp-gradient-warm text-white border-0 hover:opacity-90" onClick={fetchAnalysis} disabled={loadingAnalysis} data-testid="run-analysis-btn">
                 {i18n.tx(loadingAnalysis ? <Loader2 className="h-4 w-4 animate-spin" /> : analysisError ? "Réessayer" : "Enrichir l’explication")}
               </Button>)}
           </div>
-          {i18n.tx(!analysis && !loadingAnalysis && <div className="text-sm text-slate-500">{i18n.rich("Consulte les raisons du choix et les points à surveiller.{{v0}}", {
+          {i18n.tx(!analysis && <div className="space-y-3 text-sm leading-7 text-slate-700"><p><bdi>{data.home_team}</bdi> — <bdi>{data.away_team}</bdi> · {i18n.tx(data.sport_title)}.</p><p>{pickExplanation(i18n,p)}</p><p className="text-xs text-slate-500">{detailWords.risk}</p><div className="text-sm text-slate-500">{i18n.rich("Consulte les raisons du choix et les points à surveiller.{{v0}}", {
             v0: i18n.tx(!isPaid && <div className="mt-3 flex items-center gap-2 text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
                   <Lock className="h-4 w-4" />
                   <span className="text-xs">{i18n.rich("Certaines analyses compl\xE9mentaires sont r\xE9serv\xE9es \xE0 Pro. {{v0}}.", {
@@ -308,8 +308,8 @@ export default function MatchDetailPage() {
                 })}</span>
                 </div>)
           })}
-            </div>)}
-          {i18n.tx(analysisError && <p className="mb-3 text-sm text-amber-800" role="alert">{i18n.tx(analysisError)}</p>)}
+            </div></div>)}
+          {i18n.tx(isAdmin && analysisError && <p className="mb-3 text-sm text-amber-800" role="alert">{i18n.tx(analysisError)}</p>)}
           {i18n.tx(analysis && <div className="space-y-4" data-testid="analysis-content">
 {i18n.tx(i18n.language !== "fr" && <p className="text-xs leading-relaxed text-slate-500">{i18n.t("Le texte libre fourni par le serveur reste affich\xE9 dans sa langue d\u2019origine.")}</p>)}
               <div className="rounded-lg bg-orange-50 border border-orange-200 p-4">
