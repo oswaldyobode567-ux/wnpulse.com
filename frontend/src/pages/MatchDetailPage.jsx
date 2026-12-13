@@ -94,6 +94,7 @@ export default function MatchDetailPage() {
   const data = responseState.owner === owner ? responseState.data : null;
   const [analysis, setAnalysis] = useState(null);
   const [loadingMatch, setLoadingMatch] = useState(true);
+  const [matchRetry, setMatchRetry] = useState(0);
   const [loadingAnalysis, setLoadingAnalysis] = useState(false);
   const [matchError, setMatchError] = useState("");
   const [analysisError, setAnalysisError] = useState("");
@@ -136,7 +137,7 @@ export default function MatchDetailPage() {
       analysisRequest.current?.abort();
       analysisRequest.current = null;
     };
-  }, [matchId, user?.id]);
+  }, [matchId, user?.id, matchRetry]);
   const fetchAnalysis = async () => {
     if (analysisRequest.current) return;
     const controller = new AbortController();
@@ -183,7 +184,7 @@ export default function MatchDetailPage() {
   }
   if (!data) {
     return <AppLayout>
-        <div className="max-w-4xl mx-auto px-4 py-8"><p role="alert">{i18n.tx(matchError || "Match introuvable.")}</p><Button asChild variant="outline" className="mt-4"><Link to="/app">{i18n.t("Retour au dashboard")}</Link></Button></div>
+        <div className="max-w-4xl mx-auto px-4 py-8"><p role="alert">{i18n.tx(matchError || "Match introuvable.")}</p><Button variant="outline" className="mt-4 me-2" onClick={()=>setMatchRetry(n=>n+1)}>{i18n.t("Réessayer")}</Button><Button asChild variant="outline" className="mt-4"><Link to="/app">{i18n.t("Retour au dashboard")}</Link></Button></div>
       </AppLayout>;
   }
   const p = data.prediction || {};
@@ -197,7 +198,7 @@ export default function MatchDetailPage() {
         <button onClick={handleBack} className="mb-4 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-sm font-semibold text-slate-600 hover:bg-white hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500" data-testid="back-link">
           <ChevronLeft className="h-4 w-4" />{i18n.t("Retour")}</button>
         {/* Match header */}
-        <Card className={`wp-detail-header relative mb-5 overflow-hidden rounded-3xl border-slate-200 bg-gradient-to-br from-white via-white to-orange-50 p-5 shadow-sm sm:p-9 ${data.is_live ? "ring-2 ring-rose-500/40" : ""}`} data-testid="match-header"><StadiumBackdrop/><div className="wp-detail-header-content">
+        <Card className={`wp-detail-header relative mb-4 overflow-hidden rounded-2xl border-slate-200 bg-gradient-to-br from-white via-white to-orange-50 p-4 shadow-sm sm:p-6 ${data.is_live ? "ring-2 ring-rose-500/40" : ""}`} data-testid="match-header"><StadiumBackdrop/><div className="wp-detail-header-content">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-slate-600">
               <Badge variant="outline" className="max-w-full whitespace-normal break-words bg-white font-semibold">{i18n.tx(data.sport_title)}</Badge>
@@ -221,7 +222,10 @@ export default function MatchDetailPage() {
           </div>
           </div>
         </Card>
-        <div className="wp-detail-grid"><aside className="wp-detail-pick" id="match-prediction">
+        <nav aria-label={i18n.t("Navigation de la rencontre")} className="mb-5 flex gap-2 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2" data-testid="match-section-navigation">
+          {[["match-prediction","Aperçu"],["match-statistics","Statistiques"],...(!locked?[["match-market-board","Marchés"],["match-analysis","Analyse"]]:[])].map(([id,label])=><a key={id} href={`#${id}`} className="shrink-0 rounded-lg px-4 py-3 text-sm font-bold text-slate-700 hover:bg-orange-50 hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">{i18n.t(label)}</a>)}
+        </nav>
+        <div className="wp-detail-grid"><aside className="wp-detail-pick scroll-mt-24" id="match-prediction">
 
         {preview.length > 0 && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary">
           {preview.map((row,index)=><div key={index} className={index ? "mt-4 border-t border-slate-100 pt-4" : ""}>
@@ -280,7 +284,7 @@ export default function MatchDetailPage() {
             </div>)}
         </Card>)}
         {isAdmin && !locked && <details className="mb-4"><summary className="cursor-pointer text-xs text-slate-500">Administration · diagnostic</summary><DecisionReport matchId={matchId} owner={owner} match={data} /></details>}
-        </aside><section className="wp-detail-analysis" id="match-statistics">
+        </aside><section className="wp-detail-analysis scroll-mt-24" id="match-statistics">
         {!locked && p.free_daily_pick && <Card className="mb-6 space-y-3 rounded-2xl border-orange-200 bg-gradient-to-br from-slate-950 to-slate-900 p-5 text-white" data-testid="free-analysis-upgrade">
           <h2 className="font-heading text-lg font-bold">{freeWords.offer}</h2>
           <p className="text-sm leading-6 text-slate-200">{freeWords.offerText}</p>
@@ -290,17 +294,17 @@ export default function MatchDetailPage() {
 
         <MatchInsights key={`${owner}:${matchId}`} match={data} />
         {/* AI Analysis */}
-        {i18n.tx(!locked && <Card className="bg-white border-slate-200 p-6 mb-6" data-testid="ai-analysis-card">
+        {i18n.tx(!locked && <Card id="match-analysis" className="scroll-mt-24 bg-white border-slate-200 p-6 mb-6" data-testid="ai-analysis-card">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-2">
               <Brain className="h-5 w-5 text-orange-600" />
-              <h2 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Analyse IA")}</h2>
+              <h2 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Analyse du match")}</h2>
             </div>
             {i18n.tx(!analysis && !locked && <Button size="sm" className="wp-gradient-warm text-white border-0 hover:opacity-90" onClick={fetchAnalysis} disabled={loadingAnalysis} data-testid="run-analysis-btn">
                 {i18n.tx(loadingAnalysis ? <Loader2 className="h-4 w-4 animate-spin" /> : analysisError ? "Réessayer" : "Enrichir l’explication")}
               </Button>)}
           </div>
-          {i18n.tx(!analysis && !loadingAnalysis && <div className="text-sm text-slate-500">{i18n.rich("Consulte les raisons du choix et les points à surveiller.{{v0}}", {
+          {i18n.tx(!analysis && <div className="space-y-3 text-sm leading-7 text-slate-700"><p><bdi>{data.home_team}</bdi> — <bdi>{data.away_team}</bdi> · {i18n.tx(data.sport_title)}.</p><p>{pickExplanation(i18n,p)}</p><p className="text-xs text-slate-500">{detailWords.risk}</p><div className="text-sm text-slate-500">{i18n.rich("Consulte les raisons du choix et les points à surveiller.{{v0}}", {
             v0: i18n.tx(!isPaid && <div className="mt-3 flex items-center gap-2 text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
                   <Lock className="h-4 w-4" />
                   <span className="text-xs">{i18n.rich("Certaines analyses compl\xE9mentaires sont r\xE9serv\xE9es \xE0 Pro. {{v0}}.", {
@@ -308,8 +312,8 @@ export default function MatchDetailPage() {
                 })}</span>
                 </div>)
           })}
-            </div>)}
-          {i18n.tx(analysisError && <p className="mb-3 text-sm text-amber-800" role="alert">{i18n.tx(analysisError)}</p>)}
+            </div></div>)}
+          {i18n.tx(isAdmin && analysisError && <p className="mb-3 text-sm text-amber-800" role="alert">{i18n.tx(analysisError)}</p>)}
           {i18n.tx(analysis && <div className="space-y-4" data-testid="analysis-content">
 {i18n.tx(i18n.language !== "fr" && <p className="text-xs leading-relaxed text-slate-500">{i18n.t("Le texte libre fourni par le serveur reste affich\xE9 dans sa langue d\u2019origine.")}</p>)}
               <div className="rounded-lg bg-orange-50 border border-orange-200 p-4">
@@ -335,7 +339,7 @@ export default function MatchDetailPage() {
               {["gemini", "anthropic", "openai"].includes(analysis.source) && <p className="mt-2 text-xs text-slate-500">{i18n.t("Résumé assisté par IA")}</p>}
             </div>)}
         </Card>)}
-        {!locked && <MultiMarketBoard prediction={p} match={data} />}
+        {!locked && <section id="match-market-board" className="scroll-mt-24"><MultiMarketBoard prediction={p} match={data} /></section>}
         {isAdmin && !locked && <details className="mb-4"><summary className="cursor-pointer text-xs text-slate-500">Administration · cotes</summary><MarketQuotes match={data} /></details>}
         <MediaCredits match={data} />
         {!locked && <p className="mb-4 text-xs leading-5 text-slate-500">{detailWords.risk}</p>}
