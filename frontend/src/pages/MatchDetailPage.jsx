@@ -304,7 +304,7 @@ export default function MatchDetailPage() {
                 {i18n.tx(loadingAnalysis ? <Loader2 className="h-4 w-4 animate-spin" /> : analysisError ? "Réessayer" : "Enrichir l’explication")}
               </Button>)}
           </div>
-          {i18n.tx(!analysis && <div className="space-y-3 text-sm leading-7 text-slate-700"><p><bdi>{data.home_team}</bdi> — <bdi>{data.away_team}</bdi> · {i18n.tx(data.sport_title)}.</p><p>{pickExplanation(i18n,p)}</p><p className="text-xs text-slate-500">{detailWords.risk}</p><div className="text-sm text-slate-500">{i18n.rich("Consulte les raisons du choix et les points à surveiller.{{v0}}", {
+          {i18n.tx(!analysis && <div className="space-y-3 text-sm leading-7 text-slate-700"><p><bdi>{data.home_team}</bdi> — <bdi>{data.away_team}</bdi> · {i18n.tx(data.sport_title)}.</p><p>{pickExplanation(i18n,p)}</p><div className="text-sm text-slate-500">{i18n.rich("Consulte les raisons du choix et les points à surveiller.{{v0}}", {
             v0: i18n.tx(!isPaid && <div className="mt-3 flex items-center gap-2 text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
                   <Lock className="h-4 w-4" />
                   <span className="text-xs">{i18n.rich("Certaines analyses compl\xE9mentaires sont r\xE9serv\xE9es \xE0 Pro. {{v0}}.", {
@@ -315,7 +315,7 @@ export default function MatchDetailPage() {
             </div></div>)}
           {i18n.tx(isAdmin && analysisError && <p className="mb-3 text-sm text-amber-800" role="alert">{i18n.tx(analysisError)}</p>)}
           {i18n.tx(analysis && <div className="space-y-4" data-testid="analysis-content">
-{i18n.tx(i18n.language !== "fr" && <p className="text-xs leading-relaxed text-slate-500">{i18n.t("Le texte libre fourni par le serveur reste affich\xE9 dans sa langue d\u2019origine.")}</p>)}
+
               <div className="rounded-lg bg-orange-50 border border-orange-200 p-4">
                 <div className="text-xs uppercase tracking-wider text-orange-700 font-bold mb-1">{i18n.t("Verdict")}</div>
                 <div className="text-sm text-slate-900 font-medium">{i18n.tx(analysis.verdict)}</div>
@@ -330,12 +330,6 @@ export default function MatchDetailPage() {
                   </ul>
                 </div>)}
               {i18n.tx(analysis.risk_alert && <details className="text-xs text-slate-500"><summary className="cursor-pointer">{detailWords.riskTitle}</summary><p className="mt-2">{i18n.tx(analysis.risk_alert)}</p></details>)}
-              {i18n.tx(analysis.alternative_bet && <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 flex gap-2">
-                  <Lightbulb className="h-4 w-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-                  <div className="text-sm text-emerald-900">
-                    <span className="font-semibold">{i18n.t("Alternative :")}</span>{i18n.tx(analysis.alternative_bet)}
-                  </div>
-                </div>)}
               {["gemini", "anthropic", "openai"].includes(analysis.source) && <p className="mt-2 text-xs text-slate-500">{i18n.t("Résumé assisté par IA")}</p>}
             </div>)}
         </Card>)}
