@@ -1,4 +1,4 @@
-import { MatchInsights, TeamBadge, badgeUrl, badgeUrls, MediaCredits, MarketQuotes, PredictionEvidence, MultiMarketBoard, marketWinProbability, currentMarketPreview } from "@/components/MatchCard";
+import { MatchInsights, TeamBadge, badgeUrl, badgeUrls, MediaCredits, MarketQuotes, PredictionEvidence, MultiMarketBoard, marketWinProbability, matchMarketOverview } from "@/components/MatchCard";
 import { useEffect, useRef, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import api from "@/lib/api";
@@ -189,7 +189,9 @@ export default function MatchDetailPage() {
   }
   const p = data.prediction || {};
   const locked = p.locked || !p.pick;
-  const preview = locked ? [] : currentMarketPreview(p);
+  const overview = locked ? {mode:'locked', rows:[]} : matchMarketOverview(p);
+  const preview = overview.rows;
+  const overviewCopy=({fr:['Analyse du moteur','Analyses enregistrées','Cotes relevées précédemment, non confirmées actuellement.','Aucune nouvelle sélection vérifiée pour cette rencontre.'],en:['Engine analysis','Recorded analyses','Previously observed odds, not currently confirmed.','No new verified selection for this fixture.'],es:['Análisis del motor','Análisis registrados','Cuotas observadas anteriormente, sin confirmación actual.','No hay una nueva selección verificada.'],pt:['Análise do motor','Análises registadas','Odds anteriores, sem confirmação atual.','Nenhuma nova seleção verificada.'],de:['Modellanalyse','Gespeicherte Analysen','Frühere Quoten, derzeit nicht bestätigt.','Keine neue bestätigte Auswahl.'],ar:['تحليل المحرك','تحليلات مسجلة','معاملات سابقة غير مؤكدة حالياً.','لا يوجد اختيار جديد مؤكد.']})[i18n.language] || ['Engine analysis','Recorded analyses','Previously observed odds, not currently confirmed.','No new verified selection for this fixture.'];
   const previewWords = ({fr:["Analyse actualisée","Autre marché analysé","Probabilité estimée","Cote observée","Pronostic publié"],en:["Updated analysis","Other analysed market","Estimated probability","Observed odds","Published prediction"],es:["Análisis actualizado","Otro mercado analizado","Probabilidad estimada","Cuota observada","Pronóstico publicado"],pt:["Análise atualizada","Outro mercado analisado","Probabilidade estimada","Odd observada","Palpite publicado"],de:["Aktualisierte Analyse","Weiterer analysierter Markt","Geschätzte Wahrscheinlichkeit","Beobachtete Quote","Veröffentlichter Tipp"],ar:["تحليل محدّث","سوق آخر محلل","احتمال تقديري","معامل مرصود","التوقع المنشور"]})[i18n.language] || ["Updated analysis","Other analysed market","Estimated probability","Observed odds","Published prediction"];
   const labelColor = "bg-white border-slate-200";
   const isPaid = Boolean(user?.is_admin || user && String(user.subscription || user.subscription_tier || "free").toLowerCase() !== "free");
@@ -227,12 +229,14 @@ export default function MatchDetailPage() {
         </nav>
         <div className="wp-detail-grid"><aside className="wp-detail-pick scroll-mt-24" id="match-prediction">
 
-        {preview.length > 0 && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary">
+        {!locked && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary" data-overview-mode={overview.mode}>
+          <h2 className="mb-3 text-sm font-extrabold text-slate-700">{overviewCopy[0]}</h2>
+          {overview.mode !== "current" && <p className="mb-3 text-xs text-slate-600">{preview.length ? overviewCopy[2] : overviewCopy[3]}</p>}
           {preview.map((row,index)=><div key={index} className={index ? "mt-4 border-t border-slate-100 pt-4" : ""}>
-            <p className="text-xs font-bold uppercase tracking-wide text-orange-700">{index === 0 ? previewWords[0] : `${previewWords[1]} ${index + 1}`}</p>
+            <p className="text-xs font-bold uppercase tracking-wide text-orange-700">{overview.mode === "current" ? (index === 0 ? previewWords[0] : `${previewWords[1]} ${index + 1}`) : `${overviewCopy[1]} · ${index + 1}`}</p>
             <h2 className="mt-1 text-xl font-extrabold text-slate-900">{i18n.bet(row.pick)}</h2>
             <div className="mt-2 grid grid-cols-2 gap-3"><Stat label={previewWords[2]} value={readableNumber(i18n,marketWinProbability(row)," %")} /><Stat label={previewWords[3]} value={row.pick_odds} mono /></div>
-            <p className="mt-2 text-xs font-semibold text-slate-600">{row.best_bookmaker} · {i18n.t("Bookmakers")} : {row.num_books}</p><details className="mt-2 text-sm leading-6 text-slate-600"><summary className="cursor-pointer font-semibold text-orange-700">{i18n.t("Pourquoi cette sélection ?")}</summary><p className="mt-2">{pickExplanation(i18n,row)}</p>{Number.isFinite(row.sport_probability) && <p>{i18n.t("Probabilité du modèle sportif")} : {readableNumber(i18n,row.sport_probability," %")}</p>}{Number.isFinite(row.market_probability) && <p>{i18n.t("Estimation du marché")} : {readableNumber(i18n,row.market_probability," %")}</p>}</details>{row.quote_updated_at && <PublishedQuoteDetails prediction={row} compact />}
+            <p className="mt-2 text-xs font-semibold text-slate-600">{row.best_bookmaker}{Number(row.num_books)>0 && <> · {i18n.t("Bookmakers")} : {row.num_books}</>}</p><details className="mt-2 text-sm leading-6 text-slate-600"><summary className="cursor-pointer font-semibold text-orange-700">{i18n.t("Pourquoi cette sélection ?")}</summary><p className="mt-2">{pickExplanation(i18n,row)}</p>{Number.isFinite(row.sport_probability) && <p>{i18n.t("Probabilité du modèle sportif")} : {readableNumber(i18n,row.sport_probability," %")}</p>}{Number.isFinite(row.market_probability) && <p>{i18n.t("Estimation du marché")} : {readableNumber(i18n,row.market_probability," %")}</p>}</details>{row.quote_updated_at && <PublishedQuoteDetails prediction={row} compact />}
           </div>)}
           {p.multi_market && Number.isFinite(p.multi_market.expected_home_goals) && Number.isFinite(p.multi_market.expected_away_goals) && <p className="mt-3 text-xs text-slate-600">{i18n.t("Buts attendus")} : {data.home_team} {readableNumber(i18n,p.multi_market.expected_home_goals)} · {data.away_team} {readableNumber(i18n,p.multi_market.expected_away_goals)}</p>}
         </Card>}
@@ -259,7 +263,7 @@ export default function MatchDetailPage() {
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="text-xs uppercase tracking-wider text-slate-600 font-semibold mb-1 flex items-center gap-2">
-                <span>{preview.length ? previewWords[4] : i18n.t("Pronostic principal")}</span>
+                <span>{previewWords[4]}</span>
                 {i18n.tx(p.market_label && <span className="inline-flex items-center rounded-full bg-white border border-orange-200 text-orange-700 px-1.5 py-0 text-[10px] font-bold uppercase tracking-wide">
                     {i18n.bet(p.market_label)}
                   </span>)}

@@ -930,22 +930,41 @@ export function preferredDetailChoice(choices) {
     .reduce((best,row)=>!best || marketWinProbability(row)>marketWinProbability(best)?row:best,null);
 }
 
-export function currentMarketPreview(prediction = {}) {
-  const ranked = Array.isArray(prediction.multi_market?.choices) ? prediction.multi_market.choices :
-    Array.isArray(prediction.recommendations) ? prediction.recommendations : [];
+function rankedMarketRows(prediction = {}) {
+  return [...(Array.isArray(prediction.multi_market?.choices) ? prediction.multi_market.choices : []),
+    ...(Array.isArray(prediction.recommendations) ? prediction.recommendations : [])];
+}
+function marketOverviewFamily(row) {
+  return ["totals","totals_h1","totals_h2"].includes(row.market) ? "total_goals" :
+    ["h2h","double_chance","draw_no_bet","spreads"].includes(row.market) ? "match_result" : row.market;
+}
+function distinctMarketRows(rows) {
   const seen = new Set(), families = new Set();
-  if (prediction.analysis_snapshot?.archived || prediction.is_finished || prediction.is_live) return [];
-  return ranked.filter(row => {
-    if (!row?.pick || row.analysis_only || row.synthetic || row.selection_available === false ||
-        row.quote_status !== "fresh" || !row.best_bookmaker || !(Number(row.num_books) >= 1) ||
-        !(finiteNumber(row.pick_odds) >= 1.20) || marketWinProbability(row) === null) return false;
+  return rows.filter(row => {
     const key = JSON.stringify([row.market,row.pick_raw ?? row.pick,row.pick_point,row.team]);
-    const family = ["totals","totals_h1","totals_h2"].includes(row.market) ? "total_goals" :
-      ["h2h","double_chance","draw_no_bet","spreads"].includes(row.market) ? "match_result" : row.market;
-    if (seen.has(key) || families.has(family)) return false;
-    seen.add(key); families.add(family);
-    return true;
+    const family=marketOverviewFamily(row);
+    if (!family || seen.has(key) || families.has(family)) return false;
+    seen.add(key); families.add(family); return true;
   }).slice(0,3);
+}
+function recordedMarketRow(row) {
+  return Boolean(row?.pick && row?.market && !row.analysis_only && !row.synthetic &&
+    row.selection_available !== false && row.best_bookmaker && finiteNumber(row.pick_odds) >= 1.20 &&
+    marketWinProbability(row) !== null);
+}
+export function currentMarketPreview(prediction = {}) {
+  if (prediction.locked || prediction.analysis_snapshot?.archived || prediction.is_finished || prediction.is_live) return [];
+  return distinctMarketRows(rankedMarketRows(prediction).filter(row=>
+    recordedMarketRow(row) && row.quote_status === "fresh" && Number(row.num_books) >= 1));
+}
+export function matchMarketOverview(prediction = {}) {
+  if (prediction.locked) return {mode:"locked",rows:[]};
+  const fresh=currentMarketPreview(prediction);
+  if (fresh.length) return {mode:"current",rows:fresh};
+  const archived=Boolean(prediction.analysis_snapshot?.archived || prediction.is_finished || prediction.is_live);
+  const rows=distinctMarketRows(rankedMarketRows(prediction).filter(recordedMarketRow));
+  if (!rows.length && recordedMarketRow(prediction)) rows.push(prediction);
+  return {mode:archived?"archived":"recorded",rows};
 }
 
 export function MultiMarketBoard({ prediction = {}, match = {} }) {
