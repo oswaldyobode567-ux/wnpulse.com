@@ -240,13 +240,10 @@ export function LanguageSwitcher({compact=false,dark=false}){
 }
 const NAV = [
  {to:"/app",label:"home",icon:LayoutDashboard,end:true,testId:"nav-dashboard"},
- {to:"/app/aujourdhui",label:"today",icon:Zap,testId:"nav-today"},
  {to:"/app/explorer",label:"explore",icon:Target,testId:"nav-explore"},
  {to:"/app/suivi",label:"follow",icon:Bell,testId:"nav-followed"},
  {to:"/resultats",label:"results",icon:History,testId:"nav-history"},
- {to:"/app/abonnement",label:"Abonnement",icon:CreditCard,testId:"nav-subscription"},
- {to:"/app/profil",label:"Profil",icon:User,testId:"nav-profile"},
- {to:"/app/parrainage",label:"Parrainage",icon:Gift,testId:"nav-referral"}
+ {to:"/app/profil",label:"account",icon:User,testId:"nav-profile"}
 ];
 const WINPULSE_MONTHLY_PRICE_LABEL = "10 500 FCFA";
 function normalizeLegacyPriceText(text) {
@@ -256,7 +253,7 @@ function normalizeLegacyPriceText(text) {
 // Sur mobile : 4 onglets essentiels + "Plus".
 // Cela évite que les 11+ entrées de navigation agrandissent la barre fixe
 // sur plusieurs lignes et recouvrent le contenu.
-const MOBILE_PRIMARY_KEYS = ["/app", "/app/aujourdhui", "/app/explorer", "/app/suivi", "/resultats"];
+const MOBILE_PRIMARY_KEYS = ["/app", "/app/explorer", "/app/suivi", "/resultats", "/app/profil"];
 function AppLayoutContent({
   children
 }) {
@@ -420,9 +417,8 @@ function AppLayoutContent({
       testId: "nav-admin"
     });
   }
-  const isActive = item => item.end ? location.pathname === item.to : item.to === "/app/explorer"
+  const isActive = item => item.to === "/app" ? (location.pathname === "/app" || ["/app/vue-ensemble","/app/aujourdhui","/app/live","/app/match/"].some(path=>location.pathname.startsWith(path))) : item.to === "/app/profil" ? ["/app/profil","/app/abonnement","/app/parrainage"].some(path=>location.pathname.startsWith(path)) : item.to === "/app/explorer"
     ? ["/app/explorer","/app/combines","/app/builder","/app/value-bets","/app/top","/app/montante"].some(path=>location.pathname.startsWith(path))
-    : item.to === "/app/aujourdhui" ? ["/app/aujourdhui","/app/live","/app/match/"].some(path=>location.pathname.startsWith(path))
     : location.pathname.startsWith(item.to);
   // Display the actual subpage, while retaining the existing parent menu highlight.
   const sectionTitles = [
@@ -434,12 +430,15 @@ function AppLayoutContent({
     ["/app/builder", experienceWords.builder],
     ["/app/live", experienceWords.live],
     ["/app/match/", experienceWords.allMatches],
+    ["/app/abonnement", t("Abonnement")],
+    ["/app/parrainage", t("Parrainage")],
+    ["/app/vue-ensemble", experienceWords.home],
   ];
   const sectionTitle = sectionTitles.find(([path]) => location.pathname === path ||
     (path.endsWith("/") && location.pathname.startsWith(path)))?.[1] ||
     navItems.find(isActive)?.label || experienceWords.home;
   const primaryMobileItems = navItems.filter(i => MOBILE_PRIMARY_KEYS.includes(i.to));
-  const moreMobileItems = navItems.filter(i => !MOBILE_PRIMARY_KEYS.includes(i.to));
+  const moreMobileItems = [...navItems.filter(i => !MOBILE_PRIMARY_KEYS.includes(i.to)), {to:"/app/abonnement",label:t("Abonnement"),icon:CreditCard,testId:"nav-subscription"}, {to:"/app/parrainage",label:t("Parrainage"),icon:Gift,testId:"nav-referral"}, {to:"/app/vue-ensemble",label:t("Vue d’ensemble"),icon:LayoutDashboard,testId:"nav-overview"}];
   return <div className="wp-premium min-h-screen w-full max-w-full bg-neutral-50" data-testid="premium-shell">
       {/* Sidebar desktop */}
       <aside className="wp-sidebar hidden lg:flex fixed inset-y-0 ltr:left-0 rtl:right-0 w-64 bg-slate-950 text-slate-100 flex-col" data-testid="app-sidebar">
@@ -595,7 +594,7 @@ function AppLayoutContent({
       <main className="ltr:lg:pl-64 rtl:lg:pr-64 pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pb-0 min-h-screen w-full min-w-0 max-w-full flex flex-col">
         <div className="wp-topbar hidden lg:flex items-center gap-6 border-b border-slate-200 bg-white px-8 py-4" data-testid="desktop-notification-header">
           <div className="min-w-0"><p className="wp-eyebrow">WinPulse</p><p className="wp-section-title text-sm font-semibold text-slate-300">{sectionTitle}</p></div>
-          <form className="wp-header-search" onSubmit={event => { event.preventDefault(); const query = headerSearch.trim(); navigate(`/app/aujourdhui${query ? `?q=${encodeURIComponent(query.slice(0, 200))}` : ""}`); }} role="search">
+          <form className="wp-header-search" onSubmit={event => { event.preventDefault(); const query = headerSearch.trim(); navigate(`/app${query ? `?q=${encodeURIComponent(query.slice(0, 200))}` : ""}`); }} role="search">
             <Search className="h-4 w-4 shrink-0" aria-hidden="true" /><label htmlFor="wp-header-search" className="sr-only">{experienceWords.allMatches}</label>
             <input id="wp-header-search" type="search" value={headerSearch} maxLength={200} onChange={event=>setHeaderSearch(event.target.value)} placeholder={experienceWords.allMatches} />
             <button type="submit" aria-label={experienceWords.open}><ArrowUpRight className="h-4 w-4" aria-hidden="true" /></button>
