@@ -13131,6 +13131,51 @@ async def subscription_analysis_example(response: Response):
     return {"example": example, "selection": "recent_settled"}
 
 
+def _ranked_match_outcome(row, snapshot):
+    """Summarize the last pre-kickoff ranked choices without changing official ROI."""
+    if not isinstance(snapshot, dict) or not row.get("reconciled_at"):
+        return None
+    captured = _parse_iso(snapshot.get("captured_at"))
+    kickoff = _parse_iso(row.get("commence_time"))
+    if not captured or not kickoff or captured >= kickoff:
+        return None
+    model = snapshot.get("multi_market") or {}
+    ranked = model.get("choices") if isinstance(model.get("choices"), list) else snapshot.get("recommendations", [])
+    if not isinstance(ranked, list):
+        return None
+    score = re.fullmatch(r"(\d+)-(\d+)", str(row.get("final_score") or ""))
+    if not score:
+        return None
+    home, away = map(int, score.groups())
+    choices = []
+    families = set()
+    for choice in ranked:
+        if not isinstance(choice, dict) or choice.get("analysis_only") or choice.get("synthetic") or choice.get("selection_available") is False or choice.get("quote_status") != "fresh" or not choice.get("best_bookmaker"):
+            continue
+        try:
+            if float(choice.get("pick_odds") or 0) < 1.20 or int(choice.get("num_books") or 0) < 1:
+                continue
+        except (ValueError, TypeError):
+            continue
+        market = choice.get("market")
+        family = "total_goals" if market in ("totals","totals_h1","totals_h2") else "match_result" if market in ("h2h","double_chance","draw_no_bet","spreads") else market
+        if not family or family in families:
+            continue
+        families.add(family)
+        outcome = _evaluate_pick_result({**row, **choice}, home, away)
+        choices.append({"pick":choice.get("pick"),"market":market,"odds":choice.get("pick_odds"),"status":outcome or "pending"})
+        if len(choices) == 3:
+            break
+    if not choices:
+        return None
+    wins = [c for c in choices if c["status"] == "won"]
+    pending = sum(c["status"] == "pending" for c in choices)
+    lost = sum(c["status"] == "lost" for c in choices)
+    void = sum(c["status"] == "void" for c in choices)
+    return {"highlight": wins[0] if wins else None, "won":len(wins),"lost":lost,"void":void,"pending":pending,"total":len(choices),
+            "status":"won" if wins else "pending" if pending else "lost" if lost else "void","choices":choices}
+
+
 @app.get("/api/track-record")
 async def get_track_record_public(
     page: int = 1,
@@ -13371,6 +13416,16 @@ async def get_track_record_public(
         page_items = await asyncio.wait_for(enrich_match_badges(db, page_items), timeout=4)
     except Exception:
         pass  # optional pictures never hide a published result
+    # Separate match-level outcome from the immutable official-pick statistics.
+    match_outcomes = {}
+    try:
+        event_keys = [_official_event_key(r) for r in page_items]
+        archives = await asyncio.wait_for(db.official_prediction_registry.find(
+            {"_id":{"$in":event_keys}}, {"market_analysis_snapshot":1}).to_list(length=len(event_keys)), timeout=3) if event_keys else []
+        for archive in archives:
+            match_outcomes[archive["_id"]] = archive.get("market_analysis_snapshot")
+    except Exception:
+        pass
     results: List[Dict] = []
     for r in page_items:
         try:
@@ -13408,6 +13463,7 @@ async def get_track_record_public(
             "confidence": r.get("confidence"),
             "final_score": r.get("final_score"),
             "profit_xof": profit_xof,
+            "match_outcome": _ranked_match_outcome(r, match_outcomes.get(_official_event_key(r))),
         })
 
     return {

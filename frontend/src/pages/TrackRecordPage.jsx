@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, ArrowUpRight, CheckCircle2, ChevronDown, Chevron
 import AppLayout, { usePageLanguage } from "@/components/AppLayout";
 import { useAuth } from "@/contexts/AuthContext";
 import api from "@/lib/api";
-import { AdminShareProvider, AdminShareToolbar, AdminShareActions, TeamBadge } from "@/components/MatchCard";
+import { AdminShareProvider, AdminShareToolbar, AdminShareActions, TeamBadge, badgeUrl, badgeUrls } from "@/components/MatchCard";
 
 const OFFICIAL_COPY = {
  fr: "Une rencontre, un choix officiel : la première sélection publiée avant le match. Les alternatives ne comptent pas dans ce bilan.",
@@ -14,12 +14,19 @@ const OFFICIAL_COPY = {
  de: "Ein Spiel, ein offizieller Tipp: die erste vor Spielbeginn veröffentlichte Auswahl. Alternativen zählen nicht in dieser Bilanz.",
  ar: "مباراة واحدة واختيار رسمي واحد: أول اختيار منشور قبل البداية. لا تُحتسب البدائل في هذا السجل."
 };
+function MatchOutcome({row,i18n}) {
+  const outcome=row.match_outcome;
+  if (!outcome || !outcome.total) return null;
+  const labels=({fr:["Bilan des propositions","Pronostic gagnant","Détail des propositions"],en:["Selection outcomes","Winning selection","Selection details"],es:["Resultado de las propuestas","Pronóstico ganador","Detalles"],pt:["Resultado das propostas","Palpite vencedor","Detalhes"],de:["Ergebnisse der Vorschläge","Gewonnener Tipp","Details"],ar:["نتائج الخيارات","التوقع الفائز","التفاصيل"]})[i18n.language] || ["Selection outcomes","Winning selection","Selection details"];
+  return <div className="mt-2 rounded-lg border border-slate-200 bg-white p-2 text-xs"><p className="font-bold text-slate-700">{labels[0]} · {outcome.won}/{outcome.total}</p>{outcome.highlight && <p className="mt-1 font-semibold text-emerald-700">{labels[1]} : {i18n.bet(outcome.highlight.pick)}</p>}<div className="mt-1"><ResultBadge status={outcome.status}/></div><details className="mt-1 text-slate-600"><summary className="cursor-pointer">{labels[2]}</summary>{(outcome.choices||[]).map((pick,index)=><div key={index} className="mt-1 flex items-center justify-between gap-2"><span>{i18n.bet(pick.pick)}</span><ResultBadge status={pick.status}/></div>)}</details></div>;
+}
+
 function ResultEncounter({ row }) {
   if (!row.home_team || !row.away_team) return <span>{row.match || "—"}</span>;
   return <span className="flex min-w-0 flex-col gap-2">{["home","away"].map(side => {
     const media=row[`${side}_media`];
     return <span key={side} className="flex min-w-0 items-center gap-2">
-      <TeamBadge name={row[`${side}_team`]} src={row[`${side}_logo`]} sport={row.sport_key} kind={media?.kind} fallbackSrcs={row[`${side}_image_candidates`]} />
+      <TeamBadge name={row[`${side}_team`]} src={badgeUrl(row,side)} sport={row.sport_key} kind={media?.kind} fallbackSrcs={badgeUrls(row,side)} />
       <span className="min-w-0 break-words">{row[`${side}_team`]}{media?.kind === "portrait" && <a href={media.source_url} target="_blank" rel="noreferrer" className="block text-[10px] font-normal text-slate-500 underline">{media.author} · {media.license}</a>}</span>
     </span>;
   })}</span>;
@@ -294,7 +301,7 @@ export default function TrackRecordPage() {
           {(index === 0 || displayDate(i18n, row.date) !== displayDate(i18n, visible[index - 1].date)) && <h3 className="border-y border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600 sm:px-5" data-testid="track-date-separator">{displayDate(i18n, row.date)}</h3>}
           <ResultCard row={row} />
         </div>)}</div>
-        <div className="hidden overflow-x-auto lg:block"><table className="w-full text-start text-sm"><caption className="sr-only">{i18n.t("Le journal des résultats")}</caption><thead className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500"><tr>{["Date", "Rencontre", "Pronostic", "Cote", "Résultat"].map(title => <th scope="col" key={title} className="px-5 py-4 text-start font-bold">{i18n.t(title)}</th>)}</tr></thead><tbody className="divide-y divide-slate-100" data-testid="results-table">{visible.map((row, index) => <tr key={row.id || index} className="hover:bg-slate-50/60"><td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">{displayDate(i18n, row.date)}<div className="mt-1"><ResultKickoff row={row}/></div></td><td className="min-w-[230px] max-w-sm px-4 py-3"><p className="break-words text-sm font-bold leading-5 text-slate-900"><ResultEncounter row={row} /></p><p className="mt-1 break-words text-xs leading-5 text-slate-500">{i18n.t(sportName(row.sport))} · {row.league || "—"}</p></td><td className="max-w-xs px-4 py-3"><p className="break-words text-sm font-bold leading-6 text-orange-700">{i18n.bet(row.pick) || "—"}</p><RiskBadge label={row.label} /></td><td className="px-4 py-3 font-mono text-base font-extrabold text-slate-900">{displayNumber(i18n, row.odds, 2)}</td><td className="px-4 py-3"><ResultBadge status={row.status} /><AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" /></td></tr>)}</tbody></table></div>
+        <div className="hidden overflow-x-auto lg:block"><table className="w-full text-start text-sm"><caption className="sr-only">{i18n.t("Le journal des résultats")}</caption><thead className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500"><tr>{["Date", "Rencontre", "Pronostic", "Cote", "Résultat"].map(title => <th scope="col" key={title} className="px-5 py-4 text-start font-bold">{i18n.t(title)}</th>)}</tr></thead><tbody className="divide-y divide-slate-100" data-testid="results-table">{visible.map((row, index) => <tr key={row.id || index} className="hover:bg-slate-50/60"><td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">{displayDate(i18n, row.date)}<div className="mt-1"><ResultKickoff row={row}/></div></td><td className="min-w-[230px] max-w-sm px-4 py-3"><p className="break-words text-sm font-bold leading-5 text-slate-900"><ResultEncounter row={row} /></p><p className="mt-1 break-words text-xs leading-5 text-slate-500">{i18n.t(sportName(row.sport))} · {row.league || "—"}</p></td><td className="max-w-xs px-4 py-3"><p className="break-words text-sm font-bold leading-6 text-orange-700">{i18n.bet(row.pick) || "—"}</p><RiskBadge label={row.label} /><MatchOutcome row={row} i18n={i18n}/></td><td className="px-4 py-3 font-mono text-base font-extrabold text-slate-900">{displayNumber(i18n, row.odds, 2)}</td><td className="px-4 py-3"><ResultBadge status={row.status} /><AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" /></td></tr>)}</tbody></table></div>
       </>}
       <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 px-5 py-4"><div aria-live="polite" className="text-sm text-slate-500">{i18n.t("Page {{page}} sur {{total}}", {
             page: currentPage,
@@ -361,6 +368,7 @@ function ResultCard({
         <strong className="mt-0.5 block font-mono text-xl font-extrabold tabular-nums text-slate-900">{displayNumber(i18n, row.odds, 2)}</strong>
       </div>
     </div>
+    <MatchOutcome row={row} i18n={i18n}/>
     <AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" />
   </article>;
 }

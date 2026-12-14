@@ -2323,7 +2323,7 @@ async def refresh_visual_assets(db,matches):
                 if h.get('status')!='broken':healthy.append(url)
             if healthy and not old.get('image_broken'):
                 await db.entity_media.update_one({'_id':key},{'$set':{'sport':sport,'name':job['name'],
-                    'status':'ready_existing','checked_at':now.isoformat(),
+                    'status':'ready_existing','cached_candidates':healthy[:8],'checked_at':now.isoformat(),
                     'next_check_at':(now+timedelta(days=7)).isoformat(),'resolver_version':8}},upsert=True)
                 checked+=1;statuses['ready_existing']=statuses.get('ready_existing',0)+1
                 continue
@@ -2494,7 +2494,7 @@ async def _refresh_badge_presentation(db,stat_ids,media_ids,signature):
         _badge_projected_read(db.stats_cache,{'_id':{'$in':list(stat_ids)}},
             {'_id':1,'data':1,'profiles':1,'matched':1,'logo':1,'name':1,'team_id':1},len(stat_ids)),
         _badge_projected_read(db.entity_media,{'_id':{'$in':list(media_ids)}},
-            {'_id':1,'media':1,'identity':1,'status':1},len(media_ids)),
+            {'_id':1,'media':1,'identity':1,'status':1,'cached_candidates':1},len(media_ids)),
         _badge_projected_read(db.media_health,{'status':'broken'},{'_id':1},5000))
     for field,ids,docs in (('stats',stat_ids,stats),('media',media_ids,media)):
         if docs is not None:
@@ -2537,7 +2537,8 @@ async def enrich_match_badges(db,matches):
             name=row.get(side+'_team');candidates=[]
             def add(url):
                 if _media_url(url) and _media_health_key(url) not in cache['broken'] and url not in candidates:candidates.append(url)
-            media=(cache['media'].get(_visual_key(sport,name),{}).get('media') or {}) if sport and name else {}
+            media_doc=cache['media'].get(_visual_key(sport,name),{}) if sport and name else {}
+            media=media_doc.get('media') or {}
             approved=(sport in ('tennis','mma') and _approved_portrait(media)) or (sport not in ('tennis','mma') and media.get('kind')=='badge' and media.get('provider')=='API-Sports' and media.get('verified_identity') is True)
             if sport in ('tennis','mma') and approved:
                 add(media.get('url'))
@@ -2545,6 +2546,7 @@ async def enrich_match_badges(db,matches):
             else:
                 add(row.get(side+'_logo'));add(row.get(side+'_team_logo'))
                 for url in row.get(side+'_image_candidates') or []:add(url)
+                for url in media_doc.get('cached_candidates') or []:add(url)
                 if approved:
                     add(media.get('url'))
                     for url in media.get('alternatives') or []:add(url)
@@ -2558,7 +2560,7 @@ async def enrich_match_badges(db,matches):
                         add(seed['url'])
                         if not approved:media=seed;approved=True
             if candidates:
-                row[side+'_logo']=candidates[0];row[side+'_image_candidates']=candidates[:4]
+                row[side+'_logo']=candidates[0];row[side+'_image_candidates']=candidates[:8]
                 if approved and candidates[0] in [media.get('url')]+list(media.get('alternatives') or []):
                     row[side+'_media']={**media,'url':candidates[0]}
             else:
