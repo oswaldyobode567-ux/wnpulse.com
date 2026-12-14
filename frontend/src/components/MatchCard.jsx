@@ -831,8 +831,7 @@ export function MatchInsights({ match }) {
         {tab === "recent" && <div className="grid min-w-0 gap-6 lg:grid-cols-2">{[[match.home_team,data.home?.recent],[match.away_team,data.away?.recent]].map(([name,rows],index)=><div key={index} className="min-w-0"><h3 className="mb-2 break-words text-base font-extrabold text-slate-900">{name}</h3>{history(rows)}</div>)}</div>}
         {tab === "h2h" && <><p className="mb-3 text-sm leading-6 text-slate-500">{words[37]}</p>{data.h2h?.length ? history(data.h2h) : <p className="rounded-xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">{words[26]}</p>}</>}
         {tab === "h2h" && data.metric_family === "football" && <section className="mt-5 border-t border-slate-200 pt-4" data-testid="common-opponents"><h3 className="font-bold text-slate-900">{commonCopy[0]}</h3><p className="my-2 text-xs text-slate-500">{commonCopy[1]}</p>{common.length ? common.map(([key, group]) => <div key={key} className="border-b border-slate-100 py-3"><h4 className="font-semibold">{group.name}</h4><div className="grid gap-3 sm:grid-cols-2">{[["home",group.rows],["away",awayOpponents.get(key).rows]].map(([side, rows]) => <div key={side}><p className="text-xs font-bold">{match[side+"_team"]}</p>{history(rows)}</div>)}</div></div>) : <p className="text-sm text-slate-600">{commonCopy[2]}</p>}</section>}
-        <p className="mt-4 rounded-xl bg-orange-50 p-3 text-xs leading-5 text-orange-900">{words[27]}</p><p className="mt-3 text-xs leading-5 text-slate-500">{words[33]}</p>
-        <details className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500"><summary className="cursor-pointer">{words[29]} : {date(data.updated_at)}</summary>{user?.is_admin && <p>{words[28]} : {data.source}</p>}</details>
+        <p className="mt-4 rounded-xl bg-orange-50 p-3 text-xs leading-5 text-orange-900">{words[27]}</p><details className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500"><summary className="cursor-pointer">{i18n.t("Méthodologie")}</summary><p>{words[33]}</p>{user?.is_admin && <p>{words[29]} : {date(data.updated_at)} · {words[28]} : {data.source}</p>}</details>
       </div>
     </>}
     {detailedReady && <DetailedFootballStats stats={data.detailed_statistics} match={match} />}
@@ -934,19 +933,19 @@ export function preferredDetailChoice(choices) {
 export function currentMarketPreview(prediction = {}) {
   const ranked = Array.isArray(prediction.multi_market?.choices) ? prediction.multi_market.choices :
     Array.isArray(prediction.recommendations) ? prediction.recommendations : [];
-  const seen = new Set();
-  const options = ranked.filter(row => {
-    if (!row?.pick || row.analysis_only || row.synthetic || row.selection_available === false ||
-        row.quote_status !== "fresh" || !(finiteNumber(row.pick_odds) > 1) || marketWinProbability(row) === null) return false;
-    const key = JSON.stringify([row.market,row.pick,row.pick_point,row.team]);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const seen = new Set(), families = new Set();
   if (prediction.analysis_snapshot?.archived || prediction.is_finished || prediction.is_live) return [];
-  const first = options[0];
-  if (!first) return [];
-  return [first, options.find(r => r.market !== first.market && marketWinProbability(r) >= 55)].filter(Boolean);
+  return ranked.filter(row => {
+    if (!row?.pick || row.analysis_only || row.synthetic || row.selection_available === false ||
+        row.quote_status !== "fresh" || !row.best_bookmaker || !(Number(row.num_books) >= 1) ||
+        !(finiteNumber(row.pick_odds) >= 1.20) || marketWinProbability(row) === null) return false;
+    const key = JSON.stringify([row.market,row.pick_raw ?? row.pick,row.pick_point,row.team]);
+    const family = ["totals","totals_h1","totals_h2"].includes(row.market) ? "total_goals" :
+      ["h2h","double_chance","draw_no_bet","spreads"].includes(row.market) ? "match_result" : row.market;
+    if (seen.has(key) || families.has(family)) return false;
+    seen.add(key); families.add(family);
+    return true;
+  }).slice(0,3);
 }
 
 export function MultiMarketBoard({ prediction = {}, match = {} }) {
@@ -954,7 +953,7 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
   const { language, formatNumber, t } = useMatchLanguage();
   const w = MULTI_COPY[language] || MULTI_COPY.fr;
   const [family, setFamily] = useState("all");
-  const [showAll,setShowAll]=useState(false);
+  
   const profileWords = PROFILE_COPY[language] || PROFILE_COPY.fr;
   const model = prediction.multi_market;
   const hasModel = Boolean(model);
@@ -970,9 +969,9 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
   const sameLine=(a,b)=>a && b && a.market===b.market && a.pick===b.pick && a.pick_point===b.pick_point && a.team===b.team;
   const quoted = baseChoices.filter(row=>!row.analysis_only && row.selection_available!==false && !row.synthetic && finiteNumber(row.pick_odds)>1 && row.quote_status!=="stale");
   const preview=currentMarketPreview(prediction);
-  const preferred=preview[0] || quoted.find(row=>sameLine(row,prediction)) || quoted[0] || null;
-  const alternative=preview[1] || quoted.find(row=>preferred && !sameLine(row,preferred) && row.market!==preferred.market && marketWinProbability(row)>=60);
-  const priority=[preferred,alternative].filter(Boolean);
+  const preferred=preview[0] || null;
+  const alternative=preview[1] || null;
+  const priority=preview;
   const publishedValues = row => sameLine(row,prediction) &&
     finiteNumber(row.pick_odds) === finiteNumber(prediction.pick_odds) &&
     marketWinProbability(row) === marketWinProbability(prediction);
@@ -984,9 +983,10 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
     de:["Veröffentlichte Auswahl","Aktualisierte Analyse","Analysierte Alternative"],
     ar:["الاختيار المنشور","تحليل محدّث","بديل محلل"]
   })[language] || ["Published selection","Updated analysis","Analysed alternative"];
-  const choices=[...priority,...quoted.filter(row=>!priority.some(item=>sameLine(item,row)))];
+  const choices=prediction.analysis_snapshot?.archived ? baseChoices.filter(row=>row.alternative_result_confirmed && !row.analysis_only && row.best_bookmaker).slice(0,3) : priority;
+  const resultWords=({fr:{won:"Gagné",lost:"Perdu",void:"Remboursé"},en:{won:"Won",lost:"Lost",void:"Refunded"},es:{won:"Ganado",lost:"Perdido",void:"Reembolsado"},pt:{won:"Ganho",lost:"Perdido",void:"Reembolsado"},de:{won:"Gewonnen",lost:"Verloren",void:"Erstattet"},ar:{won:"فائز",lost:"خاسر",void:"مسترد"}})[language] || {won:"Won",lost:"Lost",void:"Refunded"};
   const shareItem=row=>({...match,prediction:{...row,is_alternative:true,status:row.alternative_result_confirmed?row.result:"pending",won:undefined,locked:false}});
-  const analysis = calculated.filter(row=>!choices.some(choice=>sameLine(row,choice)));
+  const analysis = [...calculated,...quoted].filter((row,index,all)=>!choices.some(choice=>sameLine(row,choice)) && all.findIndex(other=>sameLine(row,other))===index);
   const visibleAnalysis = analysis.filter(row=>family==="all" || row.market===family).sort((a,b)=>(marketWinProbability(b) ?? -1)-(marketWinProbability(a) ?? -1));
   const families = [...new Set([...choices,...analysis].map(item=>item.market))];
   const number = value => finiteNumber(value) === null ? "—" : formatNumber(Number(value), {maximumFractionDigits:1});
@@ -1000,23 +1000,21 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
   const renderRow = (row, index, theoretical = false) => <article key={`${row.market}:${row.team}:${row.pick}:${row.pick_point}:${index}`} data-testid="market-choice" className={`min-w-0 rounded-2xl border bg-white p-4 shadow-sm ${row===preferred?"border-orange-400 ring-2 ring-orange-100":"border-slate-200"}`}>
     {row===preferred && <div className="mb-3 rounded-xl bg-orange-50 p-3" data-testid="preferred-market-choice"><p className="text-sm font-extrabold text-orange-800">{publishedValues(row) ? marketHeading[0] : marketHeading[1]}</p></div>}
     {row===alternative && <p className="mb-3 rounded-xl bg-indigo-50 p-2 text-xs font-bold text-indigo-800">{marketHeading[2]}</p>}<div className="flex flex-wrap items-start justify-between gap-2"><span className="text-xs font-bold uppercase tracking-wide text-indigo-700">{w.families[row.market] || row.market_label}</span></div>
-    <h3 className="mt-3 break-words text-base font-extrabold leading-6 text-slate-900">{translateBetText(row.pick,t,formatNumber)}</h3>
+    <h3 className="mt-3 break-words text-base font-extrabold leading-6 text-slate-900">{translateBetText(row.pick,t,formatNumber)}</h3>{row.alternative_result_confirmed && resultWords[row.result] && <p className={`mt-2 text-xs font-bold ${row.result==="won"?"text-emerald-700":row.result==="lost"?"text-red-700":"text-slate-600"}`}>{resultWords[row.result]}</p>}
     <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs text-slate-600">{[[w.win, probability(row,"estimated_win_probability")],[w.push, probability(row,"push_probability")],[w.loss, probability(row,"estimated_loss_probability")]].map(([label,value])=><div key={label} className="min-w-0"><span className="block break-words leading-4">{label}</span><bdi className="mt-1 block text-sm font-extrabold text-slate-900">{percent(value)}</bdi></div>)}</div>
-    {!theoretical && row.pick_odds != null && row.selection_available !== false ? <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3"><span className="text-xs text-slate-500">{w.odds}{row.quote_status !== "fresh" && <span className="block text-xs text-slate-500">{({fr:"Heure non vérifiée",en:"Time not verified",es:"Hora no verificada",pt:"Hora não verificada",de:"Zeit nicht verifiziert",ar:"الوقت غير مؤكد"})[language] || "Time not verified"}</span>}</span><bdi className="font-mono text-2xl font-black text-orange-600">{formatOdds(row.pick_odds,formatNumber)}</bdi></div> : <p className="mt-3 rounded-lg bg-slate-50 p-2 text-xs leading-5 text-slate-600">{w.noQuote}</p>}
+    {!theoretical && row.pick_odds != null && row.selection_available !== false ? <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3"><span className="text-xs text-slate-500">{w.odds} · {row.best_bookmaker}{row.quote_status !== "fresh" && <span className="block text-xs text-slate-500">{({fr:"Heure non vérifiée",en:"Time not verified",es:"Hora no verificada",pt:"Hora não verificada",de:"Zeit nicht verifiziert",ar:"الوقت غير مؤكد"})[language] || "Time not verified"}</span>}</span><bdi className="font-mono text-2xl font-black text-orange-600">{formatOdds(row.pick_odds,formatNumber)}</bdi></div> : theoretical ? <span className="mt-3 block text-xs text-slate-500">{w.noQuote}</span> : null}
     {user?.is_admin && !theoretical && row.selection_available!==false && finiteNumber(row.pick_odds)>1 && <AdminShareActions isAdmin={true} item={shareItem(row)} kind={row.alternative_result_confirmed?"results":"picks"}/>}
   </article>;
   return <AdminShareProvider sharedAcrossMatches isAdmin={Boolean(user?.is_admin)} items={choices.filter(row=>row.selection_available!==false && finiteNumber(row.pick_odds)>1).map(shareItem)}><section className="mb-6 min-w-0 rounded-3xl border border-indigo-100 bg-gradient-to-b from-indigo-50/60 to-white p-4 sm:p-6" data-testid="multi-market-board">
     <h2 className="text-xl font-extrabold tracking-tight text-slate-900">{w.title}</h2>
     {prediction.analysis_snapshot?.archived && <p className="my-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900" data-testid="archived-market-analysis">{detailWords.archived}</p>}
-    <AdminShareToolbar/><p className="mt-2 text-sm leading-6 text-slate-600">{w.intro}</p>
-    <p className="mt-2 text-xs text-slate-500">{hasModel ? w.pilot : w.market}</p>
+    <AdminShareToolbar/>
     {hasModel && <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl bg-white p-4 text-xs text-slate-500">{[[w.homeGoals,model.expected_home_goals],[w.awayGoals,model.expected_away_goals]].map(([label,value])=><div key={label}><span>{label}</span><bdi className="mt-1 block text-xl font-extrabold text-slate-900">{number(value)}</bdi></div>)}</div>}
     <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label={w.title}>{["all",...families].map(key=><button key={key} type="button" aria-pressed={family===key} onClick={()=>setFamily(key)} className={`min-h-11 max-w-full rounded-xl border px-3 py-2 text-sm font-semibold ${family===key ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-200 bg-white text-slate-700"}`}>{key==="all" ? w.all : w.families[key] || key}</button>)}</div>
-    <h3 className="mt-5 text-sm font-bold text-slate-700">{preferred && (preferred.analysis_only || preferred.selection_available===false || !(finiteNumber(preferred.pick_odds)>1)) ? w.analysis : w.choices}</h3><div className="mt-3 grid min-w-0 gap-2">{choices.filter(row=>family==="all" || row.market===family).slice(0, family==="all" && !showAll ? 2 : choices.length).map((row,i)=>renderRow(row,i))}</div>
-    {family==="all" && choices.length>2 && <button type="button" onClick={()=>setShowAll(v=>!v)} className="mt-3 min-h-11 rounded-xl border px-4 text-sm font-bold">{t(showAll?"Voir moins":"Voir tous les marchés")} ({choices.length})</button>}
+    <h3 className="mt-5 text-sm font-bold text-slate-700">{preferred && (preferred.analysis_only || preferred.selection_available===false || !(finiteNumber(preferred.pick_odds)>1)) ? w.analysis : w.choices}</h3><div className="mt-3 grid min-w-0 gap-2">{choices.filter(row=>family==="all" || row.market===family).map((row,i)=>renderRow(row,i))}</div>
     {!choices.some(row=>family==="all" || row.market===family) && <p className="mt-3 text-sm text-slate-500">{w.empty}</p>}
     {visibleAnalysis.length > 0 && <details open={family !== "all" || undefined} className="mt-5 rounded-2xl border border-slate-200 bg-white p-3"><summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-slate-800">{w.analysis} ({visibleAnalysis.length})</summary><div className="mt-3 grid min-w-0 gap-2">{visibleAnalysis.map((row,i)=>renderRow(row,i,true))}</div></details>}
-    {hasModel && <details className="mt-4 border-t border-slate-200 pt-3"><summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-slate-700">{profileWords.method}</summary><p className="mt-2 text-xs leading-6 text-slate-600">{profileWords.experimental}</p><p className="mt-2 text-xs text-slate-600">{profileWords.history} : {number(model.model_fixtures)}</p>{model.latest_fixture_at && <p className="mt-2 text-xs text-slate-600">{profileWords.updated} : {String(model.latest_fixture_at).slice(0,10)}</p>}</details>}<p className="mt-2 text-xs leading-6 text-slate-600">{w.note}</p>
+    {hasModel && <details className="mt-4 border-t border-slate-200 pt-3"><summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-slate-700">{profileWords.method}</summary><p className="mt-2 text-xs leading-6 text-slate-600">{profileWords.experimental}</p><p className="mt-2 text-xs text-slate-600">{profileWords.history} : {number(model.model_fixtures)}</p>{model.latest_fixture_at && <p className="mt-2 text-xs text-slate-600">{profileWords.updated} : {String(model.latest_fixture_at).slice(0,10)}</p>}</details>}<details className="mt-2 text-xs leading-6 text-slate-600"><summary className="cursor-pointer">{profileWords.method}</summary>{w.note}</details>
   </section></AdminShareProvider>;
 }
 
