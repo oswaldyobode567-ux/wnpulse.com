@@ -12388,6 +12388,16 @@ async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_
     )
     prediction = _apply_calibration([prediction], snapshot["calibration"])[0] if prediction else {}
     paid = await _has_paid_access(payload)
+    # Read existing observed results only. Keep official picks and quote-based
+    # recommendations intact; expose independent score probabilities separately.
+    if paid and prediction and not prediction.get("is_finished") and not prediction.get("is_live"):
+        try:
+            if enrichment_sport(match) in ("basketball","hockey","american_football","baseball","tennis"):
+                insights = await asyncio.wait_for(_optional_stats_service.observed_insights(db,match),timeout=3)
+                model = _optional_prediction_engine.observed_score_market_analysis(match,insights,prediction)
+                if model: prediction["multi_market"] = model
+        except Exception as exc:
+            logging.getLogger("winpulse.stats").warning("Independent score analysis deferred (%s)",type(exc).__name__)
     if paid and prediction.get("analysis_snapshot"):
         confirmed_result = await db.predictions_history.find_one({"match_id":str(match_id),
             "is_primary_official":True,"result":{"$in":["won","lost","void"]}})

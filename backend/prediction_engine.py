@@ -3196,3 +3196,108 @@ def _describe_primary_policy(result):
         'fallback_used':bool(result.get('pick') and not (probability is not None and probability>=min_probability and odds is not None and odds>=floor and result.get('quote_status')!='stale')),
         'probability_is_estimated':True,'guaranteed_win':False}
     return result
+
+
+# Independent recent-score scenario model for non-football team sports.
+# Analysis only until prospective evaluation; no change to official selection.
+def observed_score_market_analysis(match, insights, prediction, now=None):
+    from collections import Counter
+    from stats_service import enrichment_sport
+    now = now or datetime.now(timezone.utc)
+    sport = enrichment_sport(match)
+    kickoff = _hybrid_dt(match.get("commence_time"))
+    if sport not in ("basketball","hockey","american_football","baseball","tennis") or not kickoff or now >= kickoff:
+        return None
+    if not isinstance(insights,dict) or insights.get("status") != "ready" or insights.get("metric_family") != sport:
+        return None
+    def sample(side):
+        found={}
+        for row in (insights.get(side) or {}).get("recent") or []:
+            date=_hybrid_dt(row.get("date"))
+            observed=_hybrid_dt(row.get("score_observed_at") or row.get("first_observed_at"))
+            if not date or not observed or date >= now or observed > now or now-date>timedelta(days=180) or row.get("conflicting") or (sport!="tennis" and row.get("sport_key")!=match.get("sport_key")) or (sport=="tennis" and _observed_scope({"sport":"tennis","sport_key":row.get("sport_key")})!=_observed_scope({"sport":"tennis","sport_key":match.get("sport_key")})):
+                continue
+            h,a=_hybrid_number(row.get("score_home")),_hybrid_number(row.get("score_away"))
+            maximum={"basketball":250,"hockey":30,"american_football":100,"baseball":40,"tennis":3}[sport]
+            if sport=="tennis" and (h==a or (match.get("surface") in ("hard","clay","grass","indoor_hard") and row.get("surface")!=match.get("surface"))):continue
+            if h is None or a is None or min(h,a)<0 or max(h,a)>maximum or h%1 or a%1 or row.get("venue") not in ("home","away"):
+                continue
+            key=str(row.get("id") or row.get("_id") or "")
+            if not key:continue
+            own,other=(int(h),int(a)) if row["venue"]=="home" else (int(a),int(h))
+            found[key]=(own,other)
+        return list(found.values())
+    home_rows,away_rows=sample("home"),sample("away")
+    if min(len(home_rows),len(away_rows))<6:return None
+    if sport=="tennis":
+        # Only match winner: mixed best-of-three/five set histories do not establish games handicaps.
+        h_rate=(sum(a>b for a,b in home_rows)+2)/(len(home_rows)+4)
+        a_rate=(sum(a>b for a,b in away_rows)+2)/(len(away_rows)+4)
+        home_p=(h_rate+1-a_rate)/2
+        home,away=match.get("home_team"),match.get("away_team")
+        analysis=[]
+        for team,p in ((home,home_p),(away,1-home_p)):
+            q=next((row for row in _quoted_market_candidates("h2h",_filtered_bookmakers(match),home,away,sport_key=match.get("sport_key")) if row.get("pick_raw")==team),None)
+            at=_quote_timestamp_for(match,q) if q else None
+            if not at or not 0<=(now-at).total_seconds()<=21600:q=None
+            analysis.append({**(q or {}),"market":"h2h","market_label":_label_for_market("h2h"),"pick":team,"pick_raw":team,"estimated_win_probability":round(p*100,2),"estimated_loss_probability":round((1-p)*100,2),"push_probability":0,"probability_source":"observed_tennis_form_pilot","probability_validated":False,"analysis_only":True,"selection_available":bool(q),"pick_odds":q.get("pick_odds") if q else None,"best_bookmaker":q.get("best_bookmaker") if q else None,"quote_status":"fresh" if q else "unknown","evidence_team_games":min(len(home_rows),len(away_rows))})
+        return {"version":"team-score-scenarios-20261214","status":"independent_pilot","metric_family":"tennis","model_fixtures":len(home_rows)+len(away_rows),"choices":prediction.get("recommendations") or [],"analysis":sorted(analysis,key=lambda r:-r["estimated_win_probability"]),"performance_improvement_proven":False}
+    # Empirical distributions of scoring and opposing defensive allowance. Each
+    # historical team contributes equal distribution weight, independently of quotes.
+    def mixture(scored,allowed):
+        result={}
+        for values in (scored,allowed):
+            for score,count in Counter(values).items():result[score]=result.get(score,0)+.5*count/len(values)
+        return result
+    hp=mixture([r[0] for r in home_rows],[r[1] for r in away_rows])
+    ap=mixture([r[0] for r in away_rows],[r[1] for r in home_rows])
+    grid=[(h,a,ph*pa) for h,ph in hp.items() for a,pa in ap.items() if sport=="american_football" or h!=a]
+    mass=sum(v for _,_,v in grid)
+    if mass<=0:return None
+    grid=[(h,a,v/mass) for h,a,v in grid]
+    home,away=match.get("home_team"),match.get("away_team")
+    expected_home=sum(h*v for h,a,v in grid);expected_away=sum(a*v for h,a,v in grid)
+    choices={}
+    for market in ("h2h","totals","spreads","team_totals"):
+        for q in _quoted_market_candidates(market,_filtered_bookmakers(match),home,away,sport_key=match.get("sport_key")):
+            key=(market,q.get("pick_raw"),q.get("pick_point"),q.get("team"))
+            at=_quote_timestamp_for(match,q)
+            if at and 0 <= (now-at).total_seconds() <= 21600 and q.get("best_bookmaker") and q.get("pick_odds",0)>1:
+                choices[key]={**q,"quote_status":"fresh","quote_updated_at":at.isoformat()}
+    lines=set(choices)
+    # Only full-game score markets; theoretical lines have no synthetic price.
+    lines.update(("h2h",team,None,None) for team in (home,away))
+    if sport=="american_football":lines.add(("h2h","Draw",None,None))
+    step={"basketball":5,"hockey":1,"american_football":3,"baseball":1}[sport]
+    def totals(center):
+        base=int(center)
+        return [max(.5,base+step*j+.5) for j in (-2,-1,0,1,2)]
+    for point in totals(expected_home+expected_away):
+        lines.update(("totals",side,point,None) for side in ("Over","Under"))
+    for team,center in ((home,expected_home),(away,expected_away)):
+        for point in totals(center):
+            lines.update(("team_totals",side,point,team) for side in ("Over","Under"))
+        for k in (-2,-1,0,1,2):
+            lines.add(("spreads",team,step*k+.5,None))
+    analysis=[]
+    for market,raw,point,team in sorted(lines,key=str):
+        m=_score_market_mass(grid,market,raw,point,team,home,away)
+        if m is None:continue
+        q=choices.get((market,raw,point,team))
+        # NFL moneyline draw/refund rules differ; do not imply an exact verified
+        # binary contract when the final-score model allows ties.
+        if sport=="american_football" and market=="h2h":q=None
+        row=dict(q or {})
+        pick=(q or {}).get("pick") or _outcome_label_fr(market,raw,point)
+        if team and not q:pick=team+" — "+pick
+        row.update(market=market,market_label=_label_for_market(market),pick=pick,pick_raw=raw,pick_point=point,team=team,
+            estimated_win_probability=round(100*m["win"],2),estimated_loss_probability=round(100*m["loss"],2),push_probability=round(100*m["push"],2),
+            sport_probability=round(100*m["win"],2),probability_source="observed_score_scenarios_pilot",probability_validated=False,
+            analysis_only=True,selection_available=bool(q),pick_odds=q.get("pick_odds") if q else None,best_bookmaker=q.get("best_bookmaker") if q else None,
+            quote_status="fresh" if q else "unknown",evidence_level="partial",evidence_team_games=min(len(home_rows),len(away_rows)))
+        analysis.append(row)
+    ranked=prediction.get("recommendations") or []
+    return {"version":"team-score-scenarios-20261214","status":"independent_pilot","metric_family":sport,
+        "expected_home_goals":round(expected_home,2),"expected_away_goals":round(expected_away,2),
+        "model_fixtures":len(home_rows)+len(away_rows),"performance_improvement_proven":False,
+        "choices":ranked,"analysis":sorted(analysis,key=lambda x:-x["estimated_win_probability"])}
