@@ -232,6 +232,7 @@ export default function ProfilePage() {
           </div>
         </Card>
 
+        <nav aria-label={i18n.t("Mon compte")} className="mb-5 grid gap-2 sm:grid-cols-3" data-testid="profile-quick-links"><Link to="/app/abonnement" className="rounded-xl border border-slate-200 bg-white p-3 text-sm font-bold text-orange-700 hover:bg-orange-50">{i18n.t("Abonnement")} →</Link><Link to="/app/parrainage" className="rounded-xl border border-slate-200 bg-white p-3 text-sm font-bold text-orange-700 hover:bg-orange-50">{i18n.t("Parrainage")} →</Link><Link to="/app/vue-ensemble" className="rounded-xl border border-slate-200 bg-white p-3 text-sm font-bold text-orange-700 hover:bg-orange-50">{i18n.t("Vue d’ensemble")} →</Link></nav>
         <Tabs value={tab} onValueChange={setTab} className="space-y-5">
           <TabsList className="grid h-auto w-full grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
             <TabsTrigger value="subscription" className="gap-1.5 px-2 py-2.5 text-xs sm:text-sm" data-testid="tab-subscription"><CreditCard className="h-4 w-4 shrink-0" />{i18n.t("Abonnement")}</TabsTrigger>
