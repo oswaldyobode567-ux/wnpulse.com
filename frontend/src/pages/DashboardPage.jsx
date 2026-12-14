@@ -1417,6 +1417,7 @@ export function MatchCataloguePage() {
     <AppLayout>
       <AdminShareProvider isAdmin={isAdmin} items={visibleMatches} kind="picks">
       <div className="wp-catalogue mx-auto max-w-7xl space-y-5 px-4 py-6 sm:space-y-6 sm:px-6 sm:py-8 lg:px-8" data-testid="dashboard-redesigned">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2" data-testid="dashboard-quick-links"><div className="text-sm font-bold text-slate-800">WinPulse · {experienceWords.home}</div><div className="flex flex-wrap gap-2"><Link to="/app/vue-ensemble" className="inline-flex min-h-10 items-center rounded-lg px-3 text-xs font-semibold text-slate-600 hover:bg-orange-50">{t("Vue d’ensemble")}</Link><Link to="/app/live" className="inline-flex min-h-10 items-center rounded-lg px-3 text-xs font-semibold text-orange-700 hover:bg-orange-50">{experienceWords.live}</Link></div></div>
         <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-2.5">
           <div className="flex min-w-0 gap-2 overflow-x-auto pb-1" role="group" aria-label={t("Sport")}>
             {SPORT_TABS.map(tab => <button key={tab.key} type="button" onClick={() => setSport(tab.key)} aria-pressed={sport === tab.key}
