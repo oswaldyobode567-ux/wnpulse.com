@@ -14167,7 +14167,10 @@ def _annotate_alternative_results(prediction, confirmed):
     model=prediction.get("multi_market") or {}
     for rows in (prediction.get("markets"),prediction.get("recommendations"),model.get("choices")):
         for choice in rows if isinstance(rows,list) else []:
-            if choice.get("market") not in {"h2h","double_chance","totals"}:
+            supported = {"h2h","double_chance","totals"}
+            if str(prediction.get("sport_key") or "").startswith("soccer_"):
+                supported.update({"btts","team_totals","draw_no_bet","spreads"})
+            if choice.get("market") not in supported:
                 continue
             outcome=_evaluate_pick_result({**prediction,**choice},home,away)
             if outcome in {"won","lost","void"}:

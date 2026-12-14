@@ -229,10 +229,10 @@ export default function MatchDetailPage() {
 
         {preview.length > 0 && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary">
           {preview.map((row,index)=><div key={index} className={index ? "mt-4 border-t border-slate-100 pt-4" : ""}>
-            <p className="text-xs font-bold uppercase tracking-wide text-orange-700">{previewWords[index]}</p>
+            <p className="text-xs font-bold uppercase tracking-wide text-orange-700">{index === 0 ? previewWords[0] : `${previewWords[1]} ${index + 1}`}</p>
             <h2 className="mt-1 text-xl font-extrabold text-slate-900">{i18n.bet(row.pick)}</h2>
             <div className="mt-2 grid grid-cols-2 gap-3"><Stat label={previewWords[2]} value={readableNumber(i18n,marketWinProbability(row)," %")} /><Stat label={previewWords[3]} value={row.pick_odds} mono /></div>
-            {row.quote_updated_at && <PublishedQuoteDetails prediction={row} compact />}
+            <p className="mt-2 text-xs font-semibold text-slate-600">{row.best_bookmaker} · {i18n.t("Bookmakers")} : {row.num_books}</p><details className="mt-2 text-sm leading-6 text-slate-600"><summary className="cursor-pointer font-semibold text-orange-700">{i18n.t("Pourquoi cette sélection ?")}</summary><p className="mt-2">{pickExplanation(i18n,row)}</p>{Number.isFinite(row.sport_probability) && <p>{i18n.t("Probabilité du modèle sportif")} : {readableNumber(i18n,row.sport_probability," %")}</p>}{Number.isFinite(row.market_probability) && <p>{i18n.t("Estimation du marché")} : {readableNumber(i18n,row.market_probability," %")}</p>}</details>{row.quote_updated_at && <PublishedQuoteDetails prediction={row} compact />}
           </div>)}
           {p.multi_market && Number.isFinite(p.multi_market.expected_home_goals) && Number.isFinite(p.multi_market.expected_away_goals) && <p className="mt-3 text-xs text-slate-600">{i18n.t("Buts attendus")} : {data.home_team} {readableNumber(i18n,p.multi_market.expected_home_goals)} · {data.away_team} {readableNumber(i18n,p.multi_market.expected_away_goals)}</p>}
         </Card>}

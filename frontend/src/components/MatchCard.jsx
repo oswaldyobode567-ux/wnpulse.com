@@ -697,11 +697,11 @@ export function badgeUrls(match, side) {
   const nested=match?.prediction || {};
   const media=match?.[`${side}_media`] || nested[`${side}_media`] || {};
   const portrait=String(match?.sport_key||'').startsWith('tennis_')&&media.verified_license?media.url:null;
-  const candidates=[portrait,...(Array.isArray(match?.[`${side}_image_candidates`])?match[`${side}_image_candidates`]:[]),match?.[`${side}_logo`],match?.[`${side}_team_logo`],match?.[`${side}_crest`],match?.[`${side}Team`]?.crest,media.url,nested[`${side}_logo`],nested[`${side}_team_logo`],...(Array.isArray(nested[`${side}_image_candidates`])?nested[`${side}_image_candidates`]:[])];
+  const candidates=[portrait,...(Array.isArray(match?.[`${side}_image_candidates`])?match[`${side}_image_candidates`]:[]),match?.[`${side}_logo`],match?.[`${side}_team_logo`],match?.[`${side}_crest`],match?.[`${side}Team`]?.crest,media.url,nested[`${side}_logo`],nested[`${side}_team_logo`],nested[`${side}_crest`],nested[`${side}Team`]?.crest,nested[`${side}_media`]?.url,...(Array.isArray(nested[`${side}_image_candidates`])?nested[`${side}_image_candidates`]:[])];
   return [...new Set(candidates.filter(value=>{
     if(typeof value!=="string")return false;
     try {const parsed=new URL(value);return parsed.protocol==="https:"&&!parsed.username&&!parsed.password;}catch{return false;}
-  }))].slice(0,4);
+  }))].slice(0,8);
 }
 export function badgeUrl(match, side) { return badgeUrls(match,side)[0] || null; }
 
@@ -983,7 +983,8 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
     de:["Veröffentlichte Auswahl","Aktualisierte Analyse","Analysierte Alternative"],
     ar:["الاختيار المنشور","تحليل محدّث","بديل محلل"]
   })[language] || ["Published selection","Updated analysis","Analysed alternative"];
-  const choices=prediction.analysis_snapshot?.archived ? baseChoices.filter(row=>row.alternative_result_confirmed && !row.analysis_only && row.best_bookmaker).slice(0,3) : priority;
+  const archivedRanked=Array.isArray(model?.choices)?model.choices:Array.isArray(prediction.recommendations)?prediction.recommendations:[];
+  const choices=prediction.analysis_snapshot?.archived ? archivedRanked.filter(row=>!row.analysis_only && row.best_bookmaker).slice(0,3) : priority;
   const resultWords=({fr:{won:"Gagné",lost:"Perdu",void:"Remboursé"},en:{won:"Won",lost:"Lost",void:"Refunded"},es:{won:"Ganado",lost:"Perdido",void:"Reembolsado"},pt:{won:"Ganho",lost:"Perdido",void:"Reembolsado"},de:{won:"Gewonnen",lost:"Verloren",void:"Erstattet"},ar:{won:"فائز",lost:"خاسر",void:"مسترد"}})[language] || {won:"Won",lost:"Lost",void:"Refunded"};
   const shareItem=row=>({...match,prediction:{...row,is_alternative:true,status:row.alternative_result_confirmed?row.result:"pending",won:undefined,locked:false}});
   const analysis = [...calculated,...quoted].filter((row,index,all)=>!choices.some(choice=>sameLine(row,choice)) && all.findIndex(other=>sameLine(row,other))===index);
