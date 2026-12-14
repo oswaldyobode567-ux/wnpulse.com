@@ -14,6 +14,24 @@ import { useAuth } from "@/contexts/AuthContext";
 const MOMO_NUMBER = "+229 01 66 28 06 03";
 const MOMO_RECIPIENT_NAME = "KOUKPAKI VIANEY";
 const WHATSAPP_NUMBER = "33767971752";
+const PAYMENT_HELP_COPY = {
+  fr:["Besoin d’aide pour payer ?","Choisis ton problème. WhatsApp ouvrira un message prêt à envoyer au support.","Paiement refusé","Paiement effectué, accès non activé","Moyen de paiement indisponible","Autre difficulté","Bonjour WinPulse, j’ai besoin d’aide concernant mon paiement : ","Ne communique jamais ton code PIN, mot de passe ou code de sécurité."],
+  en:["Need help with payment?","Choose your issue. WhatsApp will open a message ready to send to support.","Payment declined","Payment completed, access not activated","Payment method unavailable","Other issue","Hello WinPulse, I need help with my payment: ","Never share your PIN, password or security code."],
+  es:["¿Necesitas ayuda con el pago?","Elige tu problema. WhatsApp abrirá un mensaje listo para enviar al soporte.","Pago rechazado","Pago realizado, acceso sin activar","Método de pago no disponible","Otro problema","Hola WinPulse, necesito ayuda con mi pago: ","Nunca compartas tu PIN, contraseña o código de seguridad."],
+  pt:["Precisas de ajuda para pagar?","Escolhe o problema. O WhatsApp abrirá uma mensagem pronta para enviar ao suporte.","Pagamento recusado","Pagamento efetuado, acesso não ativado","Método de pagamento indisponível","Outro problema","Olá WinPulse, preciso de ajuda com o pagamento: ","Nunca partilhes o PIN, a palavra-passe ou o código de segurança."],
+  de:["Brauchst du Hilfe bei der Zahlung?","Wähle dein Problem. WhatsApp öffnet eine Nachricht an den Support.","Zahlung abgelehnt","Bezahlt, Zugang nicht aktiviert","Zahlungsmethode nicht verfügbar","Anderes Problem","Hallo WinPulse, ich brauche Hilfe bei meiner Zahlung: ","Teile niemals PIN, Passwort oder Sicherheitscode."],
+  ar:["هل تحتاج إلى مساعدة في الدفع؟","اختر المشكلة لفتح رسالة جاهزة لإرسالها إلى الدعم عبر واتساب.","تم رفض الدفع","تم الدفع ولم يتم تفعيل الوصول","طريقة الدفع غير متاحة","مشكلة أخرى","مرحباً WinPulse، أحتاج إلى مساعدة بخصوص الدفع: ","لا تشارك رمز PIN أو كلمة المرور أو رمز الأمان أبداً."]
+};
+function PaymentHelp({i18n}) {
+  const w=PAYMENT_HELP_COPY[i18n.language]||PAYMENT_HELP_COPY.en;
+  return <details className="rounded-xl border border-emerald-200 bg-emerald-50 p-3" data-testid="payment-whatsapp-help">
+    <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-bold text-emerald-900"><MessageCircle className="h-5 w-5 shrink-0" />{w[0]}</summary>
+    <p className="mb-3 text-sm leading-6 text-slate-700">{w[1]}</p>
+    <div className="grid gap-2">{w.slice(2,6).map((issue,index)=><a key={index} data-testid={`payment-help-issue-${index}`} href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(w[6]+issue)}`} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center gap-2 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-semibold text-emerald-900 hover:bg-emerald-100"><MessageCircle className="h-4 w-4 shrink-0" />{issue}</a>)}</div>
+    <p className="mt-3 text-xs text-slate-600">{w[7]}</p>
+  </details>;
+}
+
 function formatXof(i18n, value) {
   const amount = Number(value || 0);
   return Number.isFinite(amount) ? amount.toLocaleString(i18n.locale) : "0";
@@ -242,6 +260,7 @@ export default function SubscriptionPage() {
         <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">{paymentCountryField("subscription-country")}</section>
         {isEurope && !detectingCountry && <EuropeanDurationOffers i18n={i18n} monthlyAmount={regionPrice.amount} />}
         <PaymentReturnStatus refreshUser={refresh} />
+        <PaymentHelp i18n={i18n} />
         <ProDiscoveryExample />
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,.8fr)]">
           <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 sm:p-6" data-testid="pro-comparison"><h2 className="text-xl font-extrabold text-slate-900">{w.compare}</h2><div className="mt-5 grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b pb-3 text-xs font-bold text-slate-500"><span>{w.feature}</span><span>Free</span><span className="text-orange-700">Pro</span></div>{[[w.selections,w.freeSelections,w.paidSelections],[w.availableData,w.preview,w.included],[w.savedSearches,'3','8'],[w.follow,w.included,w.included],[w.history,w.included,w.included],[w.combos,w.preview,w.included]].map(([label,free,pro],index)=><div key={index} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-4 text-xs leading-5 sm:text-sm"><span className="break-words font-semibold text-slate-800">{label}</span><span className="break-words text-slate-500">{free}</span><span className="break-words font-bold text-orange-700">{pro}</span></div>)}<p className="mt-4 text-xs leading-6 text-slate-500">{w.coverage}</p></section>
@@ -284,6 +303,7 @@ export default function SubscriptionPage() {
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-pan-y px-4 sm:px-5 py-3 sm:py-5 pb-8 [-webkit-overflow-scrolling:touch]">
               {paymentCountryField("subscription-modal-country")}
+              <div className="my-3"><PaymentHelp i18n={i18n} /></div>
               {isEurope && <div className="my-4">{europePaymentNotice}</div>}
               {country && !isEurope && !paymentConfig && <p role="status" className="my-3 text-sm text-slate-600">
                 {i18n.t(countryLoading ? "Chargement…" : "Paiement momentanément indisponible. Réessaie dans un instant.")}
