@@ -3206,7 +3206,7 @@ def observed_score_market_analysis(match, insights, prediction, now=None):
     now = now or datetime.now(timezone.utc)
     sport = enrichment_sport(match)
     kickoff = _hybrid_dt(match.get("commence_time"))
-    if sport not in ("basketball","hockey","american_football") or not kickoff or now >= kickoff:
+    if sport not in ("basketball","hockey","american_football","baseball","tennis") or not kickoff or now >= kickoff:
         return None
     if not isinstance(insights,dict) or insights.get("status") != "ready" or insights.get("metric_family") != sport:
         return None
@@ -3215,10 +3215,11 @@ def observed_score_market_analysis(match, insights, prediction, now=None):
         for row in (insights.get(side) or {}).get("recent") or []:
             date=_hybrid_dt(row.get("date"))
             observed=_hybrid_dt(row.get("score_observed_at") or row.get("first_observed_at"))
-            if not date or not observed or date >= now or observed > now or now-date>timedelta(days=180) or row.get("conflicting") or row.get("sport_key")!=match.get("sport_key"):
+            if not date or not observed or date >= now or observed > now or now-date>timedelta(days=180) or row.get("conflicting") or (sport!="tennis" and row.get("sport_key")!=match.get("sport_key")) or (sport=="tennis" and _observed_scope({"sport":"tennis","sport_key":row.get("sport_key")})!=_observed_scope({"sport":"tennis","sport_key":match.get("sport_key")})):
                 continue
             h,a=_hybrid_number(row.get("score_home")),_hybrid_number(row.get("score_away"))
-            maximum={"basketball":250,"hockey":30,"american_football":100}[sport]
+            maximum={"basketball":250,"hockey":30,"american_football":100,"baseball":40,"tennis":3}[sport]
+            if sport=="tennis" and (h==a or (match.get("surface") in ("hard","clay","grass","indoor_hard") and row.get("surface")!=match.get("surface"))):continue
             if h is None or a is None or min(h,a)<0 or max(h,a)>maximum or h%1 or a%1 or row.get("venue") not in ("home","away"):
                 continue
             key=str(row.get("id") or row.get("_id") or "")
@@ -3228,6 +3229,19 @@ def observed_score_market_analysis(match, insights, prediction, now=None):
         return list(found.values())
     home_rows,away_rows=sample("home"),sample("away")
     if min(len(home_rows),len(away_rows))<6:return None
+    if sport=="tennis":
+        # Only match winner: mixed best-of-three/five set histories do not establish games handicaps.
+        h_rate=(sum(a>b for a,b in home_rows)+2)/(len(home_rows)+4)
+        a_rate=(sum(a>b for a,b in away_rows)+2)/(len(away_rows)+4)
+        home_p=(h_rate+1-a_rate)/2
+        home,away=match.get("home_team"),match.get("away_team")
+        analysis=[]
+        for team,p in ((home,home_p),(away,1-home_p)):
+            q=next((row for row in _quoted_market_candidates("h2h",_filtered_bookmakers(match),home,away,sport_key=match.get("sport_key")) if row.get("pick_raw")==team),None)
+            at=_quote_timestamp_for(match,q) if q else None
+            if not at or not 0<=(now-at).total_seconds()<=21600:q=None
+            analysis.append({**(q or {}),"market":"h2h","market_label":_label_for_market("h2h"),"pick":team,"pick_raw":team,"estimated_win_probability":round(p*100,2),"estimated_loss_probability":round((1-p)*100,2),"push_probability":0,"probability_source":"observed_tennis_form_pilot","probability_validated":False,"analysis_only":True,"selection_available":bool(q),"pick_odds":q.get("pick_odds") if q else None,"best_bookmaker":q.get("best_bookmaker") if q else None,"quote_status":"fresh" if q else "unknown","evidence_team_games":min(len(home_rows),len(away_rows))})
+        return {"version":"team-score-scenarios-20261214","status":"independent_pilot","metric_family":"tennis","model_fixtures":len(home_rows)+len(away_rows),"choices":prediction.get("recommendations") or [],"analysis":sorted(analysis,key=lambda r:-r["estimated_win_probability"]),"performance_improvement_proven":False}
     # Empirical distributions of scoring and opposing defensive allowance. Each
     # historical team contributes equal distribution weight, independently of quotes.
     def mixture(scored,allowed):
@@ -3254,7 +3268,7 @@ def observed_score_market_analysis(match, insights, prediction, now=None):
     # Only full-game score markets; theoretical lines have no synthetic price.
     lines.update(("h2h",team,None,None) for team in (home,away))
     if sport=="american_football":lines.add(("h2h","Draw",None,None))
-    step={"basketball":5,"hockey":1,"american_football":3}[sport]
+    step={"basketball":5,"hockey":1,"american_football":3,"baseball":1}[sport]
     def totals(center):
         base=int(center)
         return [max(.5,base+step*j+.5) for j in (-2,-1,0,1,2)]
