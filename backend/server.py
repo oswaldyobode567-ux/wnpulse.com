@@ -12675,27 +12675,12 @@ async def get_value_bet_results(payload: dict = Depends(get_current_user_payload
 
 @app.get("/api/media/share-badge")
 async def get_share_badge(source: str = Query(max_length=250)):
-    # Only request literal, known badge paths; redirects never leave the allowlist.
-    if not re.fullmatch(
-        r"https://(?:media(?:-1)?\.api-sports\.io/(?:[a-z]+/)?teams/[0-9]+\.png|"
-        r"crests\.football-data\.org/[a-zA-Z0-9_-]+\.png)", source
-    ):
+    from badge_cache import badge_cache
+
+    data = await badge_cache.get(source)
+    if data is None:
         raise HTTPException(404, "Écusson indisponible")
-    try:
-        data = bytearray()
-        async with httpx.AsyncClient(timeout=3, follow_redirects=False) as client:
-            async with client.stream("GET", source) as upstream:
-                if upstream.status_code != 200:
-                    raise HTTPException(404, "Écusson indisponible")
-                async for chunk in upstream.aiter_bytes():
-                    if len(data) + len(chunk) > 500_000:
-                        raise HTTPException(404, "Écusson indisponible")
-                    data.extend(chunk)
-    except httpx.HTTPError as exc:
-        raise HTTPException(404, "Écusson indisponible") from exc
-    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise HTTPException(404, "Écusson indisponible")
-    return Response(bytes(data), media_type="image/png",
+    return Response(data, media_type="image/png",
                     headers={"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 

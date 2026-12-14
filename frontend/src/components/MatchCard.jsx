@@ -2,7 +2,7 @@ import { useMatchShareBasket } from "@/contexts/MatchShareBasket";
 import PickShareImagePanel from "@/components/PickShareImagePanel";
 import TicketShare from "@/components/TicketShare";
 import { copyShareText } from "@/lib/shareClipboard";
-import api from "@/lib/api";
+import api, { API } from "@/lib/api";
 import { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { Link } from "react-router-dom";
@@ -716,9 +716,13 @@ export function TeamBadge({ name = "", src, size = "small", kind, fallbackSrcs =
     if(typeof value!=="string")return false;
     try{const url=new URL(value);return url.protocol==="https:"&&!url.username&&!url.password;}catch{return false;}
   });
-  const candidateKey=candidates.join("|");
+  const badgeSource = /^https:\/\/(?:media(?:-1)?\.api-sports\.io\/(?:[a-z-]+\/)?teams\/\d+\.png|crests\.football-data\.org\/[a-zA-Z0-9_-]+\.png)$/;
+  const sources = candidates.flatMap(value => badgeSource.test(value)
+    ? [`${API}/media/share-badge?source=${encodeURIComponent(value)}`, value]
+    : [value]);
+  const candidateKey=sources.join("|");
   useEffect(()=>{setFailed([]);},[name,sport,candidateKey]);
-  const url=candidates.find(value=>!failed.includes(value));
+  const url=sources.find(value=>!failed.includes(value));
   const portrait=kind==="portrait"||String(sport).startsWith("tennis_");
   const colors=["from-orange-50 to-amber-100 text-orange-500","from-sky-50 to-indigo-100 text-indigo-500","from-emerald-50 to-teal-100 text-teal-600"];
   const color=colors[Array.from(String(name)).reduce((sum,char)=>sum+char.codePointAt(0),0)%colors.length];

@@ -642,6 +642,11 @@ async def get_match_insights(db, match):
 # The scheduler owns a distributed lease, and requests are never made by page views.
 API_SPORTS_KEY = os.environ.get("API_SPORTS_KEY", "").strip()
 _APISPORTS_BASE = {"football": "https://v3.football.api-sports.io", "basketball": "https://v1.basketball.api-sports.io", "hockey": "https://v1.hockey.api-sports.io", "baseball": "https://v1.baseball.api-sports.io", "american_football": "https://v1.american-football.api-sports.io"}
+_MEDIA_ONLY_SPORTS = {
+    "rugby": "https://v1.rugby.api-sports.io",
+    "handball": "https://v1.handball.api-sports.io",
+    "volleyball": "https://v1.volleyball.api-sports.io",
+}
 _APISPORTS_DAILY_LIMIT = 80  # per API; leaves space for other account activity
 _APISPORTS_RUN_LIMIT = 12   # across all APIs, per scheduler run
 
@@ -776,7 +781,7 @@ _ENRICHMENT_SOURCES = {
     "commons": ("https://commons.wikimedia.org", 120, 1.),
     "apisports:mma": ("https://v1.mma.api-sports.io", 80, 6.1),
     "tennis": ("https://tennis-api-atp-wta-itf.p.rapidapi.com", 40, 1.),
-    **{"apisports:"+key: (url, _as_daily_budget(key), 6.1) for key,url in _APISPORTS_BASE.items()},
+    **{"apisports:"+key: (url, _as_daily_budget(key), 6.1) for key,url in {**_APISPORTS_BASE, **_MEDIA_ONLY_SPORTS}.items()},
 }
 _enrichment_locks = {}
 _enrichment_next = {}
@@ -788,6 +793,15 @@ _TEAM_ALIASES = {"brightonandhovealbion":"brightonhovealbion", "fcbarcelona":"ba
 def enrichment_sport(match):
     key = str(match.get("sport_key") or "").lower()
     return "tennis" if key.startswith("tennis_") else "mma" if key.startswith("mma_") else _as_sport(match)
+
+
+def media_sport(match):
+    """Additional team sports are visual-only; do not enable prediction models."""
+    key = str(match.get("sport_key") or "").lower()
+    for sport in _MEDIA_ONLY_SPORTS:
+        if key == sport or key.startswith(sport + "_"):
+            return sport
+    return enrichment_sport(match)
 
 
 def entity_name(name, sport):
@@ -1565,7 +1579,7 @@ def _approved_portrait(media):
 def _media_jobs(matches,now):
     jobs={}
     for match in matches:
-        sport=enrichment_sport(match)
+        sport=media_sport(match)
         kickoff=_display_date(match.get('commence_time'))
         if not sport or not kickoff or not now-timedelta(days=1)<kickoff<now+timedelta(days=7):continue
         for side in ('home','away'):
@@ -2492,7 +2506,7 @@ async def _refresh_badge_presentation(db,stat_ids,media_ids,signature):
     cache=_BADGE_PRESENTATION
     stats,media,health=await asyncio.gather(
         _badge_projected_read(db.stats_cache,{'_id':{'$in':list(stat_ids)}},
-            {'_id':1,'data':1,'profiles':1,'matched':1,'logo':1,'name':1,'team_id':1},len(stat_ids)),
+            {'_id':1,'data':1,'profiles':1,'matched':1,'logo':1,'name':1,'team_id':1,'teams':1},len(stat_ids)),
         _badge_projected_read(db.entity_media,{'_id':{'$in':list(media_ids)}},
             {'_id':1,'media':1,'identity':1,'status':1,'cached_candidates':1},len(media_ids)),
         _badge_projected_read(db.media_health,{'status':'broken'},{'_id':1},5000))
@@ -2513,7 +2527,13 @@ async def enrich_match_badges(db,matches):
     codes=set(COMPETITION_MAP.values()) if any(_as_sport(m)=='football' for m in matches) else set()
     stat_ids={'fd_teams_'+code for code in codes}
     stat_ids.update(_as_key(_as_sport(m),m.get(side+'_team')) for m in matches for side in ('home','away') if _as_sport(m) and m.get(side+'_team'))
-    media_ids={_visual_key(enrichment_sport(m),m.get(side+'_team')) for m in matches for side in ('home','away') if enrichment_sport(m) and m.get(side+'_team')}
+    media_ids={_visual_key(media_sport(m),m.get(side+'_team')) for m in matches for side in ('home','away') if media_sport(m) and m.get(side+'_team')}
+    directory_keys = _media_country_groups(matches, {key: True for key in media_ids})
+    stat_ids.update(f'media_directory:{sport}:{country}' for sport,country in directory_keys)
+    for match in matches:
+        league = {'americanfootball_nfl': 1, 'americanfootball_ncaaf': 2}.get(match.get('sport_key'))
+        if league:
+            stat_ids.add(f'media_nfl_directory:{league}')
     signature=hashlib.sha256('|'.join(sorted(stat_ids|media_ids)).encode()).hexdigest()
     global _badge_presentation_task
     now=time.monotonic()
@@ -2529,9 +2549,14 @@ async def enrich_match_badges(db,matches):
         except asyncio.TimeoutError:
             pass
     global_crests=_global_fd_crests(cache['stats'].values())
+    directory_indexes = {
+        identity: _media_directory_index(doc['teams'], identity.split(':')[1] if identity.startswith('media_directory:') else 'american_football')
+        for identity, doc in cache['stats'].items()
+        if identity in stat_ids and identity.startswith(('media_directory:', 'media_nfl_directory:')) and isinstance(doc.get('teams'), list)
+    }
     result=[]
     for match in matches:
-        row=dict(match);sport=enrichment_sport(row)
+        row=dict(match);sport=media_sport(row)
         fd=cache['stats'].get('fd_teams_'+COMPETITION_MAP.get(row.get('sport_key'),''),{})
         for side in ('home','away'):
             name=row.get(side+'_team');candidates=[]
@@ -2553,6 +2578,19 @@ async def enrich_match_badges(db,matches):
                 provider_sport=_as_sport(row)
                 stored=cache['stats'].get(_as_key(provider_sport,name),{}) if provider_sport and name else {}
                 if stored.get('matched'):add(stored.get('logo'))
+                # Match against directories for this competition only; refuse conflicts.
+                directory_ids = []
+                config = _MEDIA_COUNTRY_GROUPS.get(row.get('sport_key'))
+                if config:
+                    directory_ids.extend(f'media_directory:{config[0]}:{country}' for country in config[1])
+                league = {'americanfootball_nfl': 1, 'americanfootball_ncaaf': 2}.get(row.get('sport_key'))
+                if league:
+                    directory_ids.append(f'media_nfl_directory:{league}')
+                key = _visual_key(sport, name) if sport and name else ''
+                teams = {str(team['id']): team for identity in directory_ids
+                         if (team := directory_indexes.get(identity, {}).get(key))}
+                if len(teams) == 1:
+                    add(next(iter(teams.values()))['logo'])
                 if sport=='football':
                     add(global_crests.get(_media_identity(name,'football')))
                     seed=_verified_seed_media(name)
@@ -2584,7 +2622,8 @@ def _provider_badge_url(team,sport):
     supplied=team.get('logo')
     if supplied:return _media_url(supplied)
     namespace={'football':'football','basketball':'basketball','hockey':'hockey',
-        'baseball':'baseball','american_football':'american-football'}.get(sport)
+        'baseball':'baseball','american_football':'american-football',
+        **{name:name for name in _MEDIA_ONLY_SPORTS}}.get(sport)
     identity=str(team.get('id') or '')
     if namespace and re.fullmatch(r'[1-9][0-9]{0,6}',identity):
         return f'https://media.api-sports.io/{namespace}/teams/{identity}.png'
