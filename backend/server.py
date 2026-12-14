@@ -10149,16 +10149,26 @@ _ADMIN_WHATSAPP_PROJECTION = {
 }
 
 
+async def _pending_whatsapp_account_query():
+    """Match pending payment accounts, not unverified payer telephone numbers."""
+    ids = await db.subscription_requests.distinct("user_id", {"status":"pending"})
+    ids = [value for value in ids if isinstance(value,str) and value]
+    return {"id":{"$in":ids}}
+
+
 @app.get("/api/admin/whatsapp-contacts")
 async def admin_whatsapp_contacts(
     page: int = Query(default=1, ge=1),
     per_page: int = Query(default=50, ge=1, le=100),
     search: str = Query(default="", max_length=120),
     contact_filter: str = "all",
+    pending_only: bool = False,
     payload: dict = Depends(get_current_user_payload),
 ):
     await _require_admin(payload)
     query = _admin_whatsapp_query(search, contact_filter)
+    if pending_only:
+        query = {"$and":[query, await _pending_whatsapp_account_query()]}
     total = await db.users.count_documents(query)
     users = await db.users.find(query, _ADMIN_WHATSAPP_PROJECTION).sort(
         [("created_at", -1), ("id", 1)]
@@ -10185,10 +10195,13 @@ def _whatsapp_csv_cell(value) -> str:
 @app.get("/api/admin/whatsapp-contacts/export")
 async def admin_export_whatsapp_contacts(
     search: str = Query(default="", max_length=120),
+    pending_only: bool = False,
     payload: dict = Depends(get_current_user_payload),
 ):
     await _require_admin(payload)
     query = _admin_whatsapp_query(search, "authorized")
+    if pending_only:
+        query = {"$and":[query, await _pending_whatsapp_account_query()]}
 
     async def rows():
         yield "\ufeff".encode("utf-8")
@@ -10238,22 +10251,8 @@ async def admin_get_payments(
     )
     query = {} if internal_status == "all" else {"status": internal_status}
     requests = await db.subscription_requests.find(query).sort("created_at", -1).to_list(length=200)
-    contacts = {}
-    if status_filter in ("pending", "all"):
-        ids = list({r.get("user_id") for r in requests if r.get("status") == "pending" and isinstance(r.get("user_id"), str) and r.get("user_id")})
-        if ids:
-            try:
-                users = await asyncio.wait_for(db.users.find({"id":{"$in":ids}},
-                    {"_id":0,"id":1,"whatsapp_number":1,"whatsapp_marketing_opt_in":1}).to_list(length=len(ids)), timeout=5)
-                contacts = {u["id"]:_whatsapp_contact_fields(u) for u in users}
-            except Exception:
-                contacts = {}  # fail closed: never expose a contact without current consent
     for r in requests:
         r.pop("_id", None)
-        contact = contacts.get(r.get("user_id"), {})
-        number = contact.get("whatsapp_number")
-        allowed = r.get("status") == "pending" and contact.get("whatsapp_marketing_opt_in") is True and isinstance(number,str) and bool(re.fullmatch(r"\+[1-9][0-9]{7,14}", number))
-        r["whatsapp_contact"] = {"whatsapp_marketing_opt_in": True, "whatsapp_number":number} if allowed else None
     return requests
 
 
@@ -10485,8 +10484,23 @@ async def admin_list_subscription_requests(
     await _require_admin(payload)
     query = {} if status_filter == "all" else {"status": status_filter}
     requests = await db.subscription_requests.find(query).sort("created_at", -1).to_list(length=200)
+    contacts = {}
+    if status_filter in ("pending", "all"):
+        ids = list({r.get("user_id") for r in requests if r.get("status") == "pending" and isinstance(r.get("user_id"), str) and r.get("user_id")})
+        if ids:
+            try:
+                users = await asyncio.wait_for(db.users.find({"id":{"$in":ids}},
+                    {"_id":0,"id":1,"whatsapp_number":1,"whatsapp_marketing_opt_in":1}).to_list(length=len(ids)), timeout=5)
+                contacts = {u["id"]:_whatsapp_contact_fields(u) for u in users}
+            except Exception:
+                logging.getLogger("winpulse.payments").warning("Payment WhatsApp contact lookup failed")
+                raise HTTPException(status_code=503, detail="Impossible de vérifier les autorisations WhatsApp. Réessaie.")
     for r in requests:
         r.pop("_id", None)
+        contact = contacts.get(r.get("user_id"), {})
+        number = contact.get("whatsapp_number")
+        allowed = r.get("status") == "pending" and contact.get("whatsapp_marketing_opt_in") is True and isinstance(number,str) and bool(re.fullmatch(r"\+[1-9][0-9]{7,14}", number))
+        r["whatsapp_contact"] = {"whatsapp_marketing_opt_in": True, "whatsapp_number":number} if allowed else None
     return requests
 
 
