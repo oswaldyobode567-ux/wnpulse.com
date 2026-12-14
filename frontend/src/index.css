@@ -652,3 +652,10 @@ html[data-wp-theme] .wp-premium .wp-photo-hero .wp-photo-hero-copy :is(h1,p,.tex
 
 /* Keep the current section visible against the light top bar. */
 html[data-wp-theme="light"] .wp-section-title { color: #1e293b; }
+
+/* Lightweight navigation feedback; never delays content or changes selection logic. */
+@media (prefers-reduced-motion: no-preference) {
+ .wp-premium :is(.wp-match-link,.wp-sidebar nav a,.wp-bottom-nav a,.wp-catalogue [role="group"] button,.cb-page button:not(:disabled)) { transition: transform 140ms ease,background-color 150ms ease,border-color 150ms ease; }
+ .wp-premium :is(.wp-match-link,.wp-sidebar nav a,.wp-bottom-nav a,.wp-catalogue [role="group"] button,.cb-page button:not(:disabled)):active { transform:scale(.985); }
+}
+@media (prefers-reduced-motion: reduce) { .wp-premium :is(.wp-match-link,.wp-sidebar nav a,.wp-bottom-nav a,.wp-catalogue [role="group"] button,.cb-page button):active { transform:none; } }
