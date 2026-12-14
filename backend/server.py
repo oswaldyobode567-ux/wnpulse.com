@@ -12392,7 +12392,7 @@ async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_
     # recommendations intact; expose independent score probabilities separately.
     if paid and prediction and not prediction.get("is_finished") and not prediction.get("is_live"):
         try:
-            if enrichment_sport(match) in ("basketball","hockey","american_football"):
+            if enrichment_sport(match) in ("basketball","hockey","american_football","baseball","tennis"):
                 insights = await asyncio.wait_for(_optional_stats_service.observed_insights(db,match),timeout=3)
                 model = _optional_prediction_engine.observed_score_market_analysis(match,insights,prediction)
                 if model: prediction["multi_market"] = model
