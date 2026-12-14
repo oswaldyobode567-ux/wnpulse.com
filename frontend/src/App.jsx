@@ -90,8 +90,9 @@ export default function App() {
           <Route path="/legal" element={<Navigate to="/legal/mentions-legales" replace />} />
 
           <Route path="/app" element={<RequireAuth>
-                <DashboardPage />
+                <MatchCataloguePage />
               </RequireAuth>} />
+          <Route path="/app/vue-ensemble" element={<RequireAuth><DashboardPage /></RequireAuth>} />
 
           <Route path="/app/suivi" element={<RequireAuth><FollowedPicksPage /></RequireAuth>} />
 
@@ -130,7 +131,7 @@ export default function App() {
                 <ComboBuilderPage />
               </RequireAuth>} />
 
-          <Route path="/app/aujourdhui" element={<RequireAuth><MatchCataloguePage /></RequireAuth>} />
+          <Route path="/app/aujourdhui" element={<RequireAuth><LegacyCatalogueRedirect /></RequireAuth>} />
 
           <Route path="/app/live" element={<RequireAuth>
                 <LivePage />
@@ -207,6 +208,7 @@ class RouteErrorBoundary extends Component {
 }
 function RouteBoundary({children}){const {pathname}=useLocation();const w=useExperienceCopy();return <RouteErrorBoundary route={pathname} words={w}>{children}</RouteErrorBoundary>;}
 
+function LegacyCatalogueRedirect(){const {search,hash}=useLocation();return <Navigate to={{pathname:"/app",search,hash}} replace />;}
 function ContextualWhatsAppWidget(){const {pathname}=useLocation();return pathname==='/'||(pathname.startsWith('/app')&&pathname!=='/app/profil')?null:<WhatsAppWidget/>;}
 
 function QualitySignals() {
