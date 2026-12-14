@@ -556,6 +556,7 @@ function AdminWhatsAppContacts() {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
+  const [pendingOnly,setPendingOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [data, setData] = useState(null);
@@ -571,7 +572,7 @@ function AdminWhatsAppContacts() {
     if (!user?.is_admin) return () => { active = false; };
     setLoading(true);
     setError("");
-    api.get("/admin/whatsapp-contacts", { params: { page, per_page: 50, search, contact_filter: filter } })
+    api.get("/admin/whatsapp-contacts", { params: { page, per_page: 50, search, contact_filter: filter, pending_only: pendingOnly } })
       .then(({ data: response }) => {
         if (!active) return;
         if (!Array.isArray(response?.items) || !Number.isSafeInteger(response?.total) || !Number.isSafeInteger(response?.total_pages)) {
@@ -588,7 +589,7 @@ function AdminWhatsAppContacts() {
       })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [user?.id, user?.is_admin, page, search, filter, revision]);
+  }, [user?.id, user?.is_admin, page, search, filter, revision, pendingOnly]);
 
   async function copyNumber(number) {
     setNotice("");
@@ -607,7 +608,7 @@ function AdminWhatsAppContacts() {
     setError("");
     let url;
     try {
-      const response = await api.get("/admin/whatsapp-contacts/export", { params: { search }, responseType: "blob" });
+      const response = await api.get("/admin/whatsapp-contacts/export", { params: { search, pending_only: pendingOnly }, responseType: "blob" });
       if (!String(response.headers?.["content-type"] || "").toLowerCase().includes("text/csv")) {
         throw new Error("Le serveur n’a pas renvoyé un CSV.");
       }
@@ -639,6 +640,11 @@ function AdminWhatsAppContacts() {
         <Button type="button" variant="outline" disabled={loading} onClick={() => setRevision(value => value + 1)}><RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />Actualiser</Button>
       </div>
 
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Liste de contacts">
+        <Button type="button" variant={!pendingOnly?"default":"outline"} aria-pressed={!pendingOnly} onClick={()=>{setPendingOnly(false);setPage(1);setFilter("all");}}>Tous les contacts</Button>
+        <Button type="button" data-testid="whatsapp-pending-payments-tab" variant={pendingOnly?"default":"outline"} aria-pressed={pendingOnly} onClick={()=>{setPendingOnly(true);setPage(1);setFilter("authorized");setMessage(PAYMENT_SUPPORT_MESSAGE);}}>Paiements en attente</Button>
+      </div>
+      {pendingOnly && <p className="text-sm text-slate-600">Clients ayant une demande de paiement en attente, regroupés par compte. Les autorisations de contact sont les mêmes que dans la liste générale.</p>}
       <form onSubmit={event => { event.preventDefault(); setSearch(searchInput.trim()); setPage(1); setRevision(value => value + 1); }} className="flex flex-wrap items-end gap-3">
         <label className="min-w-0 flex-1 text-xs font-semibold text-slate-600">Rechercher
           <Input className="mt-1 min-w-48" value={searchInput} onChange={event => setSearchInput(event.target.value)} maxLength={120} placeholder="Nom, email ou numéro" />
@@ -665,7 +671,7 @@ function AdminWhatsAppContacts() {
         <p className="text-sm text-slate-600">{data ? `${data.total} inscrit${data.total > 1 ? "s" : ""} correspondant au filtre` : "Chargement des contacts…"}</p>
         <Button type="button" variant="outline" onClick={exportContacts} disabled={loading || exporting || !data}><Download className="mr-2 h-4 w-4" />{exporting ? "Export…" : "Exporter les contacts autorisés"}</Button>
       </div>
-      <p className="text-xs text-slate-500">L’export suit la recherche et inclut uniquement les numéros ayant une autorisation active, quel que soit le filtre choisi. Les anciens comptes sans numéro restent accessibles.</p>
+      <p className="text-xs text-slate-500">L’export suit la recherche et l’onglet sélectionné. Il inclut uniquement les numéros ayant une autorisation active. Les anciens comptes sans numéro restent accessibles.</p>
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
       {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
       {loading ? <p role="status" className="py-5 text-center text-sm text-slate-500">Chargement…</p> : data && (
