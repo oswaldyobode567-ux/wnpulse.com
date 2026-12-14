@@ -586,26 +586,50 @@ def _market_sort_key(x: Dict) -> Tuple[float, float, float, float]:
     )
 
 
-def _top_recommendations(market_results: List[Dict], limit: int = 4) -> List[Dict]:
-    """Retourne plusieurs propositions reelles, sans fabriquer de marche."""
-    ordered = _primary_order(market_results)
-    out=[];seen=set();families=set()
-    if limit<=0:return out
-    def identity(item):
-        return (item.get('market'),item.get('pick_raw'),item.get('pick_point'),item.get('team'))
-    # First choice remains the actual highest-ranked candidate. Later rows
-    # expose the best different families before filling any spare slots.
-    for diversify in (True,False):
-        for item in ordered:
-            key=identity(item);family=item.get('market')
-            if key in seen or (diversify and family in families):continue
-            seen.add(key);families.add(family);out.append(dict(item))
-            if len(out)>=limit:break
-        if len(out)>=limit:break
+def _recommendation_family(item):
+    key = item.get("market")
+    # Different goal lines or periods are not independent alternatives.
+    if key in ("totals", "totals_h1", "totals_h2"):
+        return "total_goals"
+    if key in ("h2h", "double_chance", "draw_no_bet", "spreads"):
+        return "match_result"
+    return key
 
+
+def _qualified_alternative(item):
+    probability = _absolute_win_probability(item)
+    odds = _hybrid_number(item.get("pick_odds"))
+    return bool(item.get("source") == "bookmaker" and not item.get("synthetic")
+        and not item.get("analysis_only") and not item.get("is_combo")
+        and item.get("selection_available") is not False
+        and item.get("quote_status") != "stale"
+        and item.get("best_bookmaker") and int(item.get("num_books") or 0) >= MIN_BOOKMAKERS_STRONG
+        and odds is not None and MIN_ODDS <= odds <= MAX_ODDS
+        and probability is not None and probability >= MIN_CONFIDENCE)
+
+
+def _top_recommendations(market_results: List[Dict], limit: int = 3) -> List[Dict]:
+    """Preserve the primary and expose at most two separately evidenced families."""
+    if not market_results or limit <= 0:
+        return []
+    primary = _choose_primary(market_results)
+    if primary is None:
+        return []
+    out = [dict(primary)]
+    families = {_recommendation_family(primary)}
+    remaining = [item for item in market_results if _qualified_alternative(item)]
+    while len(out) < min(limit, MAX_PICKS_PER_MATCH):
+        pool = [item for item in remaining if _recommendation_family(item) not in families
+                and all(not _are_contradictory(item.get("pick", ""), other.get("pick", "")) for other in out)]
+        if not pool:
+            break
+        chosen = _choose_primary(pool)
+        out.append(dict(chosen))
+        families.add(_recommendation_family(chosen))
     for i, item in enumerate(out):
         item["rank"] = i + 1
         item["is_primary_candidate"] = i == 0
+        item["selection_unit"] = "individual_not_accumulator"
     return out
 
 
@@ -696,7 +720,7 @@ def analyze_match(match: Dict, real_stats_map: Optional[Dict] = None) -> Dict:
                 )
 
     market_results.sort(key=_market_sort_key, reverse=True)
-    recommendations = _top_recommendations(market_results, limit=4)
+    recommendations = _top_recommendations(market_results, limit=3)
     best = recommendations[0]
 
     # Combine optionnel : jamais de remplacement du pick principal.
@@ -2632,7 +2656,7 @@ def _public_hybrid_and_risk(match, result, stats_map):
                     "market_probability", "sport_probability", "sport_weight", "hybrid_applied", "hybrid_validation"):
             result[key] = best.get(key)
         result["markets"] = markets
-        result["recommendations"] = _top_recommendations(markets, limit=4)
+        result["recommendations"] = _top_recommendations(markets, limit=3)
         result["official_track_eligible"] = bool(best.get("label")=="safe" and best.get("edge",0)>=2
             and best.get("num_books",0)>=5 and 1.20<=best.get("pick_odds",0)<=2.20
             and not result.get("is_live") and not result.get("is_finished"))
@@ -2773,17 +2797,8 @@ def _quote_timestamp_for(match, candidate):
     return max(stamps) if stamps else None
 
 
-def _diverse_market_choices(markets, limit=6):
-    selected, families = [], set()
-    for item in _primary_order(markets):
-        family = item['market']
-        if family in families:
-            continue
-        families.add(family)
-        selected.append(dict(item))
-        if len(selected) >= limit:
-            break
-    return selected
+def _diverse_market_choices(markets, limit=3):
+    return _top_recommendations(markets, limit=limit)
 
 
 def _verified_recent_score_grid(match, stats_map, now):
@@ -3084,7 +3099,7 @@ def _prediction_match_view(match):
 
 
 
-PRIMARY_POLICY_VERSION='football-balanced-evidence-20261212'
+PRIMARY_POLICY_VERSION='football-diverse-evidence-20261214'
 
 
 def _primary_config():
@@ -3152,8 +3167,9 @@ def _choose_primary(candidates):
         stability=_hybrid_number(c.get('stability_score')) or 0.
         expected=_hybrid_number(c.get('expected_return'))
         if football:
-            return (quality,min(int(c.get('num_books') or 0),5),
-                expected if expected is not None else -999.,_absolute_win_probability(c),stability,_market_sort_key(c))
+            return (int(c.get('num_books') or 0)>=2,
+                _absolute_win_probability(c), stability, quality,
+                min(int(c.get('num_books') or 0),5), _market_sort_key(c))
         return (quality,min(int(c.get('num_books') or 0),5),stability,
             _absolute_win_probability(c),expected if expected is not None else -999.,_market_sort_key(c))
     return max(close,key=evidence)
