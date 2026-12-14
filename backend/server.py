@@ -10238,8 +10238,22 @@ async def admin_get_payments(
     )
     query = {} if internal_status == "all" else {"status": internal_status}
     requests = await db.subscription_requests.find(query).sort("created_at", -1).to_list(length=200)
+    contacts = {}
+    if status_filter in ("pending", "all"):
+        ids = list({r.get("user_id") for r in requests if r.get("status") == "pending" and isinstance(r.get("user_id"), str) and r.get("user_id")})
+        if ids:
+            try:
+                users = await asyncio.wait_for(db.users.find({"id":{"$in":ids}},
+                    {"_id":0,"id":1,"whatsapp_number":1,"whatsapp_marketing_opt_in":1}).to_list(length=len(ids)), timeout=5)
+                contacts = {u["id"]:_whatsapp_contact_fields(u) for u in users}
+            except Exception:
+                contacts = {}  # fail closed: never expose a contact without current consent
     for r in requests:
         r.pop("_id", None)
+        contact = contacts.get(r.get("user_id"), {})
+        number = contact.get("whatsapp_number")
+        allowed = r.get("status") == "pending" and contact.get("whatsapp_marketing_opt_in") is True and isinstance(number,str) and bool(re.fullmatch(r"\+[1-9][0-9]{7,14}", number))
+        r["whatsapp_contact"] = {"whatsapp_marketing_opt_in": True, "whatsapp_number":number} if allowed else None
     return requests
 
 

@@ -61,6 +61,20 @@ function AdminLoadState({ resource, label }) {
   </div>;
 }
 
+function groupPaymentRequests(payments, statusFilter) {
+  const groups = new Map();
+  for (const [index, payment] of (Array.isArray(payments) ? payments : []).entries()) {
+    const key = statusFilter === "pending" && payment.user_id ? "user:" + payment.user_id : "request:" + (payment.reference || payment.id || index);
+    if (!groups.has(key)) groups.set(key, {key, rows:[], contact:null});
+    const group = groups.get(key);
+    group.rows.push(payment);
+    if (!group.contact && canContact(payment.whatsapp_contact)) group.contact = payment.whatsapp_contact;
+  }
+  return [...groups.values()];
+}
+
+const PAYMENT_SUPPORT_MESSAGE = "Bonjour, ici le support WinPulse. Nous souhaitons vérifier si tu as rencontré une difficulté lors de ta récente tentative de paiement. As-tu besoin d’aide ? Si tu ne souhaites plus être contacté, il suffit de nous le signaler.";
+
 export default function AdminPage() {
   const [activeTab, setActiveTab] = useState("quality");
   const [statusFilter, setStatusFilter] = useState("pending");
@@ -76,6 +90,8 @@ export default function AdminPage() {
   const { data: stats } = statsRequest;
   const { data: payments = [] } = paymentsRequest;
   const { data: users = [] } = usersRequest;
+  const paymentGroups = groupPaymentRequests(payments,statusFilter);
+  const [paymentContactMessage,setPaymentContactMessage] = useState(PAYMENT_SUPPORT_MESSAGE);
   const { data: blast, reload: loadBlast } = blastRequest;
 
   const confirmPayment = async (ref) => {
@@ -245,11 +261,19 @@ export default function AdminPage() {
                   </SelectContent>
                 </Select>
               </div>
+              {statusFilter === "pending" && !paymentsRequest.loading && !paymentsRequest.error && <div className="space-y-3 border-b border-neutral-200 bg-slate-50 px-5 py-4"><p className="text-sm font-semibold">{paymentGroups.length} dossier(s) · {payments.length} tentative(s) · {paymentGroups.filter(g=>canContact(g.contact)).length} contact(s) autorisé(s)</p><label className="block text-xs font-semibold text-slate-600">Message WhatsApp à préparer<textarea value={paymentContactMessage} onChange={e=>setPaymentContactMessage(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm" rows={3} /></label></div>}
               <div className="divide-y divide-neutral-100">
                 {paymentsRequest.loading || paymentsRequest.error ? <AdminLoadState resource={paymentsRequest} label="Paiements indisponibles." /> : payments.length === 0 ? (
                   <div className="px-5 py-12 text-center text-slate-500">Aucun paiement {statusFilter ? `(${statusFilter})` : ""}.</div>
-                ) : payments.map((p) => (
-                  <div key={p.id} className="px-5 py-4 flex items-center justify-between gap-4" data-testid={`payment-row-${p.reference}`}>
+                ) : paymentGroups.map(group => (
+                  <section key={group.key} data-testid="payment-contact-group" className="px-3 py-2">
+                    {statusFilter === "pending" && <div className="flex flex-wrap items-center justify-between gap-2 px-2 pt-2">
+                      <div className="min-w-0"><p className="break-all text-sm font-bold text-slate-900">{group.rows[0]?.user_email || "Utilisateur"}</p><p className="text-xs text-slate-500">{group.rows.length} tentative(s) · {canContact(group.contact) ? "Contact WhatsApp autorisé" : "Contact WhatsApp non autorisé ou absent"}</p></div>
+                      {canContact(group.contact) && paymentContactMessage.trim() && <a data-testid="payment-whatsapp-contact" href={whatsappLink(group.contact,paymentContactMessage.trim())} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-700"><MessageCircle className="h-4 w-4"/> WhatsApp</a>}
+                    </div>}
+                    <details open={group.rows.length === 1 || statusFilter !== "pending" ? true : undefined}><summary className="cursor-pointer px-2 py-2 text-xs text-slate-600">Voir les {group.rows.length} transaction(s)</summary>
+                    {group.rows.map((p) => (
+                  <div key={p.reference || p.id} className="px-5 py-4 flex items-center justify-between gap-4" data-testid={`payment-row-${p.reference}`}>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 mb-1">
                         <span className="font-mono font-bold text-sm text-slate-900">{p.reference}</span>
@@ -289,6 +313,8 @@ export default function AdminPage() {
                       </div>
                     )}
                   </div>
+                    ))}</details>
+                  </section>
                 ))}
               </div>
             </Card>
