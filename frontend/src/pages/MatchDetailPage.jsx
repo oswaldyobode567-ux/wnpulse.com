@@ -1,5 +1,6 @@
+import { lineBoard } from "@/utils/lineBoard.mjs";
 import { MatchInsights, TeamBadge, badgeUrl, badgeUrls, MediaCredits, MarketQuotes, PredictionEvidence, MultiMarketBoard, marketWinProbability, matchMarketOverview } from "@/components/MatchCard";
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useEffect, useRef, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import api from "@/lib/api";
 import AppLayout, { StadiumBackdrop, usePageLanguage, FollowPickButton } from "@/components/AppLayout";
@@ -337,7 +338,7 @@ export default function MatchDetailPage() {
               {["gemini", "anthropic", "openai"].includes(analysis.source) && <p className="mt-2 text-xs text-slate-500">{i18n.t("Résumé assisté par IA")}</p>}
             </div>)}
         </Card>)}
-        {!locked && <section id="match-market-board" className="scroll-mt-24"><MultiMarketBoard prediction={p} match={data} /></section>}
+        {!locked && <section id="match-market-board" className="scroll-mt-24"><MultiMarketBoard prediction={p} match={data} />{!p.is_live && !p.is_finished && !p.analysis_snapshot?.archived && <ReceivedMarkets match={data} language={i18n.language}/> }</section>}
         {isAdmin && !locked && <details className="mb-4"><summary className="cursor-pointer text-xs text-slate-500">Administration · cotes</summary><MarketQuotes match={data} /></details>}
         <MediaCredits match={data} />
         {!locked && <p className="mb-4 text-xs leading-5 text-slate-500">{detailWords.risk}</p>}
@@ -784,4 +785,37 @@ export function PrimarySelectionNotice({prediction,language='fr'}) {
   const timestamp=publishedDate && Number.isFinite(publishedDate.getTime()) ? new Intl.DateTimeFormat(locale,{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(publishedDate) : null;
   const index=frozen?0:2;
   return <div role="note" className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900" data-testid="primary-selection-notice"><p className="font-bold">{words[index]}</p>{frozen && timestamp && <time className="mt-1 block text-xs" dateTime={publishedAt}>{timestamp}</time>}<p className="mt-1">{words[index+1]}</p></div>;
+}
+
+function ReceivedMarkets({match,language}) {
+  const [query,setQuery]=useState("");
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30000);return ()=>clearInterval(timer)},[]);
+  const rows=useMemo(()=>lineBoard(match,now),[match,now]);
+  if(!rows.length) return null;
+  const labels=({
+    fr:["Tous les marchés reçus","Rechercher une équipe, un marché ou une ligne","Meilleure cote récente par ligne (6 h maximum). Pour les demi-points, la médiane hors marge exige deux opérateurs complets. Ces chiffres reflètent le marché. Les simulations sur 6 à 10 matchs par équipe restent expérimentales.","Marché","Cote à vérifier","Plus de","Moins de","Aucun résultat"],
+    en:["All received markets","Search team, market or line","Best recent odds per line (up to 6h). Half-line margin-free median requires two complete books. These are market prices. Simulations using 6–10 games per team remain experimental.","Market","Check odds","Over","Under","No results"],
+    es:["Mercados recibidos","Buscar equipo, mercado o línea","Mejor cuota reciente (6 h). La mediana sin margen requiere dos casas completas en líneas de medio punto. Las simulaciones de 6 a 10 partidos por equipo son experimentales.","Mercado","Verificar cuota","Más de","Menos de","Sin resultados"],
+    pt:["Mercados recebidos","Pesquisar equipa, mercado ou linha","Melhor odd recente (6 h). A mediana sem margem exige duas casas completas nas linhas de meio ponto. Simulações de 6 a 10 jogos por equipa são experimentais.","Mercado","Verificar odd","Mais de","Menos de","Sem resultados"],
+    de:["Alle erhaltenen Märkte","Team, Markt oder Linie suchen","Beste aktuelle Quote (6 Std.). Median ohne Marge nur bei halben Linien mit zwei vollständigen Anbietern. Simulationen mit 6 bis 10 Spielen pro Team sind experimentell.","Markt","Quote prüfen","Über","Unter","Keine Treffer"]
+  })[language] || null;
+  const [heading,placeholder,note,market,check,over,under,empty]=labels || ["Markets","Search","Experimental estimates. Market median based on two or more bookmakers.","Market","Check odds","Over","Under","No results"];
+  const title=r=>[r.team,r.name==="Over"?over:r.name==="Under"?under:r.name,r.line,r.period].filter(v=>v!=null && v!=="").join(" ");
+  const filtered=rows.filter(r=>(title(r)+" "+r.key.replaceAll("_"," ")+" "+r.best.source).toLowerCase().includes(query.trim().toLowerCase().replaceAll("_"," ").replace(/(\d),(\d)/g,"$1.$2")));
+  return <details className="mt-4 rounded-2xl border border-orange-200 bg-white p-4 text-slate-900">
+    <summary className="cursor-pointer font-bold">{heading} · {new Set(rows.map(r=>r.key)).size}</summary>
+    <p className="my-3 text-xs text-slate-600">{note}</p>
+    <input className="w-full rounded-full border px-4 py-2 text-sm" type="search" aria-label={placeholder} placeholder={placeholder} value={query} onChange={e=>setQuery(e.target.value)}/>
+    <div className="mt-3 max-h-96 overflow-auto divide-y">{!filtered.length && empty}
+      {filtered.map((r,i)=><div key={i} className="flex items-center justify-between gap-3 py-3 text-sm">
+        <div className="min-w-0 break-words"><div className="text-xs text-slate-500">{r.key.replaceAll("_"," ")}</div>
+          <strong>{title(r)}</strong>
+          {r.consensus!=null && <div>{market} · {(100*r.consensus).toFixed(1)} % ({r.books})</div>}</div>
+        <div className="text-right text-xs"><b className="text-base">{r.best.price.toFixed(2)}</b> · {r.best.source}
+          {!r.best.fresh && <div className="text-amber-800">{check}</div>}
+          {Number.isFinite(r.best.at) && <div>{new Date(r.best.at).toLocaleString()}</div>}</div>
+      </div>)}
+    </div>
+  </details>
 }

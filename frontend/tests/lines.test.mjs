@@ -1,0 +1,31 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {lineBoard} from '../src/utils/lineBoard.mjs'
+const now=Date.parse('2026-12-01T10:00Z')
+const book=(key,description='A',point=90.5,market='team_totals',age=0)=>({key,last_update:new Date(now-age).toISOString(),markets:[{key:market,outcomes:['Over','Under'].map(name=>({name,description,point,price:2}))}]})
+const rows=(...bookmakers)=>lineBoard({commence_time:'2026-12-01T13:00Z',bookmakers},now)
+test('exact team, period, line and duplicate operators',()=>{
+ const r=rows(book('a'),book('b'),book('a'),book('c','B'),book('d','A',91.5),book('e','A',90.5,'team_totals_h1'))
+ assert.equal(r.length,8)
+ assert.equal(r.filter(x=>x.consensus===.5 && x.books===2).length,2)
+})
+test('unpaired, stale, refunded and unknown lines have no consensus',()=>{
+ const b=book('a');b.markets[0].outcomes.pop()
+ const r=rows(b,book('b'),book('c','A',90.5,'team_totals',22000000),book('d','A',90),book('e','A',90),book('g','A',90.5,'other'))
+ assert.ok(r.every(x=>x.consensus===null))
+ assert.equal(r.length,6)
+})
+test('best recent quote and no in-play leakage',()=>{
+ const b=book('b');b.markets[0].outcomes[0].price=2.1
+ assert.equal(rows(book('a'),b).find(x=>x.name==='Over').best.source,'b')
+ assert.deepEqual(lineBoard({commence_time:new Date(now).toISOString(),bookmakers:[b]},now),[])
+})
+test('consensus requires complete team markets, excludes MMA',()=>{
+ const match={home_team:'A',away_team:'B',sport_key:'tennis_atp',commence_time:'2026-12-01T13:00Z',
+ bookmakers:['x','y'].map(key=>({key,last_update:new Date(now).toISOString(),markets:[
+ {key:'h2h',outcomes:[{name:'A',price:1.5},{name:'B',price:3}]},
+ {key:'spreads',outcomes:[{name:'A',point:-2.5,price:2},{name:'B',point:2.5,price:2}]}]}))}
+ assert.equal(lineBoard(match,now).filter(r=>r.books===2).length,4)
+ assert.equal(lineBoard({...match,sport_key:'soccer_epl'},now).find(r=>r.key==='h2h').consensus,null)
+ assert.deepEqual(lineBoard({...match,sport_key:'mma_mixed_martial_arts'},now),[])
+})
