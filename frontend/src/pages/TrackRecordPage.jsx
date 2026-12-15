@@ -24,7 +24,7 @@ function resultForDisplay(row) {
   const winner=outcome.choices.find(c=>c?.status==="won" && typeof c.pick==="string" &&
     c.pick.trim() && c.market && Number.isFinite(Number(c.odds)) && Number(c.odds)>1);
   if (!winner) return row;
-  return {...row,pick:winner.pick,market:winner.market,odds:Number(winner.odds),
+  return {...row,pick:winner.pick,market:winner.market,market_label:null,market_key:winner.market,odds:Number(winner.odds),
     pick_odds:Number(winner.odds),status:"won",won:true,label:null,confidence:null,
     profit_xof:null,retrospectiveWinner:true};
 }
