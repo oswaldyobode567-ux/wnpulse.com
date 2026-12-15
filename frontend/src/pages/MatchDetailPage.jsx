@@ -1,4 +1,4 @@
-import { lineBoard } from "@/utils/lineBoard.mjs";
+import { lineBoard, pricedForecasts } from "@/utils/lineBoard.mjs";
 import { MatchInsights, TeamBadge, badgeUrl, badgeUrls, MediaCredits, MarketQuotes, PredictionEvidence, MultiMarketBoard, marketWinProbability, matchMarketOverview } from "@/components/MatchCard";
 import { useMemo, useEffect, useRef, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
@@ -230,6 +230,7 @@ export default function MatchDetailPage() {
         </nav>
         <div className="wp-detail-grid"><aside className="wp-detail-pick scroll-mt-24" id="match-prediction">
 
+        {!locked && <ModelPrices match={data} language={i18n.language}/>}
         {!locked && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary" data-overview-mode={overview.mode}>
           <h2 className="mb-3 text-sm font-extrabold text-slate-700">{overviewCopy[0]}</h2>
           {overview.mode !== "current" && <p className="mb-3 text-xs text-slate-600">{preview.length ? overviewCopy[2] : overviewCopy[3]}</p>}
@@ -818,4 +819,39 @@ function ReceivedMarkets({match,language}) {
       </div>)}
     </div>
   </details>
+}
+
+function ModelPrices({match,language}) {
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30000);return ()=>clearInterval(timer)},[]);
+  const rows=useMemo(()=>pricedForecasts(match,now),[match,now]);
+  if(!rows.length) return null;
+  const [title,warning,more,market,games,refund]=({
+    fr:["Estimations WNPulse avec cote","Modèle expérimental. Les scénarios d’un même match peuvent être liés. Vérifie la cote avant de jouer.","Autres lignes","Marché","matchs minimum par équipe","Remboursement"],
+    en:["WNPulse estimates with odds","Experimental model. Outcomes can be correlated. Check the latest price.","Other lines","Market","minimum games per team","Refund"],
+    es:["Estimaciones WNPulse con cuota","Modelo experimental. Los resultados pueden estar relacionados. Verifica la cuota.","Otras líneas","Mercado","partidos mínimos por equipo","Reembolso"],
+    pt:["Estimativas WNPulse com odds","Modelo experimental. Os resultados podem estar relacionados. Verifica a odd.","Outras linhas","Mercado","jogos mínimos por equipa","Reembolso"],
+    de:["WNPulse mit Quoten","Experimentelles Modell. Ergebnisse können zusammenhängen. Quote prüfen.","Mehr Linien","Markt","Spiele mindestens pro Team","Rückzahlung"],
+    ar:["تقديرات WNPulse مع الأسعار","نموذج تجريبي وقد ترتبط النتائج ببعضها. تحقق من السعر.","خيارات أخرى","السوق","مباريات على الأقل لكل فريق","استرداد"]
+  })[language] || ["WNPulse","Experimental model","More","Market","games per team","Refund"];
+  const families=new Set(),top=[],others=[];
+  for(const entry of rows){
+    const k=entry.forecast.market;
+    if(top.length<3 && !families.has(k)){top.push(entry);families.add(k)}
+    else others.push(entry);
+  }
+  const render=({forecast:r,prob,offer:o},i)=><div key={i} className="flex items-start justify-between gap-3 border-t border-orange-100 py-3 text-sm">
+    <div className="min-w-0 break-words"><b>{r.pick}</b>
+      <div className="text-xs text-slate-600">{o.best.source} · {new Date(o.best.at).toLocaleString()}</div>
+      {r.evidence_team_games>0 && <div className="text-xs text-slate-500">{r.evidence_team_games} {games}</div>}
+      {r.push_probability>0 && <div className="text-xs">{refund} · {r.push_probability}%</div>}
+    </div>
+    <div className="shrink-0 text-right"><strong className="text-base text-orange-800">{prob.toFixed(1)} %</strong> · × {o.best.price.toFixed(2)}
+      {o.consensus!=null && <p className="text-xs text-slate-600">{market} · {(100*o.consensus).toFixed(1)} %</p>}</div>
+  </div>;
+  return <section className="mb-4 rounded-2xl border border-orange-200 bg-white p-4 text-slate-900">
+    <h2 className="font-bold">{title}</h2><p className="mb-2 text-xs text-slate-600">{warning}</p>
+    {top.map(render)}
+    {!!others.length && <details><summary className="cursor-pointer text-sm font-bold">{more} ({others.length})</summary><div className="max-h-80 overflow-auto">{others.map(render)}</div></details>}
+  </section>;
 }
