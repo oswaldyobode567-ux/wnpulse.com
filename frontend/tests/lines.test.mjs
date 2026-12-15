@@ -20,3 +20,12 @@ test('best recent quote and no in-play leakage',()=>{
  assert.equal(rows(book('a'),b).find(x=>x.name==='Over').best.source,'b')
  assert.deepEqual(lineBoard({commence_time:new Date(now).toISOString(),bookmakers:[b]},now),[])
 })
+test('consensus requires complete team markets, excludes MMA',()=>{
+ const match={home_team:'A',away_team:'B',sport_key:'tennis_atp',commence_time:'2026-12-01T13:00Z',
+ bookmakers:['x','y'].map(key=>({key,last_update:new Date(now).toISOString(),markets:[
+ {key:'h2h',outcomes:[{name:'A',price:1.5},{name:'B',price:3}]},
+ {key:'spreads',outcomes:[{name:'A',point:-2.5,price:2},{name:'B',point:2.5,price:2}]}]}))}
+ assert.equal(lineBoard(match,now).filter(r=>r.books===2).length,4)
+ assert.equal(lineBoard({...match,sport_key:'soccer_epl'},now).find(r=>r.key==='h2h').consensus,null)
+ assert.deepEqual(lineBoard({...match,sport_key:'mma_mixed_martial_arts'},now),[])
+})
