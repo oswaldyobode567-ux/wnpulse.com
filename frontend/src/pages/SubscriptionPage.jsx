@@ -303,6 +303,7 @@ export default function SubscriptionPage() {
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain touch-pan-y px-4 sm:px-5 py-3 sm:py-5 pb-8 [-webkit-overflow-scrolling:touch]">
               {paymentCountryField("subscription-modal-country")}
+              {!detectingCountry && !countryLoading && paymentConfig?.fedapay_enabled && <NetworkAdvice country={country} language={i18n.language || i18n.locale}/>}
               <div className="my-3"><PaymentHelp i18n={i18n} /></div>
               {isEurope && <div className="my-4">{europePaymentNotice}</div>}
               {country && !isEurope && !paymentConfig && <p role="status" className="my-3 text-sm text-slate-600">
@@ -486,4 +487,18 @@ function PaymentReturnStatus({ refreshUser }) {
       : <Button type="button" variant="outline" className="mt-2" disabled={state === "checking"} onClick={() => setRetry(v => v + 1)}>{i18n.t("Vérifier à nouveau")}</Button>}
     {state === "declined" && <Link replace to="/app/abonnement" className="ms-3 inline-flex min-h-11 items-center font-bold text-orange-700">{i18n.t("Retour à l’offre")} →</Link>}
   </section>;
+}
+
+function NetworkAdvice({country,language}) {
+  const copy = {
+    fr:["En Côte d’Ivoire, des difficultés ont été signalées avec Wave et Orange Money. Privilégie MTN Mobile Money si FedaPay le propose.","Au Sénégal, choisis parmi les moyens affichés par FedaPay, par exemple Wave ou Orange Money si disponibles.","Au Bénin, tu peux privilégier MTN Mobile Money si disponible.","Si ton compte a été débité, contacte le support avec ta référence avant de réessayer."],
+    en:["In Côte d’Ivoire, issues have been reported with Wave and Orange Money. Prefer MTN Mobile Money if offered.","In Senegal, choose an available option such as Wave or Orange Money.","In Benin, consider MTN Mobile Money if offered.","If charged, contact support with your reference before trying again."],
+    es:["En Costa de Marfil se han comunicado problemas con Wave y Orange Money. Usa MTN Mobile Money si está disponible.","En Senegal, elige una opción disponible como Wave u Orange Money.","En Benín, puedes usar MTN Mobile Money si está disponible.","Si ya se realizó el cobro, contacta con soporte con tu referencia antes de reintentar."],
+    pt:["Na Costa do Marfim foram relatadas falhas com Wave e Orange Money. Prefira MTN Mobile Money se disponível.","No Senegal, escolha uma opção disponível como Wave ou Orange Money.","No Benim, pode usar MTN Mobile Money se disponível.","Se houve débito, contacte o suporte com a referência antes de tentar novamente."],
+    de:["In der Elfenbeinküste wurden Probleme mit Wave und Orange Money gemeldet. Nutze möglichst MTN Mobile Money.","Wähle im Senegal eine verfügbare Option wie Wave oder Orange Money.","In Benin kannst du MTN Mobile Money nutzen, falls verfügbar.","Bei erfolgter Abbuchung kontaktiere vor einem erneuten Versuch den Support mit deiner Referenz."],
+    ar:["أُبلغ عن مشاكل مع Wave وOrange Money في ساحل العاج. يُفضّل استخدام MTN Mobile Money إن توفر.","في السنغال اختر وسيلة متاحة مثل Wave أو Orange Money.","في بنين يمكنك استخدام MTN Mobile Money إن توفر.","إذا خُصم المبلغ، تواصل مع الدعم برقم العملية قبل إعادة المحاولة."]
+  };
+  const i=["CI","SN","BJ"].indexOf(country);
+  const words=copy[String(language).split("-")[0]] || copy.fr;
+  return i<0 ? null : <p role="status" className="my-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-5 text-amber-950">{words[i]} <strong>{words[3]}</strong></p>;
 }
