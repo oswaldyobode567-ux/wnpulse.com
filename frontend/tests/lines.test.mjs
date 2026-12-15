@@ -39,3 +39,16 @@ test('model first with a single exact quote, never substitutes team, period or l
  m.prediction.locked=true
  assert.equal(pricedForecasts(m,now).length,0)
 })
+import {leadForecasts} from '../src/utils/lineBoard.mjs'
+test('keep legacy ranking when independent evidence, probability or price is weak',()=>{
+ const r={market:'team_totals',pick:'A Under 90.5',pick_raw:'Under',pick_point:90.5,team:'A',estimated_win_probability:70,probability_source:'observed_score_scenarios_pilot',selection_available:true}
+ const m={commence_time:'2026-12-01T13:00Z',sport_key:'basketball_nba',bookmakers:[book('x')],prediction:{recommendations:[{pick:'original'}],multi_market:{analysis:[r]}}}
+ assert.equal(leadForecasts(m,now).length,1)
+ for(const change of [{estimated_win_probability:69.99},{evidence_team_games:5},{evidence_level:'insufficient'},{selection_available:false}]){
+   const data={...m,prediction:{...m.prediction,multi_market:{analysis:[{...r,...change}]}}}
+   assert.equal(leadForecasts(data,now).length,0)
+ }
+ m.bookmakers[0].markets[0].outcomes[1].price=1.1
+ assert.equal(leadForecasts(m,now).length,0)
+ assert.deepEqual(m.prediction.recommendations,[{pick:'original'}])
+})
