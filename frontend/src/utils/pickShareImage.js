@@ -1,4 +1,4 @@
-const BADGE = /^https:\/\/(?:media(?:-1)?\.api-sports\.io\/(?:[a-z]+\/)?teams\/\d+\.png|crests\.football-data\.org\/[\w-]+\.png)$/i;
+const BADGE = /^https:\/\/(?:media(?:-1)?\.api-sports\.io\/(?:[a-z-]+\/)?teams\/\d+\.png|crests\.football-data\.org\/[\w-]+\.png)$/i;
 
 function loadBadge(source) {
   if (!BADGE.test(source || "")) return Promise.resolve(null);

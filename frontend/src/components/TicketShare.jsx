@@ -29,7 +29,7 @@ function safeBadge(leg, media, side) {
     ...(Array.isArray(item?.[`${side}_image_candidates`]) ? item[`${side}_image_candidates`] : []),
   ]);
   return candidates.find(url => typeof url === "string" &&
-    /^https:\/\/(?:media(?:-1)?\.api-sports\.io\/(?:[a-z]+\/)?teams\/[0-9]+\.png|crests\.football-data\.org\/[a-zA-Z0-9_-]+\.png)$/.test(url));
+    /^https:\/\/(?:media(?:-1)?\.api-sports\.io\/(?:[a-z-]+\/)?teams\/[0-9]+\.png|crests\.football-data\.org\/[a-zA-Z0-9_-]+\.png)$/.test(url));
 }
 
 async function posterBadges(legs) {
