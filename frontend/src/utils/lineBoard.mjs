@@ -3,7 +3,7 @@ export function lineBoard(match, now = Date.now()) {
   const groups = new Map()
   const list = a => Array.isArray(a) ? a : []
   const start = Date.parse(match?.commence_time)
-  if (!(start > now) || match.is_live || match.is_finished) return []
+  if (/^mma(?:_|$)/i.test(match?.sport_key || '') || /^mma$/i.test(match?.sport || '') || !(start > now) || match.is_live || match.is_finished) return []
   for (const book of list(match.bookmakers)) {
     const source = book?.title || book?.key
     if (!source) continue
@@ -25,17 +25,28 @@ export function lineBoard(match, now = Date.now()) {
         const previous = row.offers.get(bid)
         const offer = {price,source,at,fresh}
         if (!previous || (fresh && !previous.fresh) || (fresh === previous.fresh && (at||0) > (previous.at||0))) row.offers.set(bid,offer)
-        // Only standard half-lines have no integer refund or split-stake contract.
-        if (fresh && /^(alternate_)?(team_)?totals(_(h[12]|q[1-4]|p[1-3]))?$/.test(key)
-          && (!key.includes('team_') || !!team) && typeof line==='number' && line%1===0.5) {
-          const pair = JSON.stringify([team,line,o.period,o.description,o.participant])
-          if (!pairs.has(pair)) pairs.set(pair,[])
-          pairs.get(pair).push([o.name,offer])
-        }
+        if (!fresh) continue
+        const half=typeof line==='number' && Math.abs(line%1)===0.5
+        const winner=/^h2h(_(h[12]|q[1-4]|p[1-3]|3_way))?$/.test(key) && line===null
+        const spread=/^(alternate_)?spreads(_(h[12]|q[1-4]|p[1-3]))?$/.test(key) && half
+        const total=half && line>0 && ['Over','Under'].includes(o.name) &&
+          (!key.includes('team_') || !!team) && (!/^(player|batter|pitcher)_/.test(key) || !!team)
+        if (!winner && !spread && !total) continue
+        const signed=spread && o.name===match.away_team ? -line : line
+        const pair = JSON.stringify([team,signed,o.period,o.description,o.participant])
+        if (!pairs.has(pair)) pairs.set(pair,[])
+        pairs.get(pair).push([o.name,offer,line])
       }
       for (const pair of pairs.values()) {
-        const sides = new Map(pair)
-        if (pair.length!==2 || !sides.has('Over') || !sides.has('Under')) continue
+        const sides = new Map(pair.map(([name,offer])=>[name,offer]))
+        if (pair.length!==sides.size) continue
+        const teams=match.home_team && match.away_team && match.home_team!==match.away_team &&
+          sides.has(match.home_team) && sides.has(match.away_team)
+        const three=pair.length===3 && sides.has('Draw')
+        if (key.startsWith('h2h')) {
+          const needsDraw=key.includes('3_way') || /^soccer/.test(match.sport_key||'')
+          if (!teams || !(three || (!needsDraw && pair.length===2 && /^(basketball|tennis|baseball|volleyball|icehockey)(_|$)/.test(match.sport_key||'') && key==='h2h'))) continue
+        } else if (pair.length!==2 || !(teams || (sides.has('Over') && sides.has('Under')))) continue
         const sum = pair.reduce((a,[,o])=>a+1/o.price,0)
         for (const [,o] of pair) o.p=1/o.price/sum
       }
