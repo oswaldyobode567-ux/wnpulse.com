@@ -1345,6 +1345,34 @@ def _parse_fixture_statistics(game, payload, observed_at):
     return row
 
 
+def _confirmed_elevens(rows, mapping, now):
+    if not isinstance(rows, list) or len(rows) != 2:
+        return None
+    teams = {}
+    seen = set()
+    for entry in rows:
+        if not isinstance(entry, dict) or not isinstance(entry.get('team'), dict):
+            return None
+        uid = entry['team'].get('id')
+        if uid not in (mapping['home_id'],mapping['away_id']) or uid in teams:
+            return None
+        players = entry.get('startXI')
+        if not isinstance(players, list) or len(players) != 11:
+            return None
+        names = []
+        for item in players:
+            p = item.get('player') if isinstance(item, dict) else None
+            if not isinstance(p, dict) or not isinstance(p.get('id'), int) or p['id'] <= 0 or p['id'] in seen:
+                return None
+            if not isinstance(p.get('name'),str) or not p['name'].strip():
+                return None
+            seen.add(p['id'])
+            names.append(p['name'].strip())
+        teams[uid] = names
+    return {'home':teams[mapping['home_id']], 'away':teams[mapping['away_id']],
+            'fixture_id':mapping['fixture_id'], 'checked_at':now.isoformat()}
+
+
 async def refresh_detailed_football(db, matches):
     if not API_SPORTS_KEY:return {'status':'key_missing'}
     if os.environ.get('WNPULSE_DETAILED_STATS_ENABLED','true').lower() in ('0','false','no'):return {'status':'disabled'}
@@ -1375,8 +1403,10 @@ async def refresh_detailed_football(db, matches):
         if rows is not None:
             await db.stats_cache.update_one({'_id':key},{'$set':{'data':rows,'checked_at':now.isoformat()}},upsert=True)
         elif used<limit:
-            await db.stats_cache.update_one({'_id':key},{'$set':{'retry_at':(now+timedelta(hours=6)).isoformat()}},upsert=True)
+            await db.stats_cache.update_one({'_id':key},{'$set':{'retry_at':(now+timedelta(hours=min(6,hours))).isoformat()}},upsert=True)
         return rows if rows is not None else doc.get('data')
+    # Prioritize the pre-kickoff window inside the existing shared request cap.
+    targets.sort(key=lambda m: _display_date(m['commence_time'])-now > timedelta(minutes=45))
     for match in targets:
         if used>=limit:break
         league=_DETAIL_LEAGUES[match['sport_key']];kickoff=_display_date(match['commence_time'])
@@ -1399,6 +1429,20 @@ async def refresh_detailed_football(db, matches):
         if str(mapping['status']) in ('CANC','ABD','PST','WO'):continue
         await db.football_detail_mappings.update_one({'_id':str(match['id'])},{'$set':{**mapping,
             'odds_match_id':str(match['id']), 'sport_key':match['sport_key'], 'mapped_at':now.isoformat()}},upsert=True)
+        if (kickoff-now <= timedelta(minutes=45) and used < limit and
+                any((s.get('coverage') or {}).get('fixtures',{}).get('lineups') is True for s in seasons)):
+            try:
+                payload=await cached_request(f"lineups:{mapping['fixture_id']}",'/fixtures/lineups',
+                    {'fixture':mapping['fixture_id']}, 1/6)
+                cache=await db.stats_cache.find_one({'_id':f"lineups:{mapping['fixture_id']}"}) or {}
+                checked=_display_date(cache.get('checked_at'))
+                lineups=_confirmed_elevens(payload,mapping,checked) if checked and now-checked<timedelta(minutes=11) else None
+                if lineups and datetime.now(timezone.utc) < kickoff:
+                    await db.football_detail_mappings.update_one(
+                        {'_id':str(match['id']),'fixture_id':mapping['fixture_id']},
+                        {'$set':{'lineups':lineups}})
+            except Exception as exc:
+                logger.warning('Lineup refresh deferred: %s',type(exc).__name__)
         pending={}
         for team_id in (mapping['home_id'],mapping['away_id']):
             games=await cached_request(f'detail_history:{league}:{season}:{team_id}','/fixtures',
@@ -1503,7 +1547,10 @@ async def detailed_football_insights(db,match):
         'sample_scope':'up_to_20_recent_matches_same_competition','count_models':models,
         'updated_at':max((r['observed_at'] for r in rows),default=None),'period':'regular_time',
         'cards_definition':'yellow_cards_only; not bookmaker booking points',
-        'referee':mapping.get('referee')}
+        'referee':mapping.get('referee'),
+        'lineups':mapping.get('lineups') if (mapping.get('lineups') or {}).get('fixture_id')==mapping.get('fixture_id')
+            and mapping.get('home_key')==_detail_team(match.get('home_team'))
+            and mapping.get('away_key')==_detail_team(match.get('away_team')) else None}
 
 
 _before_detailed_match_insights=get_match_insights
