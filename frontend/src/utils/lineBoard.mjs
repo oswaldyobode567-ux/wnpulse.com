@@ -92,3 +92,11 @@ export function pricedForecasts(match,now=Date.now()) {
   }
   return output.sort((a,b)=>b.prob-a.prob || b.offer.count-a.offer.count)
 }
+
+// Presentation threshold only, aligned with the existing engine's 70% band.
+// No blending, no changes to official pre-match selections or their grading.
+export function leadForecasts(match,now=Date.now()) {
+  return pricedForecasts(match,now).filter(({prob,offer,forecast})=>
+    prob>=70 && offer.best.price>=1.2 && forecast.evidence_level!=='insufficient' &&
+    (forecast.evidence_team_games==null || forecast.evidence_team_games>=6))
+}
