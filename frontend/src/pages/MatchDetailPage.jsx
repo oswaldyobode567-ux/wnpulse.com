@@ -1,4 +1,4 @@
-import { lineBoard, pricedForecasts } from "@/utils/lineBoard.mjs";
+import { lineBoard, leadForecasts } from "@/utils/lineBoard.mjs";
 import { MatchInsights, TeamBadge, badgeUrl, badgeUrls, MediaCredits, MarketQuotes, PredictionEvidence, MultiMarketBoard, marketWinProbability, matchMarketOverview } from "@/components/MatchCard";
 import { useMemo, useEffect, useRef, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
@@ -230,14 +230,14 @@ export default function MatchDetailPage() {
         </nav>
         <div className="wp-detail-grid"><aside className="wp-detail-pick scroll-mt-24" id="match-prediction">
 
-        {!locked && <ModelPrices match={data} language={i18n.language}/>}
         {!locked && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary" data-overview-mode={overview.mode}>
+          <ModelPrices match={data} language={i18n.language}/>
           <h2 className="mb-3 text-sm font-extrabold text-slate-700">{overviewCopy[0]}</h2>
           {overview.mode !== "current" && <p className="mb-3 text-xs text-slate-600">{preview.length ? overviewCopy[2] : overviewCopy[3]}</p>}
           {preview.map((row,index)=><div key={index} className={index ? "mt-4 border-t border-slate-100 pt-4" : ""}>
             <p className="text-xs font-bold uppercase tracking-wide text-orange-700">{overview.mode === "current" ? (index === 0 ? previewWords[0] : `${previewWords[1]} ${index + 1}`) : `${overviewCopy[1]} · ${index + 1}`}</p>
             <h2 className="mt-1 text-xl font-extrabold text-slate-900">{i18n.bet(row.pick)}</h2>
-            <div className="mt-2 grid grid-cols-2 gap-3"><Stat label={previewWords[2]} value={readableNumber(i18n,marketWinProbability(row)," %")} /><Stat label={previewWords[3]} value={row.pick_odds} mono /></div>
+            <div className="mt-2 grid grid-cols-2 gap-3"><Stat label={row.probability_source==="bookmaker_consensus" ? i18n.t("Bookmakers") : previewWords[2]} value={readableNumber(i18n,marketWinProbability(row)," %")} /><Stat label={previewWords[3]} value={row.pick_odds} mono /></div>
             <p className="mt-2 text-xs font-semibold text-slate-600">{row.best_bookmaker}{Number(row.num_books)>0 && <> · {i18n.t("Bookmakers")} : {row.num_books}</>}</p><details className="mt-2 text-sm leading-6 text-slate-600"><summary className="cursor-pointer font-semibold text-orange-700">{i18n.t("Pourquoi cette sélection ?")}</summary><p className="mt-2">{pickExplanation(i18n,row)}</p>{Number.isFinite(row.sport_probability) && <p>{i18n.t("Probabilité du modèle sportif")} : {readableNumber(i18n,row.sport_probability," %")}</p>}{Number.isFinite(row.market_probability) && <p>{i18n.t("Estimation du marché")} : {readableNumber(i18n,row.market_probability," %")}</p>}</details>{row.quote_updated_at && <PublishedQuoteDetails prediction={row} compact />}
           </div>)}
           {p.multi_market && Number.isFinite(p.multi_market.expected_home_goals) && Number.isFinite(p.multi_market.expected_away_goals) && <p className="mt-3 text-xs text-slate-600">{i18n.t(p.multi_market.metric_family && p.multi_market.metric_family !== "hockey" ? "Points attendus" : "Buts attendus")} : {data.home_team} {readableNumber(i18n,p.multi_market.expected_home_goals)} · {data.away_team} {readableNumber(i18n,p.multi_market.expected_away_goals)}</p>}
@@ -824,7 +824,7 @@ function ReceivedMarkets({match,language}) {
 function ModelPrices({match,language}) {
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30000);return ()=>clearInterval(timer)},[]);
-  const rows=useMemo(()=>pricedForecasts(match,now),[match,now]);
+  const rows=useMemo(()=>leadForecasts(match,now),[match,now]);
   if(!rows.length) return null;
   const [title,warning,more,market,games,refund]=({
     fr:["Estimations WNPulse avec cote","Modèle expérimental. Les scénarios d’un même match peuvent être liés. Vérifie la cote avant de jouer.","Autres lignes","Marché","matchs minimum par équipe","Remboursement"],
@@ -849,7 +849,7 @@ function ModelPrices({match,language}) {
     <div className="shrink-0 text-right"><strong className="text-base text-orange-800">{prob.toFixed(1)} %</strong> · × {o.best.price.toFixed(2)}
       {o.consensus!=null && <p className="text-xs text-slate-600">{market} · {(100*o.consensus).toFixed(1)} %</p>}</div>
   </div>;
-  return <section className="mb-4 rounded-2xl border border-orange-200 bg-white p-4 text-slate-900">
+  return <section className="mb-4 border-b border-orange-200 pb-2 text-slate-900">
     <h2 className="font-bold">{title}</h2><p className="mb-2 text-xs text-slate-600">{warning}</p>
     {top.map(render)}
     {!!others.length && <details><summary className="cursor-pointer text-sm font-bold">{more} ({others.length})</summary><div className="max-h-80 overflow-auto">{others.map(render)}</div></details>}
