@@ -82,3 +82,20 @@ class MontanteFallbackTests(unittest.TestCase):
         self.assertEqual(report["matched_pair_comparison"]["probability_first_pair"]["wins"],1)
         report=evaluate_selection_observations([observation],results[:2],lambda *args:None)
         self.assertEqual(report["matched_pair_comparison"]["selected"]["evaluated"],0)
+
+class ExpandedPairTests(unittest.TestCase):
+    def choose(self, prob):
+        service=MontanteService()
+        def make(i,key,p,score,book):
+            return dict(event_id=i,home_team='H'+i,away_team='A'+i,market=key,pick=key,
+                start_time='2026-12-15T20:00:00Z',model_probability=p,stability_score=80,
+                edge=.03,expected_return=.04,selection_score=score,legacy_selection_score=score,
+                verified_bookmakers=[book])
+        rows=[make('1','totals',.71,95,'A'),make('1','spreads',prob,93,'B'),
+              make('2','h2h',.72,74,'A'),make('3','h2h',.78,94,'B')]
+        with patch.object(service,'_extract_markets',lambda m:[m]),patch.object(service,'_normalize',lambda m,r:r):
+            return {r['event_id'] for r in service.select_daily_picks(rows)}
+    def test_existing_pair_can_be_improved(self):
+        self.assertEqual(self.choose(.8),{'1','3'})
+    def test_do_not_downgrade_probability_for_score(self):
+        self.assertEqual(self.choose(.65),{'1','2'})
