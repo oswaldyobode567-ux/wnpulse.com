@@ -60,3 +60,43 @@ export function lineBoard(match, now = Date.now()) {
       consensus:n>=2 ? (probs[Math.floor((n-1)/2)]+probs[Math.floor(n/2)])/2 : null}
   }).sort((a,b)=>a.key.localeCompare(b.key)||String(a.team).localeCompare(String(b.team))||a.line-b.line)
 }
+
+// Match an independent forecast only to a full-game, identical contract.
+// One named operator is sufficient to show a price. Never infer one from p.
+export function pricedForecasts(match,now=Date.now()) {
+  const p=match?.prediction
+  if (!p || p.locked || p.is_finished || p.is_live || p.analysis_snapshot?.archived) return []
+  const sources=new Set(['observed_score_scenarios_pilot','observed_tennis_form_pilot','dixon_coles_pilot','recent_form_pilot'])
+  const aliases=new Map([['alternate_spreads','spreads'],['alternate_totals','totals'],['alternate_team_totals','team_totals']])
+  const index=new Map()
+  const key=(market,name,point,team)=>JSON.stringify([market,name,point??null,team||''])
+  for (const row of lineBoard(match,now)) {
+    if (!row.best.fresh || row.period || !row.best.source) continue
+    const market=aliases.get(row.key)||row.key
+    const id=key(market,row.name,row.line,row.team)
+    if (!index.has(id) || index.get(id).best.price<row.best.price) index.set(id,row)
+  }
+  const seen=new Set(), output=[]
+  for (const list of [p.multi_market?.choices,p.multi_market?.analysis]) {
+    if (!Array.isArray(list)) continue
+    for (const r of list) {
+      if (!sources.has(r?.probability_source) || r.selection_available!==true || r.synthetic || !r.pick_raw || !r.pick) continue
+      const prob=r.estimated_win_probability
+      if (!Number.isFinite(prob) || prob<=0 || prob>=100) continue
+      const id=key(r.market,r.pick_raw,r.pick_point,r.team)
+      const offer=index.get(id)
+      if (!offer || seen.has(id)) continue
+      seen.add(id)
+      output.push({forecast:r,prob,offer})
+    }
+  }
+  return output.sort((a,b)=>b.prob-a.prob || b.offer.count-a.offer.count)
+}
+
+// Presentation threshold only, aligned with the existing engine's 70% band.
+// No blending, no changes to official pre-match selections or their grading.
+export function leadForecasts(match,now=Date.now()) {
+  return pricedForecasts(match,now).filter(({prob,offer,forecast})=>
+    prob>=70 && offer.best.price>=1.2 && forecast.evidence_level!=='insufficient' &&
+    (forecast.evidence_team_games==null || forecast.evidence_team_games>=6))
+}

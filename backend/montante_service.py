@@ -11,7 +11,7 @@ import uuid
 
 
 class MontanteService:
-    VERSION = "3.3.1"
+    VERSION = "3.4.0"
 
     def __init__(
         self,
@@ -170,25 +170,28 @@ class MontanteService:
                     a["selection_score"] + b["selection_score"]) / 2 - (2.0 if same_league else 0)
                 pairs.append((pair_score, joint_win, a, b))
             return pairs
-        pairs = compatible_pairs(pool)
-        expanded = False
-        if not pairs:
-            # Only expand when the existing policy cannot form a pair. All alternatives
-            # meet the same quality, probability, freshness and price checks.
-            expanded_pool = []
-            for event in pool:
-                rows = sorted(alternatives[event["event_id"]],key=event_rank,reverse=True)
-                seen = set()
-                for row in rows:
-                    identity=(row.get("market"),row.get("pick"),row.get("pick_point"),tuple(sorted(row["verified_bookmakers"])))
-                    if identity in seen:continue
-                    seen.add(identity)
-                    expanded_pool.append(row)
-                    if len(seen)>=4:break
-            if len(expanded_pool)>len(pool):
-                pairs=compatible_pairs(expanded_pool)
-                expanded=bool(pairs)
-        self.last_diagnostic["market_compatibility_fallback"] = expanded
+        # Search qualified lines even if a pair already exists. Keep the
+        # original leaders and cap enumeration at 160 candidates.
+        expanded_pool = []
+        leaders = {id(event) for event in pool}
+        for event in pool:
+            rows = sorted(alternatives[event["event_id"]], key=event_rank, reverse=True)
+            seen = set()
+            for row in rows:
+                identity=(row.get("market"),row.get("pick"),row.get("pick_point"),row.get("team"),
+                          tuple(sorted(row["verified_bookmakers"])))
+                if identity in seen:
+                    continue
+                seen.add(identity)
+                expanded_pool.append(row)
+                if len(seen)>=4:
+                    break
+        pairs = compatible_pairs(expanded_pool)
+        original = [r for r in pairs if id(r[2]) in leaders and id(r[3]) in leaders]
+        expanded = len(expanded_pool)>len(pool)
+        self.last_diagnostic["market_compatibility_fallback"] = bool(pairs and not original)
+        self.last_diagnostic["qualified_lines_compared"] = len(expanded_pool)
+        self.last_diagnostic["compatible_pairs"] = len(pairs)
         preferred = [
             pair for pair in pairs
             if min(pair[2]["model_probability"], pair[3]["model_probability"]) >= self.min_confidence
@@ -201,7 +204,17 @@ class MontanteService:
         if not pairs:
             self.last_diagnostic["waiting_reason"] = "Deux matchs distincts et suffisamment documentés ne sont pas disponibles."
             return []
-        _, _, a, b = max(pairs, key=lambda row: (row[0], row[1]))
+        # A new pair may displace a usable incumbent only without reducing
+        # either its quality score or its estimated chance of both wins.
+        prior = [r for r in original if min(r[2]["model_probability"],r[3]["model_probability"]) >= self.min_confidence] or original
+        if prior:
+            incumbent = max(prior,key=lambda r:(r[0],r[1]))
+            upgrades = [r for r in pairs if r[0]>=incumbent[0] and r[1]>=incumbent[1]]
+            chosen = max(upgrades,key=lambda r:(r[1],r[0]),default=incumbent)
+        else:
+            chosen = max(pairs,key=lambda r:(r[0],r[1]))
+        _, _, a, b = chosen
+        self.last_diagnostic["alternative_used"] = id(a) not in leaders or id(b) not in leaders
         baseline = max(pairs, key=lambda row: (
             .7 * min(row[2]["legacy_selection_score"], row[3]["legacy_selection_score"])
             + .15 * (row[2]["legacy_selection_score"] + row[3]["legacy_selection_score"]), row[1]))
@@ -214,7 +227,7 @@ class MontanteService:
         self.last_observation["probability_first_pair"] = self._clone(list(challenger[2:]))
         # The reporting endpoint already retrieves outcomes for saved contenders.
         # Keep challenger selections in that bounded list even outside the top 20.
-        contenders = list(challenger[2:]) + self.last_observation["contenders"]
+        contenders = selected + list(challenger[2:]) + list(baseline[2:]) + self.last_observation["contenders"]
         seen = set()
         unique = []
         for row in contenders:

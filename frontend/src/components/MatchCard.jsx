@@ -812,8 +812,9 @@ export function MatchInsights({ match }) {
     pt:["Adversários comuns","Amostra recente verificada; comparações indiretas não preveem o resultado.","Nenhum adversário comum nesta amostra."],
     de:["Gemeinsame Gegner","Verifizierte Stichprobe; indirekte Vergleiche sagen das Ergebnis nicht voraus.","Keine gemeinsamen Gegner in dieser Stichprobe."]
   })[i18n.language] || ["Common opponents","Verified recent sample; indirect comparisons do not predict the outcome.","No common opponent identified in this sample."];
+  const starters=data?.detailed_statistics?.lineups;
   const detailedReady = data?.detailed_statistics?.status === "ready";
-  if ((error || (data && data.status !== "ready")) && !detailedReady) return user?.is_admin ? <button type="button" className="mb-4 text-xs text-slate-500 underline" onClick={()=>setRetry(v=>v+1)}>{words[22]} · Stats</button> : null;
+  if ((error || (data && data.status !== "ready")) && !detailedReady && !starters) return user?.is_admin ? <button type="button" className="mb-4 text-xs text-slate-500 underline" onClick={()=>setRetry(v=>v+1)}>{words[22]} · Stats</button> : null;
   return <section id="match-insights" dir={i18n.direction} className="mb-6 min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" data-testid="match-insights">
     <header className="border-b border-slate-100 bg-gradient-to-r from-orange-50 to-white p-4 sm:p-6"><p className="text-xs font-bold uppercase tracking-wider text-orange-700">WinPulse · Stats</p><h2 className="mt-1 font-heading text-xl font-extrabold text-slate-900 sm:text-2xl">{words[0]}</h2><p className="mt-2 text-sm leading-6 text-slate-600">{words[1]}</p></header>
     {error ? <div role="alert" className="p-5 text-sm leading-6 text-slate-600">{words[34]}<button type="button" onClick={()=>setRetry(v=>v+1)} className="mt-3 block min-h-11 rounded-xl border px-4 font-bold text-orange-700">{words[22]}</button></div> : !data ? <p role="status" className="p-6 text-sm text-slate-500">{words[23]}</p> : data.status !== "ready" ? <p className="px-4 py-3 text-xs text-slate-500">{words[24]}</p> : <>
@@ -838,6 +839,12 @@ export function MatchInsights({ match }) {
         <p className="mt-4 rounded-xl bg-orange-50 p-3 text-xs leading-5 text-orange-900">{words[27]}</p><details className="mt-4 border-t border-slate-100 pt-3 text-xs text-slate-500"><summary className="cursor-pointer">{i18n.t("Méthodologie")}</summary><p>{words[33]}</p>{user?.is_admin && <p>{words[29]} : {date(data.updated_at)} · {words[28]} : {data.source}</p>}</details>
       </div>
     </>}
+    {starters && <details className="border-t p-4 text-sm">
+      <summary className="cursor-pointer font-bold">{({fr:"Titulaires",es:"Titulares",de:"Startelf",pt:"Titulares",ar:"التشكيلة الأساسية"})[i18n.language] || "Starting lineups"} · API-Football · {date(starters.checked_at)}</summary>
+      <div className="mt-3 grid gap-4 sm:grid-cols-2">{["home","away"].map(side=><div key={side}>
+        <strong>{match[side+"_team"]}</strong><p className="mt-1 leading-6">{starters[side].join(" · ")}</p>
+      </div>)}</div>
+    </details>}
     {detailedReady && <DetailedFootballStats stats={data.detailed_statistics} match={match} />}
   </section>;
 }
