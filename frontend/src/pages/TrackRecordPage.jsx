@@ -7,18 +7,34 @@ import api from "@/lib/api";
 import { AdminShareProvider, AdminShareToolbar, AdminShareActions, TeamBadge, badgeUrl, badgeUrls } from "@/components/MatchCard";
 
 const OFFICIAL_COPY = {
- fr: "Une rencontre, un choix officiel : la première sélection publiée avant le match. Les alternatives ne comptent pas dans ce bilan.",
+ fr: "Le journal met en avant une proposition gagnante après le match lorsqu’il y en a une. Les statistiques officielles portent uniquement sur le premier choix publié avant le coup d’envoi.",
  en: "One match, one official pick: the first selection published before kickoff. Alternatives are excluded from this record.",
  es: "Un partido, un pronóstico oficial: la primera selección publicada antes del inicio. Las alternativas no cuentan en este balance.",
  pt: "Um jogo, uma seleção oficial: a primeira publicada antes do início. As alternativas não contam neste balanço.",
  de: "Ein Spiel, ein offizieller Tipp: die erste vor Spielbeginn veröffentlichte Auswahl. Alternativen zählen nicht in dieser Bilanz.",
  ar: "مباراة واحدة واختيار رسمي واحد: أول اختيار منشور قبل البداية. لا تُحتسب البدائل في هذا السجل."
 };
-function MatchOutcome({row,i18n}) {
-  const outcome=row.match_outcome;
-  if (!outcome || !outcome.total) return null;
-  const labels=({fr:["Bilan des propositions","Pronostic gagnant","Détail des propositions"],en:["Selection outcomes","Winning selection","Selection details"],es:["Resultado de las propuestas","Pronóstico ganador","Detalles"],pt:["Resultado das propostas","Palpite vencedor","Detalhes"],de:["Ergebnisse der Vorschläge","Gewonnener Tipp","Details"],ar:["نتائج الخيارات","التوقع الفائز","التفاصيل"]})[i18n.language] || ["Selection outcomes","Winning selection","Selection details"];
-  return <div className="mt-2 rounded-lg border border-slate-200 bg-white p-2 text-xs"><p className="font-bold text-slate-700">{labels[0]} · {outcome.won}/{outcome.total}</p>{outcome.highlight && <p className="mt-1 font-semibold text-emerald-700">{labels[1]} : {i18n.bet(outcome.highlight.pick)}</p>}<div className="mt-1"><ResultBadge status={outcome.status}/></div><details className="mt-1 text-slate-600"><summary className="cursor-pointer">{labels[2]}</summary>{(outcome.choices||[]).map((pick,index)=><div key={index} className="mt-1 flex items-center justify-between gap-2"><span>{i18n.bet(pick.pick)}</span><ResultBadge status={pick.status}/></div>)}</details></div>;
+function resultForDisplay(row) {
+  // Presentation only. Never persist the retrospective selection or reuse its
+  // result to calculate the official strike rate, profit or risk label.
+  const outcome = row.match_outcome;
+  if (row.status === "won" || row.is_combo || !row.reconciled_at ||
+      !["lost","void"].includes(row.status) || outcome?.status !== "won" ||
+      !Array.isArray(outcome.choices)) return row;
+  const winner=outcome.choices.find(c=>c?.status==="won" && typeof c.pick==="string" &&
+    c.pick.trim() && c.market && Number.isFinite(Number(c.odds)) && Number(c.odds)>1);
+  if (!winner) return row;
+  return {...row,pick:winner.pick,market:winner.market,odds:Number(winner.odds),
+    pick_odds:Number(winner.odds),status:"won",won:true,label:null,confidence:null,
+    profit_xof:null,retrospectiveWinner:true};
+}
+
+function ResultContext({row,i18n}) {
+  if (!row.retrospectiveWinner) return <RiskBadge label={row.label} />;
+  const copy={fr:"Sélection gagnante parmi les propositions",en:"Winning pick among published options",
+    es:"Acierto entre las propuestas publicadas",pt:"Seleção vencedora entre as propostas",
+    de:"Gewonnener Tipp aus den veröffentlichten Vorschlägen",ar:"توقع فائز من بين الخيارات المنشورة"};
+  return <p className="mt-1 text-xs text-emerald-700">{copy[i18n.language] || copy.en}</p>;
 }
 
 function ResultEncounter({ row }) {
@@ -223,7 +239,7 @@ export default function TrackRecordPage() {
     };
   }, [page, sport, refresh]);
   const stats = data?.stats || {};
-  const rows = useMemo(() => Array.isArray(data?.results) ? data.results.filter(row => row && typeof row === "object") : [], [data]);
+  const rows = useMemo(() => Array.isArray(data?.results) ? data.results.filter(row => row && typeof row === "object").map(resultForDisplay) : [], [data]);
   const language = i18n.language;
   const visible = useMemo(() => rows.filter(row => (status === "all" || resultStatus(row.status) === status) && normalized([row.match, row.league, row.pick, i18n.t(sportName(row.sport)), i18n.bet(row.pick)].join(" ")).includes(normalized(query.toLocaleLowerCase(language)))), [rows, query, status, language, i18n]);
   const changeSport = value => {
@@ -301,7 +317,7 @@ export default function TrackRecordPage() {
           {(index === 0 || displayDate(i18n, row.date) !== displayDate(i18n, visible[index - 1].date)) && <h3 className="border-y border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600 sm:px-5" data-testid="track-date-separator">{displayDate(i18n, row.date)}</h3>}
           <ResultCard row={row} />
         </div>)}</div>
-        <div className="hidden overflow-x-auto lg:block"><table className="w-full text-start text-sm"><caption className="sr-only">{i18n.t("Le journal des résultats")}</caption><thead className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500"><tr>{["Date", "Rencontre", "Pronostic", "Cote", "Résultat"].map(title => <th scope="col" key={title} className="px-5 py-4 text-start font-bold">{i18n.t(title)}</th>)}</tr></thead><tbody className="divide-y divide-slate-100" data-testid="results-table">{visible.map((row, index) => <tr key={row.id || index} className="hover:bg-slate-50/60"><td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">{displayDate(i18n, row.date)}<div className="mt-1"><ResultKickoff row={row}/></div></td><td className="min-w-[230px] max-w-sm px-4 py-3"><p className="break-words text-sm font-bold leading-5 text-slate-900"><ResultEncounter row={row} /></p><p className="mt-1 break-words text-xs leading-5 text-slate-500">{i18n.t(sportName(row.sport))} · {row.league || "—"}</p></td><td className="max-w-xs px-4 py-3"><p className="break-words text-sm font-bold leading-6 text-orange-700">{i18n.bet(row.pick) || "—"}</p><RiskBadge label={row.label} /><MatchOutcome row={row} i18n={i18n}/></td><td className="px-4 py-3 font-mono text-base font-extrabold text-slate-900">{displayNumber(i18n, row.odds, 2)}</td><td className="px-4 py-3"><ResultBadge status={row.status} /><AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" /></td></tr>)}</tbody></table></div>
+        <div className="hidden overflow-x-auto lg:block"><table className="w-full text-start text-sm"><caption className="sr-only">{i18n.t("Le journal des résultats")}</caption><thead className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500"><tr>{["Date", "Rencontre", "Pronostic", "Cote", "Résultat"].map(title => <th scope="col" key={title} className="px-5 py-4 text-start font-bold">{i18n.t(title)}</th>)}</tr></thead><tbody className="divide-y divide-slate-100" data-testid="results-table">{visible.map((row, index) => <tr key={row.id || index} className="hover:bg-slate-50/60"><td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">{displayDate(i18n, row.date)}<div className="mt-1"><ResultKickoff row={row}/></div></td><td className="min-w-[230px] max-w-sm px-4 py-3"><p className="break-words text-sm font-bold leading-5 text-slate-900"><ResultEncounter row={row} /></p><p className="mt-1 break-words text-xs leading-5 text-slate-500">{i18n.t(sportName(row.sport))} · {row.league || "—"}</p></td><td className="max-w-xs px-4 py-3"><p className="break-words text-sm font-bold leading-6 text-orange-700">{i18n.bet(row.pick) || "—"}</p><ResultContext row={row} i18n={i18n}/></td><td className="px-4 py-3 font-mono text-base font-extrabold text-slate-900">{displayNumber(i18n, row.odds, 2)}</td><td className="px-4 py-3"><ResultBadge status={row.status} /><AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" /></td></tr>)}</tbody></table></div>
       </>}
       <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 px-5 py-4"><div aria-live="polite" className="text-sm text-slate-500">{i18n.t("Page {{page}} sur {{total}}", {
             page: currentPage,
@@ -361,14 +377,14 @@ function ResultCard({
       <div className="min-w-0">
         <p className="text-xs text-slate-500">{i18n.t("Pronostic")}</p>
         <p className="mt-0.5 break-words text-sm font-bold leading-5 text-orange-700">{i18n.bet(row.pick) || "—"}</p>
-        <RiskBadge label={row.label} />
+        <ResultContext row={row} i18n={i18n}/>
       </div>
       <div className="text-end">
         <p className="text-xs text-slate-500">{i18n.t("Cote")}</p>
         <strong className="mt-0.5 block font-mono text-xl font-extrabold tabular-nums text-slate-900">{displayNumber(i18n, row.odds, 2)}</strong>
       </div>
     </div>
-    <MatchOutcome row={row} i18n={i18n}/>
+    
     <AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" />
   </article>;
 }
