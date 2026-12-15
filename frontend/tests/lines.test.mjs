@@ -29,3 +29,13 @@ test('consensus requires complete team markets, excludes MMA',()=>{
  assert.equal(lineBoard({...match,sport_key:'soccer_epl'},now).find(r=>r.key==='h2h').consensus,null)
  assert.deepEqual(lineBoard({...match,sport_key:'mma_mixed_martial_arts'},now),[])
 })
+import {pricedForecasts} from '../src/utils/lineBoard.mjs'
+test('model first with a single exact quote, never substitutes team, period or line',()=>{
+ const r={market:'team_totals',pick:'A +90.5',pick_raw:'Over',pick_point:90.5,team:'A',estimated_win_probability:72,probability_source:'observed_score_scenarios_pilot',selection_available:true}
+ const m={commence_time:'2026-12-01T13:00Z',sport_key:'basketball_nba',prediction:{multi_market:{analysis:[r,{...r,estimated_win_probability:98,probability_source:'bookmaker_consensus'}]}}}
+ for(const bad of [book('x','B'),book('x','A',91.5),book('x','A',90.5,'team_totals_h1'),book('x','A',90.5,'team_totals',23000000)]) assert.equal(pricedForecasts({...m,bookmakers:[bad]},now).length,0)
+ m.bookmakers=[book('x','A',90.5,'alternate_team_totals')]
+ assert.deepEqual(pricedForecasts(m,now).map(x=>x.prob),[72])
+ m.prediction.locked=true
+ assert.equal(pricedForecasts(m,now).length,0)
+})
