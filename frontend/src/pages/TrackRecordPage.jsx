@@ -30,7 +30,19 @@ function resultForDisplay(row) {
 }
 
 function ResultContext({row,i18n,isAdmin}) {
-  if (!row.retrospectiveWinner) return isAdmin ? <RiskBadge label={row.label} /> : null;
+  if (!row.retrospectiveWinner) {
+    const notes = ({
+      fr:["Choix officiel perdu · alternatives non vérifiables","Choix officiel perdu · certaines alternatives non vérifiables","Les alternatives vérifiées n’ont pas gagné"],
+      en:["Official pick lost · alternatives cannot be verified","Official pick lost · some alternatives cannot be verified","Verified alternatives did not win"],
+      es:["Pronóstico oficial perdido · alternativas no verificables","Pronóstico oficial perdido · algunas alternativas no verificables","Las alternativas verificadas no ganaron"],
+      pt:["Palpite oficial perdido · alternativas não verificáveis","Palpite oficial perdido · algumas alternativas não verificáveis","As alternativas verificadas não ganharam"],
+      de:["Offizieller Tipp verloren · Alternativen nicht überprüfbar","Offizieller Tipp verloren · einige Alternativen nicht überprüfbar","Geprüfte Alternativen haben nicht gewonnen"],
+      ar:["خسر الاختيار الرسمي · البدائل غير قابلة للتحقق","خسر الاختيار الرسمي · بعض البدائل غير قابلة للتحقق","لم تفز البدائل التي تم التحقق منها"]
+    })[i18n.language] || ["Official pick lost · alternatives cannot be verified","Official pick lost · some alternatives cannot be verified","Verified alternatives did not win"];
+    const outcome=row.match_outcome;
+    const note=row.status==="lost" ? notes[!outcome?.total ? 0 : outcome.pending>0 ? 1 : 2] : null;
+    return <>{isAdmin && <RiskBadge label={row.label}/>} {note && <p className="mt-1 text-[11px] text-slate-600">{note}</p>}</>;
+  }
   const copy=SUMMARY_COPY[i18n.language] || SUMMARY_COPY.en;
   return <p className="mt-1 text-[11px] font-medium text-slate-600">{copy[4]}</p>;
 }
