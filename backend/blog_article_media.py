@@ -2,7 +2,7 @@
 import os
 import re
 import unicodedata
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 # Existing WinPulse crest provider. Match whole, unambiguous aliases in a headline.
 CLUBS = {
@@ -71,10 +71,28 @@ ARCHIVES = {
 }
 ARTICLE_PHOTO_KEYS = frozenset(photo[0] for photo in ARCHIVES.values())
 
+# Verified Wikimedia Commons files, not photographs of the current event.
+# Use an archive only when the headline identifies one unambiguous club.
+SINGLE_CLUB_ARCHIVES = {
+    "Arsenal": ("London_Emirates_Stadium_arsenal.jpg", "Archives : Emirates Stadium, octobre 2022", "Arne Müseler / arne-mueseler.com", "3.0"),
+    "Liverpool": ("Liverpool_anfield_road_stadium.jpg", "Archives : Anfield, juillet 2023", "Arne Müseler / arne-mueseler.com", "3.0"),
+    "Real Madrid": ("Santiago_Bernabeu_Stadium.jpg", "Archives : Santiago Bernabéu, janvier 2015 (avant rénovation)", "Acruz319", "4.0"),
+}
+
 def archive_photo(subjects):
-    photo = ARCHIVES.get(tuple(subject["name"] for subject in subjects))
+    names = tuple(subject["name"] for subject in subjects)
+    photo = ARCHIVES.get(names)
     if not photo:
-        return None
+        single = SINGLE_CLUB_ARCHIVES.get(names[0]) if len(names) == 1 else None
+        if not single:
+            return None
+        filename, caption, author, version = single
+        escaped = quote(filename)
+        return {"url": f"https://commons.wikimedia.org/wiki/Special:FilePath/{escaped}?width=960",
+                "caption": caption, "author": author,
+                "source": f"https://commons.wikimedia.org/wiki/File:{escaped}",
+                "license": f"CC BY-SA {version}",
+                "license_url": "https://creativecommons.org/licenses/by-sa/3.0/de/" if version == "3.0" else f"https://creativecommons.org/licenses/by-sa/{version}/"}
     key, caption, author, source, license_version = photo
     return {"url": f"/api/blog/photos/{key}.webp", "caption": caption, "author": author,
             "source": f"https://commons.wikimedia.org/wiki/File:{source}",
