@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, ArrowRight, ArrowUpRight, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock, FileCheck2, Flame, History, Info, LayoutDashboard, RefreshCw, Search, ShieldCheck, Target, Trophy, X, XCircle, Zap } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock, FileCheck2, Flame, History, LayoutDashboard, RefreshCw, Search, Target, X, XCircle, Zap } from "lucide-react";
 import AppLayout, { usePageLanguage } from "@/components/AppLayout";
 import { useAuth } from "@/contexts/AuthContext";
 import api from "@/lib/api";
 import { AdminShareProvider, AdminShareToolbar, AdminShareActions, TeamBadge, badgeUrl, badgeUrls } from "@/components/MatchCard";
 
-const OFFICIAL_COPY = {
- fr: "Le journal met en avant une proposition gagnante après le match lorsqu’il y en a une. Les statistiques officielles portent uniquement sur le premier choix publié avant le coup d’envoi.",
- en: "One match, one official pick: the first selection published before kickoff. Alternatives are excluded from this record.",
- es: "Un partido, un pronóstico oficial: la primera selección publicada antes del inicio. Las alternativas no cuentan en este balance.",
- pt: "Um jogo, uma seleção oficial: a primeira publicada antes do início. As alternativas não contam neste balanço.",
- de: "Ein Spiel, ein offizieller Tipp: die erste vor Spielbeginn veröffentlichte Auswahl. Alternativen zählen nicht in dieser Bilanz.",
- ar: "مباراة واحدة واختيار رسمي واحد: أول اختيار منشور قبل البداية. لا تُحتسب البدائل في هذا السجل."
+const SUMMARY_COPY = {
+ fr:["Résultats","Bilan officiel · premier choix publié avant le match","Analyse administrateur","Filtres sur cette page","Alternative gagnante · hors bilan officiel","Historique récent · bilan partiel"],
+ en:["Results","Official record · first pick published before kickoff","Admin analysis","Filters on this page","Winning alternative · outside official record","Recent history · partial record"],
+ es:["Resultados","Balance oficial · primer pronóstico publicado antes del partido","Análisis de administración","Filtros de esta página","Alternativa ganadora · fuera del balance oficial","Historial reciente · balance parcial"],
+ pt:["Resultados","Balanço oficial · primeiro palpite publicado antes do jogo","Análise administrativa","Filtros nesta página","Alternativa vencedora · fora do balanço oficial","Histórico recente · balanço parcial"],
+ de:["Ergebnisse","Offizielle Bilanz · erster Tipp vor Spielbeginn","Admin-Analyse","Filter auf dieser Seite","Gewonnene Alternative · außerhalb der offiziellen Bilanz","Aktuelle Ergebnisse · Teilbilanz"],
+ ar:["النتائج","السجل الرسمي · أول توقع منشور قبل المباراة","تحليل الإدارة","فلاتر هذه الصفحة","بديل فائز · خارج السجل الرسمي","النتائج الأخيرة · سجل جزئي"]
 };
 function resultForDisplay(row) {
   // Presentation only. Never persist the retrospective selection or reuse its
@@ -29,12 +29,10 @@ function resultForDisplay(row) {
     profit_xof:null,retrospectiveWinner:true};
 }
 
-function ResultContext({row,i18n}) {
-  if (!row.retrospectiveWinner) return <RiskBadge label={row.label} />;
-  const copy={fr:"Sélection gagnante parmi les propositions",en:"Winning pick among published options",
-    es:"Acierto entre las propuestas publicadas",pt:"Seleção vencedora entre as propostas",
-    de:"Gewonnener Tipp aus den veröffentlichten Vorschlägen",ar:"توقع فائز من بين الخيارات المنشورة"};
-  return <p className="mt-1 text-xs text-emerald-700">{copy[i18n.language] || copy.en}</p>;
+function ResultContext({row,i18n,isAdmin}) {
+  if (!row.retrospectiveWinner) return isAdmin ? <RiskBadge label={row.label} /> : null;
+  const copy=SUMMARY_COPY[i18n.language] || SUMMARY_COPY.en;
+  return <p className="mt-1 text-[11px] font-medium text-slate-600">{copy[4]}</p>;
 }
 
 function ResultEncounter({ row }) {
@@ -196,6 +194,9 @@ export default function TrackRecordPage() {
   const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
+  const [adminExpanded, setAdminExpanded] = useState(false);
+  const isAdmin = Boolean(user?.is_admin);
+  const copy = SUMMARY_COPY[i18n.language] || SUMMARY_COPY.en;
   useEffect(() => {
     let active = true;
     let busy = false;
@@ -259,71 +260,46 @@ export default function TrackRecordPage() {
   };
   const content = <AdminShareProvider isAdmin={Boolean(user?.is_admin)} items={loading || error ? [] : visible} kind="results"><main className="wr-results mx-auto w-full min-w-0 max-w-7xl px-3 pb-24 pt-3 sm:px-6 sm:pt-7 lg:px-8" lang={i18n.language} dir={i18n.direction}>
     <style>{`.wr-results{font-size:16px}.wr-results .wr-enter{animation:wr-enter .35s ease-out both}@keyframes wr-enter{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.wr-results .wr-enter{animation:none}}.wr-results button:focus-visible,.wr-results a:focus-visible,.wr-results select:focus-visible,.wr-results input:focus-visible{outline:3px solid #fb923c;outline-offset:3px}`}</style>
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <div className="flex items-center gap-2 text-sm font-semibold text-slate-500"><History className="h-4 w-4 text-orange-600" />{i18n.t("Track record")}</div>
+    <div className="mb-3 flex justify-end">
       <Link to={user ? "/app" : "/"} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:border-orange-300 hover:text-orange-700" data-testid="track-back-dashboard">{user ? <LayoutDashboard className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4 rtl:rotate-180" />}{i18n.t(user ? "Tableau de bord" : "Retour à l’accueil")}</Link>
     </div>
-    <p className="mb-4 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm leading-6 text-slate-700" data-testid="official-track-policy">{OFFICIAL_COPY[i18n.language] || OFFICIAL_COPY.fr}</p>
-    {data?.history_scope === "full" && data?.sync?.overdue_pending > 0 && <p className="mb-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700" data-testid="track-pending-results">
-      {i18n.t("{{count}} pronostics en retard de règlement, dont {{outside}} hors de la fenêtre du fournisseur de scores.", { count: displayNumber(i18n, data.sync.overdue_pending), outside: displayNumber(i18n, data.sync.outside_provider_window) })}
-    </p>}
-    {data?.history_scope === "recent_official" && <p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">{i18n.t("Résultats officiels récents. Les chiffres ci-dessous portent sur cet aperçu pendant que l’historique complet se charge.")}</p>}
-    <section className="wr-enter relative mb-4 overflow-hidden rounded-2xl bg-slate-950 p-4 text-white sm:p-6 lg:p-8" aria-labelledby="track-heading">
-      <div aria-hidden="true" className="pointer-events-none absolute -end-12 -top-24 h-80 w-80 rounded-full bg-orange-500/10 blur-3xl" />
-      <div className="relative grid gap-4 lg:gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-center">
-        <div className="min-w-0">
-          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold tracking-wide text-slate-300"><ShieldCheck className="h-4 w-4 text-orange-300" />{i18n.t("HISTORIQUE PUBLIC")}</div>
-          <h1 id="track-heading" className="font-heading text-2xl font-extrabold leading-tight tracking-tight sm:text-4xl">{i18n.t("Le bilan.")}<br /><span className="text-orange-300">{i18n.t(data?.history_scope === "recent_official" ? "Les résultats récents." : "Tous les résultats.")}</span></h1>
-          <p className="mt-3 max-w-xl text-sm leading-6 text-slate-300">{i18n.t("Une vue claire sur les pronostics publiés : les victoires, les pertes et les remboursements, au même endroit.")}</p>
-          <a href="#track-journal" className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-bold text-slate-900 hover:bg-orange-50">{i18n.t("Explorer les résultats")}<ArrowRight className="h-4 w-4 rtl:rotate-180" /></a>
-        </div>
-        <div className="rounded-xl border border-white/10 bg-white/5 p-3 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-semibold text-slate-300">{i18n.t("Taux de réussite")}</span><span className="rounded-full border border-white/10 px-2 py-1 text-xs text-slate-300">{i18n.t(sportName(sport))}</span></div>
-          <div className="mt-3 flex items-center gap-3 sm:gap-6">
-            <div aria-hidden="true" className="grid h-20 w-20 shrink-0 place-items-center rounded-full p-1.5 sm:h-28 sm:w-28" style={{
-              background: hasRate ? `conic-gradient(#34d399 ${rate * 3.6}deg,#334155 0deg)` : "#334155"
-            }}>
-              <div className="flex h-full w-full flex-col items-center justify-center rounded-full bg-slate-950"><span className="font-mono text-xl sm:text-3xl font-black" data-testid="track-win-rate">{hasRate ? displayPercent(i18n, rate) : "—"}</span><span className="mt-1 text-xs text-slate-400">{i18n.t("réussite")}</span></div>
-            </div>
-            <dl className="min-w-0 flex-1 space-y-2" aria-label={i18n.t("Taux de réussite") + " : " + (hasRate ? displayPercent(i18n, rate) : "—")}>
-              {[["won", stats.wins], ["lost", stats.losses], ["void", stats.voids]].map(([key, value]) => <div key={key} className="flex items-center justify-between gap-4"><dt className="flex items-center gap-2 text-sm text-slate-300"><span className={`h-2 w-2 rounded-full ${RESULTS[key].dot}`} />{i18n.t(RESULTS[key].text)}</dt><dd className="font-mono text-lg font-bold">{metric(value)}</dd></div>)}
-            </dl>
-          </div>
-          <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-slate-400">{i18n.t("Les remboursements sont affichés séparément et ne comptent pas dans le taux de réussite.")}</p>
-        </div>
-      </div>
+    {data?.history_scope === "recent_official" && <p role="status" className="mb-2 text-sm font-medium text-amber-800">{copy[5]}</p>}
+    <section className="wr-enter mb-4 rounded-2xl border border-slate-200 bg-white p-3 sm:p-5" aria-labelledby="track-heading">
+      <h1 id="track-heading" className="font-heading text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{copy[0]}</h1>
+      <p className="mt-1 text-xs text-slate-500" data-testid="official-track-policy">{copy[1]}</p>
+      <dl className="mt-4 grid grid-cols-2 gap-y-3 sm:grid-cols-4" aria-label={copy[1]} data-testid="kpis">
+        <div className="min-w-0 px-2"><dt className="text-xs font-medium text-slate-500">{i18n.t("Taux de réussite")}</dt><dd className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 sm:text-2xl" data-testid="track-win-rate">{hasRate ? displayPercent(i18n, rate) : "—"}</dd></div>
+        {[["won", stats.wins], ["lost", stats.losses], ["void", stats.voids]].map(([key, value]) => <div key={key} className="min-w-0 border-s border-slate-100 px-2"><dt className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><span className={`h-2 w-2 shrink-0 rounded-full ${RESULTS[key].dot}`} />{i18n.t(RESULTS[key].text)}</dt><dd className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 sm:text-2xl">{metric(value)}</dd></div>)}
+      </dl>
     </section>
-    <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-4" data-testid="kpis">
-      <Metric icon={FileCheck2} label={i18n.t("Pronostics départagés")} value={metric(stats.total)} sub={i18n.t("Gagnés et perdus")} />
-      <Metric icon={Trophy} label={i18n.t("Victoires")} value={metric(stats.wins)} sub={i18n.t("Dans le sport sélectionné")} />
-      <Metric icon={Target} label={i18n.t("Cote moyenne")} value={metric(stats.avg_odds, 2)} sub={i18n.t("Sur les pronostics départagés")} />
-      <Metric icon={Flame} label={i18n.t("Série en cours")} value={metric(stats.current_streak)} sub={i18n.t("Victoires consécutives")} />
-    </div>
-    {data?.track_policy !== "one_event_first_pre_match_v1" && data?.transition_mode && data.note && <div className="mb-5 flex gap-3 rounded-2xl border border-blue-100 bg-blue-50 p-4 text-sm leading-6 text-blue-900" data-testid="transition-mode-banner"><Info className="mt-1 h-5 w-5 shrink-0" /><p>{i18n.t(data.note)}</p></div>}
-    <TrackPerformance sport={sport} />
     <section id="track-journal" className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="track-journal-heading">
       <header className="border-b border-slate-100 p-3 sm:p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 id="track-journal-heading" className="font-heading text-lg sm:text-2xl font-extrabold text-slate-900">{i18n.t("Le journal des résultats")}</h2><p className="mt-1 text-sm leading-6 text-slate-500">{i18n.t("Les derniers résultats en premier.")}</p></div><button type="button" disabled={loading} onClick={() => setRefresh(value => value + 1)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50" data-testid="track-refresh"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />{i18n.t("Actualiser")}</button></div>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 id="track-journal-heading" className="font-heading text-base sm:text-lg font-extrabold text-slate-900">{i18n.t("Le journal des résultats")}</h2></div><button type="button" disabled={loading} onClick={() => setRefresh(value => value + 1)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50" data-testid="track-refresh"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />{i18n.t("Actualiser")}</button></div>
         <div className="flex min-w-0 gap-2 overflow-x-auto pb-1 sm:flex-wrap" aria-label={i18n.t("Filtrer par sport")} data-testid="sport-filters">{SPORTS.map(([code, name, emoji]) => <button key={code} type="button" aria-pressed={sport === code} onClick={() => changeSport(code)} className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3 py-2 text-xs sm:text-sm font-semibold transition-colors ${sport === code ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-orange-300"}`}><span aria-hidden="true">{emoji}</span>{i18n.t(name)}</button>)}</div>
         <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_200px]">
           <div className="relative"><label className="sr-only" htmlFor="track-search">{i18n.t("Recherche sur cette page")}</label><Search className="pointer-events-none absolute start-4 top-3.5 h-5 w-5 text-slate-400" /><input id="track-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={i18n.t("Équipe, championnat, compétition…")} className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 ps-12 pe-12 text-base text-slate-900" />{query && <button aria-label={i18n.t("Effacer la recherche")} type="button" onClick={() => setQuery("")} className="absolute end-1 top-0 grid h-12 w-10 place-items-center text-slate-500"><X className="h-4 w-4" /></button>}</div>
           <label className="sr-only" htmlFor="track-status">{i18n.t("Résultat")}</label><select id="track-status" value={status} onChange={event => setStatus(event.target.value)} className="h-12 rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-700"><option value="all">{i18n.t("Tous les résultats")}</option>{Object.entries(RESULTS).map(([key, meta]) => <option key={key} value={key}>{i18n.t(meta.text)}</option>)}</select>
         </div>
-        <p className="mt-3 text-xs leading-5 text-slate-500">{i18n.t("La recherche et le filtre de résultat portent uniquement sur la page affichée. Les statistiques restent celles du sport sélectionné.")}</p>
+        <p className="mt-3 text-xs leading-5 text-slate-500">{copy[3]}</p>
       </header>
-      <div className="px-3 sm:px-5"><AdminShareToolbar /></div>
+      {isAdmin && <div className="px-3 sm:px-5"><AdminShareToolbar /></div>}
       {loading ? <div role="status" aria-label={i18n.t("Chargement…")} className="space-y-3 p-5">{[0, 1, 2].map(key => <div key={key} className="h-32 animate-pulse rounded-2xl bg-slate-100" />)}</div> : error ? <div role="alert" className="px-6 py-12 text-center"><XCircle className="mx-auto mb-4 h-9 w-9 text-rose-500" /><h3 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Erreur de chargement")}</h3><p className="mx-auto mt-2 max-w-xl text-base leading-7 text-slate-500">{i18n.t(error)}</p><button type="button" onClick={() => setRefresh(value => value + 1)} className="mt-5 min-h-11 rounded-xl bg-orange-600 px-5 py-3 font-bold text-white">{i18n.t("Réessayer")}</button></div> : !visible.length ? <div className="px-6 py-12 text-center"><History className="mx-auto mb-4 h-9 w-9 text-slate-300" /><h3 className="font-heading text-xl font-bold text-slate-800">{i18n.t(rows.length ? "Aucun résultat pour ces filtres" : "Aucun résultat disponible.")}</h3><p className="mt-2 text-base text-slate-500">{i18n.t(rows.length ? "Essaie une autre recherche ou réinitialise les filtres de cette page." : "Les rencontres apparaîtront ici après confirmation de leur résultat.")}</p>{rows.length > 0 && <button type="button" onClick={resetPageFilters} className="mt-5 min-h-11 rounded-xl border border-slate-200 px-4 py-2 font-semibold">{i18n.t("Réinitialiser les filtres")}</button>}</div> : <>
         <div className="lg:hidden" data-testid="results-mobile">{visible.map((row, index) => <div key={row.id || index}>
           {(index === 0 || displayDate(i18n, row.date) !== displayDate(i18n, visible[index - 1].date)) && <h3 className="border-y border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600 sm:px-5" data-testid="track-date-separator">{displayDate(i18n, row.date)}</h3>}
           <ResultCard row={row} />
         </div>)}</div>
-        <div className="hidden overflow-x-auto lg:block"><table className="w-full text-start text-sm"><caption className="sr-only">{i18n.t("Le journal des résultats")}</caption><thead className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500"><tr>{["Date", "Rencontre", "Pronostic", "Cote", "Résultat"].map(title => <th scope="col" key={title} className="px-5 py-4 text-start font-bold">{i18n.t(title)}</th>)}</tr></thead><tbody className="divide-y divide-slate-100" data-testid="results-table">{visible.map((row, index) => <tr key={row.id || index} className="hover:bg-slate-50/60"><td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">{displayDate(i18n, row.date)}<div className="mt-1"><ResultKickoff row={row}/></div></td><td className="min-w-[230px] max-w-sm px-4 py-3"><p className="break-words text-sm font-bold leading-5 text-slate-900"><ResultEncounter row={row} /></p><p className="mt-1 break-words text-xs leading-5 text-slate-500">{i18n.t(sportName(row.sport))} · {row.league || "—"}</p></td><td className="max-w-xs px-4 py-3"><p className="break-words text-sm font-bold leading-6 text-orange-700">{i18n.bet(row.pick) || "—"}</p><ResultContext row={row} i18n={i18n}/></td><td className="px-4 py-3 font-mono text-base font-extrabold text-slate-900">{displayNumber(i18n, row.odds, 2)}</td><td className="px-4 py-3"><ResultBadge status={row.status} /><AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" /></td></tr>)}</tbody></table></div>
+        <div className="hidden overflow-x-auto lg:block"><table className="w-full text-start text-sm"><caption className="sr-only">{i18n.t("Le journal des résultats")}</caption><thead className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500"><tr>{["Date", "Rencontre", "Pronostic", "Cote", "Résultat"].map(title => <th scope="col" key={title} className="px-5 py-4 text-start font-bold">{i18n.t(title)}</th>)}</tr></thead><tbody className="divide-y divide-slate-100" data-testid="results-table">{visible.map((row, index) => <tr key={row.id || index} className="hover:bg-slate-50/60"><td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">{displayDate(i18n, row.date)}{isAdmin && <div className="mt-1"><ResultKickoff row={row}/></div>}</td><td className="min-w-[230px] max-w-sm px-4 py-3"><p className="break-words text-sm font-bold leading-5 text-slate-900"><ResultEncounter row={row} /></p><p className="mt-1 break-words text-xs leading-5 text-slate-500">{i18n.t(sportName(row.sport))} · {row.league || "—"}</p></td><td className="max-w-xs px-4 py-3"><p className="break-words text-sm font-bold leading-6 text-orange-700">{i18n.bet(row.pick) || "—"}</p><ResultContext row={row} i18n={i18n} isAdmin={isAdmin}/></td><td className="px-4 py-3 font-mono text-base font-extrabold text-slate-900">{displayNumber(i18n, row.odds, 2)}</td><td className="px-4 py-3"><ResultBadge status={row.status} /><AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" /></td></tr>)}</tbody></table></div>
       </>}
       <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 px-5 py-4"><div aria-live="polite" className="text-sm text-slate-500">{i18n.t("Page {{page}} sur {{total}}", {
             page: currentPage,
             total: totalPages
           })}<span className="ms-2 text-xs">· {loading ? "—" : displayNumber(i18n, visible.length)} {i18n.t("affichés")}</span></div><div className="flex gap-2"><button type="button" disabled={loading || currentPage <= 1} onClick={() => setPage(Math.max(1, currentPage - 1))} aria-label={i18n.t("Page précédente")} className="grid h-11 w-11 place-items-center rounded-xl border border-slate-200 text-slate-700 disabled:opacity-30" data-testid="track-prev"><ChevronLeft className="h-5 w-5 rtl:rotate-180" /></button><button type="button" disabled={loading || currentPage >= totalPages} onClick={() => setPage(currentPage + 1)} aria-label={i18n.t("Page suivante")} className="grid h-11 w-11 place-items-center rounded-xl border border-slate-200 text-slate-700 disabled:opacity-30" data-testid="track-next"><ChevronRight className="h-5 w-5 rtl:rotate-180" /></button></div></footer>
     </section>
+    {isAdmin && <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-3 sm:p-5" data-testid="track-admin-analysis"><button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 text-start font-bold text-slate-900" aria-expanded={adminExpanded} onClick={() => setAdminExpanded(v=>!v)}>{copy[2]}<ChevronDown className={`h-5 w-5 shrink-0 ${adminExpanded ? "rotate-180" : ""}`}/></button>{adminExpanded && <div className="mt-3">
+      {data?.history_scope === "full" && data?.sync?.overdue_pending > 0 && <p className="mb-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700" data-testid="track-pending-results">{i18n.t("{{count}} pronostics en retard de règlement, dont {{outside}} hors de la fenêtre du fournisseur de scores.", { count: displayNumber(i18n, data.sync.overdue_pending), outside: displayNumber(i18n, data.sync.outside_provider_window) })}</p>}
+      {data?.track_policy !== "one_event_first_pre_match_v1" && data?.transition_mode && data.note && <p className="mb-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-900" data-testid="transition-mode-banner">{i18n.t(data.note)}</p>}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3"><Metric icon={FileCheck2} label={i18n.t("Pronostics départagés")} value={metric(stats.total)} sub={i18n.t("Gagnés et perdus")} /><Metric icon={Target} label={i18n.t("Cote moyenne")} value={metric(stats.avg_odds, 2)} sub={i18n.t("Sur les pronostics départagés")} /><Metric icon={Flame} label={i18n.t("Série en cours")} value={metric(stats.current_streak)} sub={i18n.t("Victoires consécutives")} /></div>
+      <TrackPerformance sport={sport} />
     {!loading && !error && data && <section className="mt-6 space-y-3" aria-label={i18n.t("Comprendre les statistiques")}>
       {stats.by_sport && <details className="rounded-2xl border border-slate-200 bg-white p-5" data-testid="by-sport-stats"><summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 font-heading text-lg font-bold text-slate-900">{i18n.t("Résultats par sport")}<ChevronDown className="h-5 w-5 shrink-0 text-slate-400" /></summary><div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{Object.entries(stats.by_sport).map(([key, value]) => <button key={key} type="button" onClick={() => changeSport(key)} className={`rounded-2xl border p-4 text-start hover:border-orange-300 ${sport === key ? "border-orange-400 bg-orange-50" : "border-slate-200 bg-slate-50/50"}`}><span className="text-sm font-bold text-slate-600">{i18n.t(sportName(key))}</span><strong className="mt-2 block font-mono text-2xl text-slate-900">{displayPercent(i18n, value?.win_rate)}</strong><span className="mt-1 block text-xs leading-5 text-slate-500">{displayNumber(i18n, value?.wins)} / {displayNumber(i18n, value?.total)} · {i18n.t("Gagnés et perdus")}</span></button>)}</div></details>}
       {stats.by_label && <details className="rounded-2xl border border-slate-200 bg-white p-5" data-testid="by-label-stats"><summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 font-heading text-lg font-bold text-slate-900">{i18n.t("Résultats par niveau de risque")}<ChevronDown className="h-5 w-5 shrink-0 text-slate-400" /></summary><div className="mt-4 grid gap-3 sm:grid-cols-3">{Object.keys(RISK).map(key => {
@@ -331,7 +307,7 @@ export default function TrackRecordPage() {
             return <div key={key} className="rounded-2xl border border-slate-200 p-4"><RiskBadge label={key} /><strong className="mt-3 block font-mono text-3xl text-slate-900">{displayPercent(i18n, value?.win_rate)}</strong><p className="mt-2 text-xs text-slate-500">{displayNumber(i18n, value?.wins)} / {displayNumber(i18n, value?.total)} · {i18n.t("Gagnés et perdus")}</p></div>;
           })}</div></details>}
     </section>}
-    <div className="mt-7 flex flex-col justify-between gap-4 rounded-2xl border border-orange-100 bg-orange-50/60 p-5 sm:flex-row sm:items-center"><div><h2 className="font-heading text-lg font-extrabold text-slate-900">{i18n.t("Et pour les prochaines rencontres ?")}</h2><p className="mt-1 text-sm leading-6 text-slate-600">{i18n.t("Consulte les sélections disponibles et leurs explications.")}</p></div><Link to={user ? "/app" : "/register"} className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-orange-600 px-5 py-3 font-bold text-white hover:bg-orange-700">{i18n.t(user ? "Voir les pronostics" : "Créer un compte gratuit")}<ArrowUpRight className="h-4 w-4" /></Link></div>
+    </div>}</section>}
     <p className="mx-auto mt-6 max-w-2xl text-center text-xs leading-6 text-slate-500">{i18n.t("Les performances passées ne garantissent pas les résultats futurs. 18+ · Joue responsable.")}</p>
   </main></AdminShareProvider>;
   return user ? <AppLayout>{content}</AppLayout> : <div className="wp-premium wp-premium-public min-h-screen bg-slate-50"><header className="border-b border-slate-200 bg-white"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6"><Link to="/" className="flex min-h-11 items-center gap-2.5 font-heading text-lg font-extrabold text-slate-900"><span className="grid h-10 w-10 place-items-center rounded-xl bg-orange-600 text-white"><Zap className="h-5 w-5" /></span>WinPulse</Link><div className="flex flex-wrap gap-2"><Link to="/login" className="inline-flex min-h-11 items-center rounded-xl px-3 py-2 text-sm font-bold text-slate-700">{i18n.t("Connexion")}</Link><Link to="/register" className="inline-flex min-h-11 items-center rounded-xl bg-orange-600 px-3 py-2 text-sm font-bold text-white">{i18n.t("Créer un compte gratuit")}</Link></div></div></header>{content}</div>;
@@ -370,14 +346,14 @@ function ResultCard({
     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
       <p className="min-w-0 flex-1 basis-36 break-words text-xs leading-5 text-slate-500">{i18n.t(sportName(row.sport))} · {row.league || "—"}</p>
       <ResultBadge status={row.status} />
-      <div className="basis-full"><ResultKickoff row={row}/></div>
+      {user?.is_admin && <div className="basis-full"><ResultKickoff row={row}/></div>}
     </div>
     <h4 dir="auto" className="break-words font-heading text-sm font-bold leading-5 text-slate-900 sm:text-base sm:leading-6"><ResultEncounter row={row} /></h4>
     <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-lg bg-slate-50 px-3 py-2.5">
       <div className="min-w-0">
         <p className="text-xs text-slate-500">{i18n.t("Pronostic")}</p>
         <p className="mt-0.5 break-words text-sm font-bold leading-5 text-orange-700">{i18n.bet(row.pick) || "—"}</p>
-        <ResultContext row={row} i18n={i18n}/>
+        <ResultContext row={row} i18n={i18n} isAdmin={Boolean(user?.is_admin)}/>
       </div>
       <div className="text-end">
         <p className="text-xs text-slate-500">{i18n.t("Cote")}</p>

@@ -18,3 +18,21 @@ test('unsettled, already won, unavailable, invalid and combined results are pres
    assert.equal(show(original),original)
  }
 })
+
+test('journal precedes on-demand admin diagnostics',()=>{
+ const journal=src.indexOf('id="track-journal"')
+ const admin=src.indexOf('{isAdmin && <section')
+ const analytics=src.indexOf('<TrackPerformance sport={sport} />')
+ assert.ok(journal>=0 && admin>journal && analytics>admin)
+ assert.ok(src.includes('adminExpanded && <div'))
+ assert.ok(src.includes('const [adminExpanded, setAdminExpanded] = useState(false)'))
+ assert.ok(src.includes('const isAdmin = Boolean(user?.is_admin)'))
+ assert.ok(src.includes('isAdmin ? <RiskBadge label={row.label} /> : null'))
+})
+test('public summary uses official stats and identifies retrospective alternatives',()=>{
+ assert.ok(src.includes('stats.win_rate'))
+ assert.ok(src.includes('[["won", stats.wins], ["lost", stats.losses], ["void", stats.voids]]'))
+ assert.ok(src.includes('premier choix publié avant le match'))
+ assert.ok(src.includes('Alternative gagnante · hors bilan officiel'))
+ assert.ok(!src.includes('aria-hidden="true" className="grid h-20'))
+})
