@@ -41,7 +41,7 @@ function ResultContext({row,i18n,isAdmin}) {
     })[i18n.language] || ["Official pick lost · alternatives cannot be verified","Official pick lost · some alternatives cannot be verified","Verified alternatives did not win"];
     const outcome=row.match_outcome;
     const note=row.status==="lost" ? notes[!outcome?.total ? 0 : outcome.pending>0 ? 1 : 2] : null;
-    return <>{isAdmin && <RiskBadge label={row.label}/>} {note && <p className="mt-1 text-[11px] text-slate-600">{note}</p>}</>;
+    return <>{isAdmin ? <RiskBadge label={row.label} /> : null} {isAdmin && note && <p className="mt-1 text-[11px] text-slate-600">{note}</p>}</>;
   }
   const copy=SUMMARY_COPY[i18n.language] || SUMMARY_COPY.en;
   return <p className="mt-1 text-[11px] font-medium text-slate-600">{copy[4]}</p>;

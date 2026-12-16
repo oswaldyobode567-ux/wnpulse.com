@@ -128,7 +128,7 @@ export default function BlogPage() {
                     <h2 className="font-heading text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 group-hover:text-orange-700 transition-colors">
                       {featured.title}
                     </h2>
-                    <p className="mt-3 text-sm text-slate-600 leading-relaxed">{featured.excerpt}</p><p className="mt-3 text-xs text-orange-700 font-semibold">{featured.kind === "news_link" || featured.auto_generated ? `Revue de presse · ${featured.source_name || "Source externe"}` : "Guide WinPulse"}</p>
+                    <p className="mt-3 text-sm text-slate-600 leading-relaxed">{featured.excerpt}</p><p className="mt-3 text-xs text-orange-700 font-semibold">{featured.kind === "daily_report" ? "Résultats · Synthèse automatique WNPulse" : featured.kind === "news_link" || featured.auto_generated ? `Revue de presse · ${featured.source_name || "Source externe"}` : "Guide WinPulse"}</p>
                     <div className="mt-5 flex items-center gap-4 text-xs text-slate-500">
                       <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {publicationLabel(featured)}</span>
                       {!featured.auto_generated && featured.read_min > 0 && <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {featured.read_min} min</span>}
@@ -160,7 +160,7 @@ export default function BlogPage() {
                       <h3 className="font-heading text-lg font-extrabold text-slate-900 group-hover:text-orange-700 transition-colors leading-snug">
                         {p.title}
                       </h3>
-                      <p className="mt-2 text-sm text-slate-600 leading-relaxed flex-1 line-clamp-2">{p.excerpt}</p><p className="mt-3 text-xs text-orange-700 font-semibold">{p.kind === "news_link" || p.auto_generated ? `Revue de presse · ${p.source_name || "Source externe"}` : "Guide WinPulse"}</p>
+                      <p className="mt-2 text-sm text-slate-600 leading-relaxed flex-1 line-clamp-2">{p.excerpt}</p><p className="mt-3 text-xs text-orange-700 font-semibold">{p.kind === "daily_report" ? "Résultats · Synthèse automatique WNPulse" : p.kind === "news_link" || p.auto_generated ? `Revue de presse · ${p.source_name || "Source externe"}` : "Guide WinPulse"}</p>
                       <div className="mt-4 flex items-center justify-between text-xs text-slate-500">
                         <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {publicationLabel(p)}</span>
                         {!p.auto_generated && p.read_min > 0 && <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {p.read_min} min</span>}

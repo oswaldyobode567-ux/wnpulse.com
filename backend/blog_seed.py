@@ -1550,6 +1550,99 @@ async def set_paused(db, paused):
     await db.blog_news_state.update_one({"_id": COLLECTOR_ID}, {"$set": update}, upsert=True)
     return {"ok": True, "paused": paused}
 
+def daily_report(rows, now):
+    """Previous local day's completed fixtures. Never infer a score from a pick."""
+    zone = ZoneInfo("Africa/Porto-Novo")
+    day = now.astimezone(zone).date() - timedelta(days=1)
+    sports = {"soccer":"Football","basketball":"Basketball","icehockey":"Hockey",
+              "americanfootball":"Football américain","baseball":"Baseball","rugbyunion":"Rugby"}
+    fixtures, conflicts = {}, set()
+    for row in rows:
+        stamp = parse_date(row.get("commence_time"))
+        sport = sports.get(str(row.get("sport_key") or "").split("_",1)[0])
+        home, away = row.get("home_team"), row.get("away_team")
+        scores = row.get("scores")
+        if (row.get("completed") is not True or not row.get("event_id") or not sport
+                or row.get("conflicting") or row.get("synthetic") or row.get("is_mock")
+                or not stamp or stamp.astimezone(zone).date()!=day
+                or not isinstance(scores,list) or len(scores)!=2 or home==away):
+            continue
+        if not all(isinstance(v,str) and re.fullmatch(r"[\w .’'()&+,/-]{1,70}",v) for v in (home,away)):
+            continue
+        points = {r["name"]:int(r["score"]) for r in scores if isinstance(r,dict)
+                  and isinstance(r.get("name"),str) and re.fullmatch(r"[0-9]{1,3}",str(r.get("score")))}
+        if set(points)!={home,away}:
+            continue
+        key = (sport,home,away,stamp)
+        value = (points[home],points[away])
+        if key in fixtures and fixtures[key]!=value:
+            conflicts.add(key)
+        fixtures[key] = value
+    available = sorted((key for key in fixtures if key not in conflicts),key=lambda k:k[3],reverse=True)
+    if not available:
+        return None
+    # Cover different sports before adding more matches from the same sport.
+    first = list(dict.fromkeys(k[0] for k in available))
+    games = [next(k for k in available if k[0]==sport) for sport in first]
+    games += [k for k in available if k not in games][:8-len(games)]
+    sport,home,away,_ = games[0]
+    h,a = fixtures[games[0]]
+    headline = f"{home} {h}–{a} {away}"
+    date = day.strftime("%d/%m/%Y")
+    paragraphs = []
+    for label in first:
+        lines = []
+        for game in games:
+            if game[0]!=label:
+                continue
+            _,left,right,_ = game
+            x,y = fixtures[game]
+            winner,other = (left,right) if x>y else (right,left)
+            if x==y:
+                lines.append(f"{left} et {right} terminent à égalité ({x}–{y}).")
+            elif len(lines)%2:
+                lines.append(f"Face à {other}, {winner} s’impose {max(x,y)}–{min(x,y)}.")
+            else:
+                lines.append(f"{winner} bat {other} {max(x,y)}–{min(x,y)}.")
+        paragraphs.append("## "+label+"\n\n"+"\n\n".join(lines))
+    count = len(games)
+    excerpt = (f"Les scores de {count} rencontres du {date} dans notre sélection sportive."
+               if count>1 else f"Le résultat du {date} en {sport.lower()}.")
+    content = excerpt+"\n\n"+"\n\n".join(paragraphs)+(
+        "\n\nSource : résultats finaux archivés par WNPulse via The Odds API. "
+        "Sélection automatique selon la date de début des matchs, heure de Porto-Novo.")
+    return {"_id":"scores:"+day.isoformat(),"slug":"resultats-sportifs-"+day.isoformat(),
+            "title":headline+" · Résultats du "+date,"excerpt":excerpt,"content":content,
+            "sport":sport if len(first)==1 and sport in SPORTS else "", "category":"Actualités",
+            "tags":["Résultats",*first],"cover":"","status":"published","author":"WNPulse · Synthèse automatique",
+            "published_at":now.isoformat(),"created_at":now.isoformat(),"updated_at":now.isoformat(),
+            "revision":1,"read_min":1,"kind":"daily_report","auto_generated":True,
+            "auto_day":now.astimezone(zone).date().isoformat(),"information_date":day.isoformat(),
+            "source_name":"The Odds API","collector":"scores_archive"}
+
+
+async def publish_daily_report(db, now, owner):
+    local = now.astimezone(ZoneInfo("Africa/Porto-Novo"))
+    if local.hour<6:
+        return 0
+    end = local.replace(hour=0,minute=0,second=0,microsecond=0).astimezone(timezone.utc)
+    start = end-timedelta(days=1)
+    key = "scores:"+(local.date()-timedelta(days=1)).isoformat()
+    if await db.blog_posts.find_one({"_id":key},{"_id":1}):
+        return 0
+    rows = await db.scores_archive.find({"completed":True,"commence_time":{
+        "$gte":start.isoformat()[:19],"$lt":end.isoformat()[:19]}}).sort("commence_time",-1).limit(600).to_list(length=600)
+    post = daily_report(rows,now)
+    if not post:
+        return 0
+    current = utc_now()
+    if current.astimezone(local.tzinfo).date()!=local.date() or not await db.blog_news_state.find_one({
+            "_id":COLLECTOR_ID,"owner":owner,"paused":{"$ne":True},"lease_until":{"$gt":current.isoformat()}}):
+        return 0
+    result = await db.blog_posts.update_one({"_id":key},{"$setOnInsert":post},upsert=True)
+    return int(result.upserted_id is not None)
+
+
 async def synchronize_news(db, fetcher=None):
     settings = config()
     if not settings["enabled"]:
@@ -1582,6 +1675,10 @@ async def synchronize_news(db, fetcher=None):
             state_update = {"status": "daily_limit", "last_error": None, "last_added": 0,
                             "next_poll_at": (now + timedelta(minutes=settings["interval_minutes"])).isoformat()}
             return {"status": "daily_limit", "added": 0}
+        try:
+            added = await asyncio.wait_for(publish_daily_report(db, now, owner),timeout=6)
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Daily report deferred (%s)",type(exc).__name__)
         target_sport, next_cursor = rotate_sport(state)
         await db.blog_news_state.update_one({"_id": COLLECTOR_ID, "owner": owner}, {"$set": {"target_sport": target_sport, "sport_cursor": next_cursor}})
         rows = await asyncio.wait_for(fetcher() if fetcher else fetch_candidates(target_sport), timeout=22)

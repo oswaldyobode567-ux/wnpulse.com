@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-export const isPressLink = post => Boolean(post && (post.kind === "news_link" || post.auto_generated));
+export const isPressLink = post => Boolean(post && post.kind !== "daily_report" && (post.kind === "news_link" || post.auto_generated));
 export function publicationLabel(post) {
   const observed = post.source_date_kind === "observed" && post.source_seen_at;
   const raw = observed || post.published_at;

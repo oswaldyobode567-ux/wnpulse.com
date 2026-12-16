@@ -8231,6 +8231,7 @@ async def _invalidate_prediction_cache():
         _prediction_cache["timestamp"] = 0.0
         _prediction_cache["matches"] = []
         _prediction_cache["predictions"] = []
+        _prediction_cache["combo_inputs"] = []
         _prediction_cache["real_stats_map"] = {}
         _prediction_cache["calibration"] = {}
         _prediction_cache["source_cache_updated_at"] = None
@@ -8518,6 +8519,9 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
         real_stats_map = dict(real_stats)
         real_stats_map["__hybrid_models__"] = hybrid_models
         predictions = await _run_analysis(analyze_all, matches, real_stats_map=real_stats_map)
+        # Keep current market references separate from restored historical alternatives.
+        combo_inputs = [{k:p.get(k) for k in ("match_id","markets","multi_market","recommendations")}
+                        for p in predictions]
         try:
             predictions = await _freeze_official_predictions(predictions, defer_analysis_archive=True)
         except Exception as exc:
@@ -8569,6 +8573,7 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
             "timestamp": time.monotonic(),
             "matches": matches,
             "predictions": predictions,
+            "combo_inputs": combo_inputs,
             "real_stats_map": real_stats_map,
             "calibration": calibration,
             "source_cache_updated_at": source_cache_updated_at,
@@ -11633,22 +11638,48 @@ class PersonalComboRequest(BaseModel):
     excluded_match_ids: List[str] = Field(default_factory=list,max_length=30)
 
 
-async def _personal_combo_match_cache():
-    snapshot = _prediction_cache
-    if snapshot["matches"] and time.monotonic() - snapshot["timestamp"] < PREDICTION_CACHE_TTL:
-        return snapshot["matches"]
+async def _personal_combo_snapshot():
+    # Share the dashboard refresh. A client timeout must not cancel the next
+    # caller's load. Only reuse the short grace window used by the dashboard.
+    snapshot = dict(_prediction_cache)
+    age = time.monotonic() - snapshot["timestamp"]
+    if snapshot["matches"] and age < PREDICTION_CACHE_TTL:
+        return snapshot
     try:
-        return await asyncio.wait_for(fetch_all_matches(db), timeout=7)
+        task = _ensure_prediction_snapshot_task()
+        if snapshot["matches"] and snapshot["timestamp"] > 0 and age < PREDICTION_CACHE_TTL + 120:
+            return snapshot
+        return dict(await asyncio.wait_for(asyncio.shield(task), timeout=15))
     except Exception as exc:
         logging.getLogger("winpulse.combos").warning("Personal combo catalogue unavailable (%s)", type(exc).__name__)
         raise HTTPException(503, "Catalogue des combinés temporairement indisponible",
-                            headers={"Retry-After": "3"}) from exc
+                            headers={"Retry-After": "2"}) from exc
+
+
+async def _personal_score_history(matches):
+    # A single bounded read of observed scores, never one remote call per game.
+    keys = set()
+    sports = set()
+    for match in matches:
+        sport = enrichment_sport(match)
+        if sport in ("basketball", "hockey", "baseball", "american_football", "tennis"):
+            sports.add(sport)
+            keys.update(entity_name(match.get(side), sport) for side in ("home_team", "away_team"))
+    keys.discard("")
+    if not keys:
+        return []
+    now = datetime.now(timezone.utc)
+    query = {"sport":{"$in":sorted(sports)}, "team_keys":{"$in":sorted(keys)},
+             "conflicting":{"$ne":True}, "date":{"$gte":(now-timedelta(days=180)).isoformat(), "$lt":now.isoformat()}}
+    projection = {key:1 for key in ("sport","sport_key","team_keys","home_key","away_key","date",
+                  "score_home","score_away","surface","score_observed_at","first_observed_at")}
+    return await db.observed_results.find(query, projection).sort("date",-1).limit(2000).to_list(length=2000)
 
 
 @app.get("/api/combos/personalized/options")
 async def get_personal_combo_options(payload:dict=Depends(get_current_user_payload)):
     await _require_paid_access(payload)
-    matches = await _personal_combo_match_cache()
+    matches = (await _personal_combo_snapshot())["matches"]
     return personal_combo_options(matches)
 
 
@@ -11660,7 +11691,16 @@ async def generate_personal_combo(preferences:PersonalComboRequest,payload:dict=
         raise HTTPException(status_code=422,detail="Filtre trop long")
     values = preferences.model_dump() if hasattr(preferences,"model_dump") else preferences.dict()
     try:
-        return await _run_analysis(build_personalized_combos, await _personal_combo_match_cache(), values)
+        from prediction_engine import personal_filtered_matches
+        snapshot = await _personal_combo_snapshot()
+        selected, _, _ = personal_filtered_matches(snapshot["matches"], values, datetime.now(timezone.utc))
+        try:
+            history = await asyncio.wait_for(_personal_score_history(selected), timeout=2)
+        except Exception as exc:
+            logging.getLogger("winpulse.combos").info("Score history deferred (%s)", type(exc).__name__)
+            history = []
+        return await _run_analysis(build_personalized_combos, selected, values,
+                                   predictions=snapshot.get("combo_inputs"), history=history)
     except ValueError as exc:
         raise HTTPException(status_code=422,detail=str(exc))
 

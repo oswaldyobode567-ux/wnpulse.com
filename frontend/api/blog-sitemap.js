@@ -5,7 +5,7 @@ const escapeXml = value => String(value).replace(/[&<>"']/g, ch => ({"&":"&amp;"
 function renderSitemap(posts) {
   const unique = new Map();
   for (const post of posts) {
-    if (!post || post.kind === "news_link" || post.auto_generated || typeof post.slug !== "string" || !post.slug) continue;
+    if (!post || post.kind === "news_link" || (post.auto_generated && post.kind !== "daily_report") || typeof post.slug !== "string" || !post.slug) continue;
     const date = new Date(post.updated_at || post.published_at || "");
     const lastmod = Number.isFinite(date.getTime()) ? "<lastmod>"+date.toISOString().slice(0,10)+"</lastmod>" : "";
     unique.set(post.slug, "<url><loc>"+escapeXml(ORIGIN+"/blog/"+encodeURIComponent(post.slug))+"</loc>"+lastmod+"</url>");
