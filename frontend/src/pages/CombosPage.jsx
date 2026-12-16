@@ -1,3 +1,4 @@
+import { canShareEstimates, estimateMessage } from "@/lib/comboProbability.mjs";
 import TicketShare from "@/components/TicketShare";
 import { loadComboData, generatePersonalCombo } from "@/lib/comboRequest";
 import { copyShareText } from "@/lib/shareClipboard";
@@ -54,7 +55,11 @@ export default function CombosPage() {
   const handleFailure=(failure)=>{
     const status=failure?.response?.status;
     if(status===401||status===403){setAccess(status===401?"unauthorized":"locked");setResult(null);setOptions(null);}
-    else setError(status===422 ? labels[4] : labels[3]);
+    else if(status===429){
+      const seconds=Number(failure.response?.headers?.["retry-after"]);
+      const busyText=({fr:"Générations trop rapprochées",en:"Too many requests",de:"Zu viele Anfragen",es:"Demasiadas solicitudes",pt:"Demasiados pedidos",ar:"طلبات كثيرة"})[lang] || "Too many requests";
+      setError(busyText + (seconds>0 && Number.isFinite(seconds) ? " · " + t("retry") + " (" + Math.ceil(seconds) + " s)" : ""));
+    } else setError(status===422 ? labels[4] : labels[3]);
   };
   useEffect(()=>{
     if(authLoading)return;
@@ -66,19 +71,27 @@ export default function CombosPage() {
       if(!data||![data.sports,data.leagues,data.bookmakers].every(Array.isArray))throw new Error("Invalid options");
       setOptions(data);setAccess("ready");
     }).catch(failure=>{if(!controller.signal.aborted&&epoch.current===current){const status=failure?.response?.status;setAccess(status===401?"unauthorized":status===403?"locked":"error");setError(status===401||status===403?"":(PROJECTION_COPY[lang]||PROJECTION_COPY.fr)[3]);}});
-    return()=>{epoch.current++;copyEpoch.current++;controller.abort();request.current?.abort();};
+    return()=>{lastBuild.current=null;epoch.current++;copyEpoch.current++;controller.abort();request.current?.abort();};
   },[authLoading,owner,lang]);
   useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),30000);return()=>window.clearInterval(timer);},[]);
   function change(patch){request.current?.abort();copyEpoch.current++;setBusy(false);setResult(null);setNotice("");setManual("");setError("");setForm(previous=>({...previous,...patch}));}
+  const lastBuild=useRef(null);
   async function build(preferences=form){
     if(access!=="ready")return;
+    const key=JSON.stringify([owner,preferences]);
+    const cached=lastBuild.current;
+    if(cached?.key===key && Date.now()-cached.at<15000 && Date.parse(cached.data.expires_at)>Date.now()){
+      request.current?.abort();copyEpoch.current++;setBusy(false);setError("");setNotice("");setManual("");
+      setResultOwner(owner);setResult(cached.data);setNow(Date.now());return;
+    }
     request.current?.abort();const controller=new AbortController();request.current=controller;const current=epoch.current;
-    copyEpoch.current++;setBusy(true);setResult(null);setNotice("");setManual("");setError("");
+    copyEpoch.current++;setBusy(true);if(preferences!==form)setResult(null);setNotice("");setManual("");setError("");
     try{
       const {data}=await generatePersonalCombo(preferences,controller.signal);
       if(controller.signal.aborted||epoch.current!==current)return;
       if(!data||!data.principal||!Array.isArray(data.principal.legs)||!Number.isFinite(Date.parse(data.expires_at)))throw new Error("Invalid ticket");
       if(data.principal.legs.length&&!validTicket(data.principal)||data.alternative&&!validTicket(data.alternative))throw new Error("Invalid ticket");
+      if(data.principal.legs.length || data.projections?.length)lastBuild.current={key,at:Date.now(),data};
       setResultOwner(owner);setResult(data);setNow(Date.now());
     }catch(failure){if(!controller.signal.aborted&&epoch.current===current)handleFailure(failure);}
     finally{if(!controller.signal.aborted&&epoch.current===current)setBusy(false);}
@@ -87,9 +100,11 @@ export default function CombosPage() {
   const fresh=visibleResult&&Date.parse(visibleResult.expires_at)>now;
   const canUse=(ticket)=>visibleResult&&Date.parse(visibleResult.expires_at)>Date.now()&&validTicket(ticket)&&ticket.legs.every(p=>Date.parse(p.commence_time)>Date.now());
   const ticketText=ticket=>["WNPulse · "+t("personal"),t("bookmaker")+" : "+ticket.bookmaker, t("zone")+" : "+zone,"",...ticket.legs.map((p,i)=>`${i+1}. ${p.home_team} vs ${p.away_team}\n${p.sport_title}\n${date(p.commence_time)}\n${i18n.bet(p.market_label)} : ${i18n.bet(p.pick)} @ ${n(p.pick_odds)}`),"",t("total")+" : "+n(ticket.total_odds),t("disclaimer"),"https://wnpulse.com"].join("\n");
+  const projections = visibleResult?.projections;
+  const estimatesReady = () => canShareEstimates(projections, visibleResult?.expires_at);
   async function copyTicket(ticket){
-    if(!canUse(ticket))return;
-    const content=ticketText(ticket);
+    if(ticket ? !canUse(ticket) : !estimatesReady())return;
+    const content=ticket ? ticketText(ticket) : estimateMessage(projections,labels[0],i18n);
     const current=copyEpoch.current;
     const copied=await copyShareText(content);
     if(current!==copyEpoch.current)return;
@@ -151,6 +166,14 @@ export default function CombosPage() {
                 <div className="pc-leg-footer"><Link to={`/app/match/${encodeURIComponent(leg.match_id)}`}>{t("analysis")}<ArrowRight aria-hidden="true"/></Link>
                 <button type="button" disabled={busy||form.excluded_match_ids.length>=30} onClick={()=>exclude(leg.match_id)}><X aria-hidden="true"/>{t("exclude")}</button></div>
               </section>)}</div>
+            {estimatesReady() && <div className="pc-ticket-body" data-testid="projection-actions">
+              <button className="pc-button" type="button" onClick={()=>copyTicket(null)} data-testid="projection-copy">
+                <Copy aria-hidden="true"/>{t("copy")}
+              </button>
+              <TicketShare title={labels[0]} odds={null} legs={projections} i18n={i18n}
+                message={estimateMessage(projections,labels[0],i18n)} isUsable={estimatesReady}/>
+            {manual && manual===estimateMessage(projections,labels[0],i18n) && <label className="pc-note mt-3 block">{t("manualCopy")}<textarea data-testid="projection-manual-copy" className="mt-2 min-h-36 w-full rounded-lg border p-2" value={manual} readOnly onFocus={e=>e.target.select()} autoFocus /></label>}
+            </div>}
           </article>}
           {validTicket(visibleResult.principal)?<div className="pc-grid">{ticketView(visibleResult.principal,true)}{visibleResult.alternative?ticketView(visibleResult.alternative,false):<div className="pc-empty"><Check aria-hidden="true"/><h3>{t("noAlternative")}</h3><p>{t("noAlternativeText")}</p></div>}</div>:<div className="pc-empty"><Info aria-hidden="true"/><h3>{t("noTicket")}</h3><p>{t("noTicketText")}</p></div>}
         </>}

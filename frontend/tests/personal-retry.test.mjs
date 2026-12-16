@@ -34,3 +34,15 @@ test('changing filters during the backoff cancels the obsolete request',async()=
   await assert.rejects(request({},abort.signal));
   assert.equal(calls,1);
 });
+test('honor short explicit pauses only, keeping the filters', async () => {
+  for (const delay of [2, 60]) {
+    let calls=0;
+    const run=generate(async () => {
+      if (++calls===1) throw {response:{status:429,headers:{'retry-after':String(delay)}}};
+      return 'ok';
+    });
+    if (delay===2) assert.equal(await run({}),'ok');
+    else await assert.rejects(run({}));
+    assert.equal(calls,delay===2?2:1);
+  }
+});

@@ -1787,7 +1787,7 @@ def analyze_match(match: Dict, real_stats_map: Optional[Dict] = None) -> Dict:
     return _public_hybrid_and_risk(match, result, real_stats_map or {})
 
 # Personalized construction reuses today's quality gates without limiting the feed.
-PERSONAL_COMBO_VERSION = "personal-quality-2-absolute-win"
+PERSONAL_COMBO_VERSION = "personal-quality-3-detail-markets"
 
 
 def _personal_window(period, zone_name="Africa/Porto-Novo", now=None):
@@ -1869,7 +1869,7 @@ def personal_filtered_matches(matches, preferences, now):
     return selected_matches, start, end
 
 
-def _personal_projections(matches, analyses, history, profile, now):
+def combo_market_views(matches, analyses, history, now):
     from stats_service import enrichment_sport, entity_name
     by_team = {}
     for row in history or []:
@@ -1879,7 +1879,7 @@ def _personal_projections(matches, analyses, history, profile, now):
             team = row.get(side+"_key")
             if team:
                 by_team.setdefault((row.get("sport"),team),[]).append({**row,"venue":side})
-    candidates = []
+    views = {}
     for match in matches:
         identity = str(match.get("id") or match.get("match_id"))
         prediction = analyses.get(identity) or {}
@@ -1894,8 +1894,39 @@ def _personal_projections(matches, analyses, history, profile, now):
             try:
                 model = observed_score_market_analysis(match,insights,prediction,now) or model
             except (TypeError,KeyError,ValueError,ArithmeticError):
+                pass  # Keep the existing model even if additional history is unusable.
+        if prediction or model:
+            views[identity] = {**prediction, "multi_market":model}
+    return views
+
+
+def combo_market_rows(prediction):
+    """Same lines as the detail board. Never transfer odds across contracts."""
+    model = prediction.get("multi_market") or {}
+    seen = set()
+    for rows in (model.get("analysis"), model.get("choices"), prediction.get("recommendations"), prediction.get("markets")):
+        for row in rows or []:
+            if (not isinstance(row, dict) or not row.get("market") or not row.get("pick")
+                    or row.get("synthetic") or row.get("is_combo") or row.get("locked")):
                 continue
-        for row in model.get("analysis") or []:
+            key = (row["market"], row.get("pick_raw") or row["pick"], row.get("pick_point"), row.get("team"))
+            if key in seen:
+                continue
+            probability = _absolute_win_probability(row)
+            quoted = (not row.get("analysis_only") and row.get("selection_available") is not False
+                      and row.get("quote_status") != "stale" and (_today_number(row.get("pick_odds")) or 0) > 1)
+            if (probability is None or row.get("quote_status") == "stale") and not quoted:
+                continue
+            seen.add(key)
+            yield {**row, "estimated_win_probability":probability, "analysis_only":not quoted,
+                   "pick_odds":row.get("pick_odds") if quoted else None}
+
+
+def _personal_projections(matches, views, profile, now):
+    candidates = []
+    for match in matches:
+        identity = str(match.get("id") or match.get("match_id"))
+        for row in combo_market_rows(views.get(identity, {})):
             source = row.get("probability_source")
             if source not in ("dixon_coles_pilot","recent_form_pilot","observed_score_scenarios_pilot","observed_tennis_form_pilot"):
                 continue
@@ -1907,7 +1938,8 @@ def _personal_projections(matches, analyses, history, profile, now):
                 continue
             candidates.append({**{k:match.get(k) for k in ("sport_key","sport_title","home_team","away_team","commence_time")},
                 "match_id":identity,"market":row["market"],"market_label":row.get("market_label") or row["market"],
-                "pick":row["pick"],"estimated_win_probability":probability,"probability_source":source,
+                "pick":row["pick"],"pick_point":row.get("pick_point"),"team":row.get("team"),
+                "estimated_win_probability":probability,"probability_source":source,
                 "analysis_only":True,"probability_validated":False,"pick_odds":None,"selection_available":False})
     chosen = []
     for row in sorted(candidates,key=lambda x:(-x["estimated_win_probability"],x["commence_time"],x["match_id"])):
@@ -1934,7 +1966,20 @@ def build_personalized_combos(matches, preferences, now=None, *, predictions=Non
     analyses = {str(p["match_id"]):p for p in (predictions or []) if p.get("match_id")}
     missing = [m for m in selected_matches if str(m.get("id") or m.get("match_id")) not in analyses]
     analyses.update({str(p["match_id"]):p for p in analyze_all(missing) if p.get("match_id")})
-    pool = _today_pool(selected_matches, analyses)
+    views = combo_market_views(selected_matches, analyses, history, now)
+    # Quoted recommendations can appear only in choices. Keep full contract
+    # metadata from the priced markets. An estimate alone cannot supply odds.
+    quoted = {}
+    for identity, view in views.items():
+        by_line = {}
+        for collection in (view.get("markets"), view.get("recommendations"), view["multi_market"].get("choices"), view["multi_market"].get("analysis")):
+            for row in collection or []:
+                if not row.get("market") or not row.get("pick") or row.get("source") != "bookmaker" or row.get("analysis_only") or row.get("selection_available") is False or row.get("quote_status") == "stale":
+                    continue
+                key = (row["market"], row.get("pick_raw") or row["pick"], row.get("pick_point"), row.get("team"))
+                by_line.setdefault(key, row)
+        quoted[identity] = {"markets":list(by_line.values())}
+    pool = _today_pool(selected_matches, quoted)
     if bookmaker!="auto":
         pool = [{**p,"_quotes":{bookmaker:p["_quotes"][bookmaker]}} for p in pool if bookmaker in p["_quotes"]]
     original = profiles[profile_key]
@@ -1953,7 +1998,7 @@ def build_personalized_combos(matches, preferences, now=None, *, predictions=Non
         if ticket is not None:
             ticket["shared_matches"] = shared
             ticket["selection_version"] = PERSONAL_COMBO_VERSION
-    projections = _personal_projections(selected_matches, analyses, history, profile, now)
+    projections = _personal_projections(selected_matches, views, profile, now)
     expires = min([now+timedelta(minutes=5)]+[_personal_match_time(p) for p in legs+alternatives+projections if _personal_match_time(p)])
     return {"principal":principal,"alternative":alternative,"projections":projections,
             "preferences":{**preferences,"max_legs":maximum,"timezone":zone_name},
@@ -3355,6 +3400,8 @@ def observed_score_market_analysis(match, insights, prediction, now=None):
         row=dict(q or {})
         pick=(q or {}).get("pick") or _outcome_label_fr(market,raw,point)
         if team and not q:pick=team+" — "+pick
+        if market in ("totals","team_totals") and sport in ("basketball","american_football","baseball"):
+            pick = pick.removesuffix(" buts") + " points" if pick.endswith(" buts") else pick
         row.update(market=market,market_label=_label_for_market(market),pick=pick,pick_raw=raw,pick_point=point,team=team,
             estimated_win_probability=round(100*m["win"],2),estimated_loss_probability=round(100*m["loss"],2),push_probability=round(100*m["push"],2),
             sport_probability=round(100*m["win"],2),probability_source="observed_score_scenarios_pilot",probability_validated=False,
