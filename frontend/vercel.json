@@ -5,6 +5,10 @@
   "installCommand": "npm ci --legacy-peer-deps",
   "rewrites": [
     {
+      "source": "/api/blog-sitemap.xml",
+      "destination": "/api/blog-sitemap"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

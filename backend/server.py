@@ -11968,6 +11968,7 @@ async def get_predictions_combos_alias(payload: dict = Depends(get_current_user_
 
 @app.get("/api/builder/matches")
 async def get_builder_matches(sport: Optional[str] = None, payload: Optional[dict] = Depends(get_optional_user_payload)):
+    from prediction_engine import _absolute_win_probability
     snapshot, _ = await _catalogue_snapshot(compact=True)
     is_paid = await _has_paid_access(payload)
     manifest = await _discovery_manifest(snapshot) if not is_paid else {}
@@ -12004,6 +12005,10 @@ async def get_builder_matches(sport: Optional[str] = None, payload: Optional[dic
                 "pick": None if locked else mk.get("pick"),
                 "pick_odds": None if locked else mk.get("pick_odds"),
                 "confidence": None if locked else mk.get("confidence"),
+                "estimated_win_probability": None if locked else _absolute_win_probability(mk),
+                "probability_source": None if locked else mk.get("probability_source"),
+                "probability_basis": None if locked else mk.get("probability_basis"),
+                "pick_point": None if locked else mk.get("pick_point"),
                 "label": None if locked else mk.get("label"),
                 "edge": None if locked else mk.get("edge", 0),
                 "synthetic": mk.get("synthetic", False),
@@ -13155,7 +13160,7 @@ async def subscription_analysis_example(response: Response):
 
 
 def _ranked_match_outcome(row, snapshot):
-    """Summarize the last pre-kickoff ranked choices without changing official ROI."""
+    """Grade the same three fresh, diverse pre-match choices shown in the catalogue."""
     if not isinstance(snapshot, dict) or not row.get("reconciled_at"):
         return None
     captured = _parse_iso(snapshot.get("captured_at"))
@@ -13163,29 +13168,37 @@ def _ranked_match_outcome(row, snapshot):
     if not captured or not kickoff or captured >= kickoff:
         return None
     model = snapshot.get("multi_market") or {}
-    ranked = model.get("choices") if isinstance(model.get("choices"), list) else snapshot.get("recommendations", [])
-    if not isinstance(ranked, list):
-        return None
-    score = re.fullmatch(r"(\d+)-(\d+)", str(row.get("final_score") or ""))
+    # The catalogue concatenates both sources, then deduplicates by family.
+    ranked = [*(model.get("choices") if isinstance(model.get("choices"), list) else []),
+              *(snapshot.get("recommendations") if isinstance(snapshot.get("recommendations"), list) else [])]
+    score = re.fullmatch(r"\s*(\d+)\s*-\s*(\d+)\s*", str(row.get("final_score") or ""))
     if not score:
         return None
     home, away = map(int, score.groups())
+    from prediction_engine import _absolute_win_probability
     choices = []
     families = set()
     for choice in ranked:
-        if not isinstance(choice, dict) or choice.get("analysis_only") or choice.get("synthetic") or choice.get("selection_available") is False or choice.get("quote_status") != "fresh" or not choice.get("best_bookmaker"):
+        if not isinstance(choice, dict) or not choice.get("pick") or choice.get("analysis_only") or choice.get("synthetic") or choice.get("selection_available") is False or choice.get("quote_status") != "fresh" or not choice.get("best_bookmaker"):
             continue
         try:
-            if float(choice.get("pick_odds") or 0) < 1.20 or int(choice.get("num_books") or 0) < 1:
+            if not math.isfinite(float(choice.get("pick_odds") or 0)) or float(choice.get("pick_odds") or 0) < 1.20 or float(choice.get("num_books") or 0) < 1:
                 continue
         except (ValueError, TypeError):
+            continue
+        if _absolute_win_probability(choice) is None:
             continue
         market = choice.get("market")
         family = "total_goals" if market in ("totals","totals_h1","totals_h2") else "match_result" if market in ("h2h","double_chance","draw_no_bet","spreads") else market
         if not family or family in families:
             continue
         families.add(family)
-        outcome = _evaluate_pick_result({**row, **choice}, home, away)
+        # Do not inherit the official selection's line/team when grading another contract.
+        selection = {**row, **choice, **{key:choice.get(key) for key in ("market","pick","pick_point","pick_raw","team")}}
+        sport = _normalize_sport(row)
+        # Tennis/volleyball final scores can be sets rather than games/points.
+        # Without the actual contract-specific scoring unit, leave these ungraded.
+        outcome = None if sport in ("tennis","volleyball") and market not in ("h2h","moneyline","ml") else _evaluate_pick_result(selection, home, away)
         choices.append({"pick":choice.get("pick"),"market":market,"odds":choice.get("pick_odds"),"status":outcome or "pending"})
         if len(choices) == 3:
             break

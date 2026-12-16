@@ -3,6 +3,7 @@ import { MatchInsights, TeamBadge, badgeUrl, badgeUrls, MediaCredits, MarketQuot
 import { useMemo, useEffect, useRef, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import api from "@/lib/api";
+import SportsQuickNav from "@/components/SportsQuickNav";
 import AppLayout, { StadiumBackdrop, usePageLanguage, FollowPickButton } from "@/components/AppLayout";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -225,8 +226,9 @@ export default function MatchDetailPage() {
           </div>
           </div>
         </Card>
+        <div className="mb-4"><SportsQuickNav compact active=""/></div>
         <nav aria-label={i18n.t("Navigation de la rencontre")} className="mb-5 flex gap-2 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2" data-testid="match-section-navigation">
-          {[...(!locked?[["match-brief","Synthèse"]]:[]),["match-prediction","Aperçu"],["match-statistics","Statistiques"],...(!locked?[["match-market-board","Marchés"],["match-analysis","Analyse"]]:[])].map(([id,label])=><a key={id} href={`#${id}`} className="shrink-0 rounded-lg px-4 py-3 text-sm font-bold text-slate-700 hover:bg-orange-50 hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">{i18n.t(label)}</a>)}
+          {[["match-prediction","Pronostic"],...(!locked?[["match-brief","Synthèse"]]:[]),["match-statistics","Statistiques"],...(!locked?[["match-market-board","Marchés"],["match-analysis","Analyse"]]:[])].map(([id,label])=><a key={id} href={`#${id}`} className="shrink-0 rounded-lg px-4 py-3 text-sm font-bold text-slate-700 hover:bg-orange-50 hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">{i18n.t(label)}</a>)}
         </nav>
         {!locked && <section id="match-brief" className="scroll-mt-24 mb-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5" data-testid="match-editorial-brief"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-extrabold text-slate-900">{i18n.t("Synthèse du match")}</h2><span className="text-xs text-slate-500">{i18n.formatPattern(data.commence_time,"DD/MM/YYYY HH:mm")}</span></div><p className="mt-2 text-sm leading-6 text-slate-700">{pickExplanation(i18n,p)}</p>{analysis?.key_factors?.length>0 && <ul className="mt-2 list-disc ps-5 text-sm leading-6 text-slate-700">{analysis.key_factors.slice(0,3).map((factor,index)=><li key={index}>{i18n.tx(factor)}</li>)}</ul>}<div className="mt-3 flex flex-wrap gap-2 text-xs font-bold"><a className="rounded-lg border px-3 py-2 text-orange-700" href="#match-analysis">{i18n.t("Analyse du match")}</a><a className="rounded-lg border px-3 py-2 text-orange-700" href="#match-statistics">{i18n.t("Statistiques")}</a><Link className="rounded-lg border px-3 py-2 text-orange-700" to="/app/explorer?tab=community">{i18n.t("Communauté")}</Link></div></section>}
         <div className="wp-detail-grid"><aside className="wp-detail-pick scroll-mt-24" id="match-prediction">

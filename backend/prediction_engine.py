@@ -1406,7 +1406,7 @@ def build_today_combos_by_sport(matches: List[Dict]) -> Dict:
     }
 
 # Today-only selector. Public match predictions and other combo endpoints are unchanged.
-TODAY_SELECTION_VERSION = "today-quality-1"
+TODAY_SELECTION_VERSION = "today-quality-2-absolute-win"
 TODAY_QUALITY_PROFILES = (
     ("sure", "Safe", 3, 3, 70, 45, 2, 7, 0.40),
     ("booster", "Équilibré", 4, 6, 64, 35, 2, 9, 0.18),
@@ -1456,11 +1456,11 @@ def _today_pool(matches):
             continue
         analysis = analyze_match(match)
         for market in analysis.get("markets", []) or []:
-            if market.get("selection_available") is False:
+            if market.get("selection_available") is False or market.get("analysis_only") or market.get("quote_status") == "stale":
                 continue
             if market.get("source") != "bookmaker" or market.get("synthetic") or market.get("is_combo"):
                 continue
-            probability = _today_number(market.get("model_probability"))
+            probability = _absolute_win_probability(market)
             confidence = _today_number(market.get("confidence"))
             stability = _today_number(market.get("stability_score"))
             books = _today_number(market.get("num_books"))
@@ -1472,11 +1472,11 @@ def _today_pool(matches):
             quotes = _today_quotes(match, market)
             if not quotes:
                 continue
-            quality = round(confidence*.50 + stability*.30 + min(100,books*25)*.20, 2)
+            quality = round(probability*.50 + stability*.30 + min(100,books*25)*.20, 2)
             candidates.append({**market, **{k:match.get(k) for k in (
                 "sport_key","sport_title","home_team","away_team","commence_time","country")},
                 "match_id":str(match.get("id") or match.get("match_id") or ""),
-                "quality_score":quality, "model_probability":probability, "confidence":confidence,
+                "quality_score":quality, "estimated_win_probability":probability, "confidence":confidence,
                 "stability_score":stability, "num_books":int(books), "pick_odds":odds, "_quotes":quotes})
     return [p for p in candidates if p["match_id"]]
 
@@ -1490,7 +1490,7 @@ def _today_common_books(legs):
 def _today_joint(legs):
     # Uncalibrated independence approximation, NOT an empirical success rate.
     import math
-    return math.prod(p["model_probability"]/100 for p in legs)
+    return math.prod(p["estimated_win_probability"]/100 for p in legs)
 
 
 def _today_team_overlap(a, b):
@@ -1511,7 +1511,7 @@ def _today_objective(legs, previous):
 def _today_select(pool, profile, previous, forbidden=()):
     key,label,preferred,maximum,min_conf,min_stability,min_books,gap,min_joint = profile
     eligible = [p for p in pool if p["confidence"]>=min_conf and p["stability_score"]>=min_stability and p["num_books"]>=min_books]
-    eligible.sort(key=lambda p:(-p["quality_score"],-p["model_probability"],p["match_id"],p["market"],p["pick"]))
+    eligible.sort(key=lambda p:(-p["quality_score"],-p["estimated_win_probability"],p["match_id"],p["market"],p["pick"]))
     # Bound search by distinct fixtures, retaining up to two genuine market alternatives each.
     per_match = {}
     for p in eligible:
@@ -1572,7 +1572,7 @@ def _today_ticket(legs, profile, candidate_count):
         output.append({**{k:v for k,v in leg.items() if not k.startswith("_")},
                        "pick_odds":quote["odds"],"best_bookmaker":quote["title"],
                        "bookmaker_key":bookmaker,"quote_updated_at":quote["last_update"],
-                       "edge":round(leg["model_probability"]-100/quote["odds"],2),
+                       "edge":round(leg["estimated_win_probability"]-100/quote["odds"],2),
                        "selection_reason":{"confidence":leg["confidence"],"stability":leg["stability_score"],
                                            "bookmakers":leg["num_books"],"quality":leg["quality_score"]}})
     return {"tier":key,"label":label,"legs":output,"leg_count":len(output),
@@ -1784,7 +1784,7 @@ def analyze_match(match: Dict, real_stats_map: Optional[Dict] = None) -> Dict:
     return _public_hybrid_and_risk(match, result, real_stats_map or {})
 
 # Personalized construction reuses today's quality gates without limiting the feed.
-PERSONAL_COMBO_VERSION = "personal-quality-1"
+PERSONAL_COMBO_VERSION = "personal-quality-2-absolute-win"
 
 
 def _personal_window(period, zone_name="Africa/Porto-Novo", now=None):
