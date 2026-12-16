@@ -16,6 +16,7 @@ const ForgotPasswordPage = lazy(() => import("@/pages/ForgotPasswordPage"));
 const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
 const DashboardPage = lazy(() => import("@/pages/DashboardPage"));
 const MatchCataloguePage = lazy(() => import("@/pages/DashboardPage").then(module=>({default:module.MatchCataloguePage})));
+const SportsDeskPage = lazy(() => import("@/pages/SportsDeskPage"));
 const ExplorePage = lazy(() => import("@/pages/DashboardPage").then(module=>({default:module.ExplorePage})));
 const CombinationsHubPage = lazy(() => import("@/pages/DashboardPage").then(module=>({default:module.CombinationsHubPage})));
 const MatchDetailPage = lazy(() => import("@/pages/MatchDetailPage"));
@@ -122,7 +123,8 @@ export default function App() {
                 <MatchDetailPage />
               </RequireAuth>} />
 
-          <Route path="/app/explorer" element={<RequireAuth><ExplorePage /></RequireAuth>} />
+          <Route path="/app/explorer" element={<RequireAuth><SportsDeskPage /></RequireAuth>} />
+          <Route path="/app/explorer/outils" element={<RequireAuth><ExplorePage /></RequireAuth>} />
           <Route path="/app/combines" element={<RequireAuth><CombinationsHubPage /></RequireAuth>} />
           <Route path="/app/combines/personnaliser" element={<RequireAuth><CombosPage /></RequireAuth>} />
           <Route path="/app/combines/recommandations" element={<RequireAuth><TodayCombosPage /></RequireAuth>} />

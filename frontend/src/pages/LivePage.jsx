@@ -81,6 +81,10 @@ export default function LivePage() {
   const i18n = usePageLanguage();
   const [initialCache] = useState(readCachedScores);
   const [scores, setScores] = useState(initialCache?.scores || []);
+  const [sportFilter,setSportFilter]=useState("all");
+  const [dayFilter,setDayFilter]=useState("all");
+  const [search,setSearch]=useState("");
+  const [activeTab,setActiveTab]=useState(null);
   const [loading, setLoading] = useState(!initialCache);
   const [refreshedAt, setRefreshedAt] = useState(initialCache?.updated_at || null);
   const [cached, setCached] = useState(Boolean(initialCache));
@@ -209,24 +213,30 @@ export default function LivePage() {
     }, Math.max(0, expiresIn));
     return () => window.clearTimeout(timer);
   }, [refreshedAt]);
+  const scoreFamily=m=>String(m?.sport_key||"").split("_")[0];
+  const scoreDay=m=>m?.commence_time&&Number.isFinite(Date.parse(m.commence_time))?i18n.formatPattern(m.commence_time,"YYYY-MM-DD"):"";
+  const sportOptions=[...new Set(scores.map(scoreFamily).filter(Boolean))].sort();
+  const dayOptions=[...new Set(scores.map(scoreDay).filter(Boolean))].sort();
+  const norm=v=>String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+  const filteredScores=scores.filter(m=>(sportFilter==="all"||scoreFamily(m)===sportFilter)&&(dayFilter==="all"||scoreDay(m)===dayFilter)&&norm([m.home_team,m.away_team,m.sport_title].join(" ")).includes(norm(search)));
   const {
     live,
     completed,
     upcoming
   } = useMemo(() => {
-    const liveMatches = scores.filter(match => !match?.completed && hasScores(match) && (!match._score_fetched_at || Date.now() - Date.parse(match._score_fetched_at) <= 15 * 60_000)).sort((a, b) => String(a?.commence_time || "").localeCompare(String(b?.commence_time || "")));
-    const completedMatches = scores.filter(match => Boolean(match?.completed)).sort((a, b) => {
+    const liveMatches = filteredScores.filter(match => !match?.completed && hasScores(match) && (!match._score_fetched_at || Date.now() - Date.parse(match._score_fetched_at) <= 15 * 60_000)).sort((a, b) => String(a?.commence_time || "").localeCompare(String(b?.commence_time || "")));
+    const completedMatches = filteredScores.filter(match => Boolean(match?.completed)).sort((a, b) => {
       const aTime = a?.last_update || a?.commence_time || "";
       const bTime = b?.last_update || b?.commence_time || "";
       return String(bTime).localeCompare(String(aTime));
     });
-    const upcomingMatches = scores.filter(match => !match?.completed && !hasScores(match)).sort((a, b) => String(a?.commence_time || "").localeCompare(String(b?.commence_time || "")));
+    const upcomingMatches = filteredScores.filter(match => !match?.completed && !hasScores(match)).sort((a, b) => String(a?.commence_time || "").localeCompare(String(b?.commence_time || "")));
     return {
       live: liveMatches,
       completed: completedMatches,
       upcoming: upcomingMatches
     };
-  }, [scores]);
+  }, [filteredScores]);
   const liveLeagues = useMemo(() => {
     const leagues = new Map();
     for (const match of live) {
@@ -273,13 +283,14 @@ export default function LivePage() {
       {i18n.tx(error && <p className="mt-2 text-sm text-amber-700" role="alert">{i18n.tx(error)}</p>)}
     </div>
 
-    <LiveStreamsPanel scores={scores} scoresCached={cached} />
+    <div className="mb-4 grid gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]" data-testid="live-sport-date-filters"><input aria-label={i18n.t("Équipe, compétition")} type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={i18n.t("Équipe, compétition…")} className="min-h-11 w-full rounded-lg border px-3 text-sm"/><select aria-label={i18n.t("Sport")} className="min-h-11 rounded-lg border px-3 text-sm" value={sportFilter} onChange={e=>setSportFilter(e.target.value)}><option value="all">{i18n.t("Tous les sports")}</option>{sportOptions.map(key=><option key={key} value={key}>{iconFor(key)} {i18n.t(({soccer:"Football",basketball:"Basketball",tennis:"Tennis",icehockey:"Hockey",americanfootball:"Football américain",baseball:"Baseball",volleyball:"Volleyball"})[key]||key)}</option>)}</select><select aria-label={i18n.t("Date")} className="min-h-11 rounded-lg border px-3 text-sm" value={dayFilter} onChange={e=>setDayFilter(e.target.value)}><option value="all">{i18n.t("Toutes les dates")}</option>{dayOptions.map(day=><option key={day} value={day}>{day}</option>)}</select></div>
+    <LiveStreamsPanel scores={filteredScores} scoresCached={cached} />
 
     {i18n.tx(loading || awaitingRefresh && !refreshedAt && !scores.length ? <div className="grid place-items-center py-16">
         <Loader2 className="h-6 w-6 animate-spin text-rose-500" />
       </div> : error && !scores.length ? <Card className="p-8 bg-white border-neutral-200 text-center">
         <p className="text-sm text-slate-600">{i18n.t("Les scores sont temporairement indisponibles.")}</p>
-      </Card> : <Tabs defaultValue={defaultTab}>
+      </Card> : <Tabs value={activeTab||defaultTab} onValueChange={setActiveTab}>
         <TabsList className="bg-white border border-neutral-200 mb-4" data-testid="live-tabs">
           <TabsTrigger value="live" data-testid="live-tab-live">
             <Radio className={cn("h-3.5 w-3.5 me-1.5", live.length > 0 && "text-rose-500 animate-pulse")} />{i18n.rich("En direct{{v0}}", {
