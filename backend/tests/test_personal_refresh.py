@@ -95,3 +95,36 @@ class Reports(unittest.TestCase):
         self.assertIn("A bat B 2–0",make([row],now)["content"])
         self.assertIsNone(make([{**row,"completed":False},{**row,"scores":[]}],now))
         self.assertIsNone(make([row,{**row,"scores":[dict(name="A",score=1),dict(name="B",score=1)]}],now))
+
+class DailySchedule(unittest.IsolatedAsyncioTestCase):
+    async def test_report_during_external_backoff_respects_pause_and_existing_article(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, MagicMock
+        import uuid
+        now=datetime(2026,12,16,10,tzinfo=timezone.utc)
+        state={"paused":False,"next_poll_at":(now+timedelta(hours=1)).isoformat(),"last_error":"rate_limited"}
+        db=SimpleNamespace(blog_posts=AsyncMock(),blog_news_state=AsyncMock(),scores_archive=MagicMock())
+        db.blog_posts.find_one.return_value=None
+        db.blog_posts.count_documents.return_value=0
+        db.blog_posts.update_one.return_value=SimpleNamespace(upserted_id="scores:2026-12-15")
+        db.blog_news_state.find_one.return_value=state
+        db.blog_news_state.find_one_and_update.side_effect=lambda query,update,**kw:update["$set"]
+        cursor=db.scores_archive.find.return_value.sort.return_value.limit.return_value
+        cursor.to_list=AsyncMock(return_value=[dict(sport_key="soccer_test",event_id="a",completed=True,
+            home_team="A",away_team="B",commence_time="2026-12-15T17:00:00Z",
+            scores=[dict(name="B",score="0"),dict(name="A",score="2")])])
+        fetch=AsyncMock()
+        ns=functions("blog_seed.py",{"synchronize_news","daily_report","parse_date","publish_daily_report","report_between_polls"},
+            {**globals(),"SPORTS":{"Football"},"uuid":uuid,"utc_now":lambda:now,"COLLECTOR_ID":"test",
+             "config":lambda:{"enabled":True,"daily_limit":16},"ReturnDocument":SimpleNamespace(AFTER=True),"fetch_candidates":fetch})
+        sync=ns["synchronize_news"]
+        self.assertEqual((await sync(db))["added"],1)
+        self.assertEqual(db.blog_posts.update_one.await_args.args[0],{"_id":"scores:2026-12-15"})
+        self.assertEqual(set(db.blog_posts.update_one.await_args.args[1]),{"$setOnInsert"})
+        self.assertNotIn("next_poll_at",db.blog_news_state.update_one.await_args.args[1]["$set"])
+        db.blog_posts.find_one.return_value={"_id":"scores:2026-12-15"}
+        self.assertEqual((await sync(db))["added"],0)
+        state["paused"]=True
+        self.assertEqual((await sync(db))["status"],"paused")
+        db.blog_posts.update_one.assert_awaited_once()
+        fetch.assert_not_awaited()
