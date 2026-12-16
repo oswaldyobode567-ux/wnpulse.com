@@ -1,3 +1,4 @@
+import { probabilityWords, winPercent } from "@/lib/comboProbability.mjs";
 import { useEffect, useState } from "react";
 import { ImageDown, Send } from "lucide-react";
 import api, { API } from "@/lib/api";
@@ -72,8 +73,10 @@ async function renderTicket({ title, odds, legs, i18n }) {
   const sports = new Set(legs.map(leg => String(leg.sport_key || leg.sport || "").split("_")[0]));
   const theme = sports.size === 1 && (sports.has("soccer") || sports.has("football")) ? "football"
     : sports.size === 1 && sports.has("basketball") ? "basketball" : "mixed";
+  const unpriced = legs.some(leg => leg.analysis_only && !(leg.pick_odds > 1));
+  const [label, noOdds, note] = probabilityWords(i18n);
   const [arena, accent] = ATMOSPHERES[theme];
-  const [generated, fallback, badges] = await Promise.all([generatedArtwork(legs), loadPosterImage(arena), posterBadges(legs)]);
+  const [generated, fallback, badges] = await Promise.all([unpriced ? null : generatedArtwork(legs), loadPosterImage(arena), posterBadges(legs)]);
   const background = generated || fallback;
   const canvas = document.createElement("canvas");
   canvas.width = 900;
@@ -169,7 +172,8 @@ async function renderTicket({ title, odds, legs, i18n }) {
     if (badges[index].every(Boolean)) write("VS", x - 13, y + 6, 19, true, accent);
   });
   heading.forEach((line, index) => write(line, 44, 116 + index * 42, 33, true, "#fff"));
-  if (Number(odds) > 1) write(`${i18n.t("Cote totale")} · ${new Intl.NumberFormat(i18n.locale, { maximumFractionDigits: 2 }).format(Number(odds))}`, 44, top - 34, 30, true, "#fdba74");
+  if (unpriced) write(note, 44, top - 34, 23, true, accent);
+  else if (Number(odds) > 1) write(`${i18n.t("Cote totale")} · ${new Intl.NumberFormat(i18n.locale, { maximumFractionDigits: 2 }).format(Number(odds))}`, 44, top - 34, 30, true, "#fdba74");
   let y = top;
   cards.forEach(({ leg, teams, selection, height }, index) => {
     const glass = ctx.createLinearGradient(44, y, 856, y + height);
@@ -192,6 +196,13 @@ async function renderTicket({ title, odds, legs, i18n }) {
     teams.forEach((line, i) => write(line, 113, y + 73 + i * 36, 28, true, "#fff"));
     selection.forEach((line, i) => write(line, 113, y + 73 + teams.length * 36 + i * 31, 23, false, "#dbeafe"));
     if (Number(leg.pick_odds) > 1) write(new Intl.NumberFormat(i18n.locale, { maximumFractionDigits: 2 }).format(Number(leg.pick_odds)), 113, y + height - 18, 24, true, "#fdba74");
+    else if (unpriced) write(noOdds, 113, y + height - 18, 21, true, "#fdba74");
+    const percent = winPercent(leg, i18n);
+    if (percent) {
+      ctx.textAlign = "right";
+      write(label + " · " + percent, 830, y + height - 18, 21, true, accent);
+      ctx.textAlign = "start";
+    }
     y += height + 16;
   });
   write("wnpulse.com", 44, y + 37, 22, true, "#fff");
@@ -213,6 +224,7 @@ export default function TicketShare({ title, odds, legs, message, isUsable, i18n
     setFailed(false);
     try {
       const blob = await renderTicket({ title, odds, legs, i18n });
+      if (!isUsable()) return;
       const file = new File([blob], "wnpulse-combine.png", { type: "image/png" });
       setPoster({ file, url: URL.createObjectURL(blob), message });
     } catch {

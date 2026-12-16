@@ -78,6 +78,31 @@ class Projections(unittest.TestCase):
         for p in self.preds:p["markets"][0]["estimated_win_probability"]=30
         self.assertFalse(self.build(self.games,prefs,self.now,predictions=self.preds)["principal"]["legs"])
 
+    def test_detail_handicap_beats_lower_probability_without_odds(self):
+        import prediction_engine as engine
+        self.games[0].update(home_team="Crystal Palace", away_team="Sunderland")
+        line=dict(market="spreads",market_label="Handicap",pick="Sunderland (+1.5)",pick_raw="Sunderland",
+                  pick_point=1.5, estimated_win_probability=82.74,probability_source="dixon_coles_pilot",analysis_only=True)
+        prediction=self.preds[0]
+        prediction["multi_market"]["analysis"].append(line)
+        prediction["recommendations"]=[dict(line),dict(line,pick_point=-1.5,pick="Sunderland (-1.5)",estimated_win_probability=23)]
+        rows=list(engine.combo_market_rows(prediction))
+        self.assertEqual(len(rows),3)
+        out=self.build(self.games,{"period":"48h","max_legs":2},self.now,predictions=self.preds)
+        first=out["projections"][0]
+        self.assertEqual((first["pick"],first["estimated_win_probability"],first["pick_point"]),(line["pick"],82.74,1.5))
+        self.assertIsNone(first["pick_odds"])
+        self.assertFalse(out["principal"]["legs"])
+        self.assertEqual(len(out["projections"]),2)
+
+    def test_high_probability_in_detail_choices(self):
+        self.preds[0]["multi_market"]["choices"]=[dict(market="team_totals",pick="B0 under 2.5",team="B0",
+            model_probability=96,push_probability=10,probability_basis="conditional_on_no_push",
+            probability_source="dixon_coles_pilot",analysis_only=True)]
+        out=self.build(self.games,{"period":"48h"},self.now,predictions=self.preds)
+        self.assertAlmostEqual(out["projections"][0]["estimated_win_probability"],86.4)
+        self.assertEqual(out["projections"][0]["team"],"B0")
+
     def test_tennis_from_observations(self):
         match={**self.games[0],"sport_key":"tennis_atp_test"}
         rows=[dict(_id=str(i),sport="tennis",sport_key=match["sport_key"],date=(self.now-timedelta(days=i+1)).isoformat(),

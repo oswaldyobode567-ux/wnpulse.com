@@ -1,3 +1,5 @@
+import { marketWinProbability } from "@/components/MatchCard";
+import { probabilityWords, estimateMessage, winPercent } from "@/lib/comboProbability.mjs";
 import TicketShare from "@/components/TicketShare";
 import { loadComboData } from "@/lib/comboRequest";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -36,6 +38,7 @@ const GROUPS = {
   all: "Tous les marchés",
   winner: "Vainqueur",
   totals: "Buts / points",
+  handicap: "Handicap",
   other: "Autres marchés"
 };
 function record(value) {
@@ -124,10 +127,11 @@ function countryName(match) {
   return Object.entries(aliases).find(([source]) => new RegExp(`\\b${source}\\b`, "i").test(title))?.[1] || "";
 }
 function pickKey(matchId, pick) {
-  return JSON.stringify([String(matchId), string(pick.market), string(pick.pick), numeric(pick.pick_point)]);
+  return JSON.stringify([String(matchId), string(pick.market), string(pick.pick), numeric(pick.pick_point), string(pick.team)]);
 }
 function marketGroup(pick) {
   const value = normalize(`${pick.market} ${pick.market_label}`);
+  if (/handicap|spread/.test(value)) return "handicap";
   if (/total|over|under|btts|equipes marquent/.test(value)) return "totals";
   if (/h2h|1x2|vainqueur|double.?chance|draw_no_bet|nul rembourse/.test(value)) return "winner";
   return "other";
@@ -176,7 +180,9 @@ function normalizeCatalogue(payload) {
         market: string(value.market),
         market_label: string(value.market_label, locked ? "Marché réservé" : "Marché non communiqué"),
         pick: locked ? "" : string(value.pick),
-        pick_odds: locked ? null : price(value.pick_odds),
+        team: locked ? "" : string(value.team),
+        analysis_only: !locked && value.analysis_only === true,
+        pick_odds: locked || value.analysis_only ? null : price(value.pick_odds),
         confidence: locked ? null : percent(value.confidence),
         estimated_win_probability: locked ? null : percent(value.estimated_win_probability),
         label: locked ? "" : string(value.label),
@@ -209,12 +215,28 @@ function normalizeCatalogue(payload) {
     skipped
   };
 }
+function withDetailMarkets(match, data, probability = marketWinProbability) {
+  const p = data?.prediction;
+  if (!p || p.locked || p.free_daily_pick || p.is_finished || p.is_live || p.analysis_snapshot?.archived ||
+      String(p.match_id ?? data.id ?? data.match_id) !== match.match_id) return match;
+  const rows = [p.multi_market?.analysis, p.multi_market?.choices, p.recommendations, p.markets]
+    .flatMap(list => Array.isArray(list) ? list : [])
+    .filter(row => row?.pick && row.market && !row.synthetic && !row.locked && !row.is_combo && row.quote_status !== "stale")
+    .map(row => {
+      const analysis = row.analysis_only || row.selection_available === false || price(row.pick_odds) === null;
+      return {...row, estimated_win_probability: probability(row), analysis_only: analysis,
+        pick_odds: analysis ? null : row.pick_odds};
+    }).filter(row => row.estimated_win_probability !== null || !row.analysis_only);
+  const picks = normalizeCatalogue({matches:[{...match,picks:[...rows, ...match.picks]}]}).matches[0].picks;
+  picks.sort((a,b)=>(b.estimated_win_probability ?? -1)-(a.estimated_win_probability ?? -1));
+  return {...match, picks, detailReady:true};
+}
 function upcoming(match, now) {
   const start = dateValue(match.commence_time);
   return !match.completed && start !== null && start > now;
 }
 function selectable(match, pick, now) {
-  return Boolean(upcoming(match, now) && match.home_team && match.away_team && !pick.locked && pick.pick && pick.pick_odds !== null);
+  return Boolean(upcoming(match, now) && match.home_team && match.away_team && !pick.locked && pick.pick && (pick.pick_odds !== null || (pick.analysis_only && pick.estimated_win_probability !== null)));
 }
 const CONFIDENCE_FILTERS = [
   { key: "all", label: "Toutes les rencontres", min: 0, max: 101 },
@@ -227,6 +249,8 @@ const CONFIDENCE_FILTERS = [
 function toSelection(match, pick) {
   return {
     _key: pick._key,
+    team: pick.team,
+    analysis_only: pick.analysis_only,
     match_id: match.match_id,
     home_team: match.home_team,
     away_team: match.away_team,
@@ -284,7 +308,7 @@ function ticketMetrics(picks) {
   };
 }
 function ticketUsable(picks, loadedAt, now) {
-  return Boolean(picks.length && loadedAt !== null && now >= loadedAt && now - loadedAt < FRESH_MS && ticketMetrics(picks).totalOdds !== null && picks.every(p => p._available && p.pick && price(p.pick_odds) !== null && dateValue(p.commence_time) !== null && dateValue(p.commence_time) > now));
+  return Boolean(picks.length && loadedAt !== null && now >= loadedAt && now - loadedAt < FRESH_MS && picks.every(p => p._available && p.pick && (price(p.pick_odds) !== null || (p.analysis_only && percent(p.estimated_win_probability) !== null)) && dateValue(p.commence_time) !== null && dateValue(p.commence_time) > now));
 }
 function savePayload(name, picks) {
   return {
@@ -309,6 +333,7 @@ function savePayload(name, picks) {
   };
 }
 function ticketMessage(i18n, name, picks) {
+  if (picks.some(p => p.analysis_only)) return estimateMessage(picks, name.trim() || i18n.t("Mon ticket WNPulse"), i18n);
   const metrics = ticketMetrics(picks);
   return [`🎯 ${name.trim() || i18n.t("Mon ticket WNPulse")}`, i18n.t("Horaires : {{v0}}", {
     v0: Intl.DateTimeFormat().resolvedOptions().timeZone || i18n.t("heure locale du navigateur")
@@ -676,6 +701,33 @@ export default function ComboBuilderPage() {
   const metrics = useMemo(() => ticketMetrics(selectedPicks), [selectedPicks]);
   const usable = ticketUsable(selectedPicks, loadedAt, now);
   const fingerprint = useMemo(() => JSON.stringify(savePayload(comboName, selectedPicks)), [comboName, selectedPicks]);
+  // Load the exact detail board on demand. Also restore selected lines after a catalogue refresh.
+  const [detailState, setDetailState] = useState({});
+  const requestedIds = JSON.stringify([...new Set([expandedMatchId,...selectedPicks.map(p=>p.match_id)])]
+    .filter(id=>id && matches.some(m=>m.match_id===id && !m.detailReady)));
+  useEffect(()=>{
+    const ids=JSON.parse(requestedIds);
+    if (!fresh || !canPersist || !ids.length) return;
+    const token=epoch.current, controller=new AbortController();
+    const update=(id,status)=>setDetailState(old=>({...old,[id]:status}));
+    const load=async id=>{
+      const match=matches.find(m=>m.match_id===id);
+      update(id,"loading");
+      try {
+        const {data}=await loadComboData("/matches/"+encodeURIComponent(id),{signal:controller.signal, timeout:15000});
+        if (!active(token) || controller.signal.aborted || catalogueStamp.current!==loadedAt) return;
+        const enriched=withDetailMarkets(match,data);
+        if (!enriched.detailReady) {update(id,"error");return;}
+        setMatches(old=>old.map(m=>m.match_id===id ? enriched : m));
+        setSelectedPicks(old=>old.map(p=>p.match_id===id ? reconcileSelections([p],[enriched],Date.now())[0] : p));
+        update(id,"ready");
+      } catch {
+        if(active(token) && !controller.signal.aborted) update(id,"error");
+      }
+    };
+    (async()=>{for(const id of ids){if(controller.signal.aborted) break;await load(id);}})();
+    return ()=>controller.abort();
+  },[requestedIds, loadedAt, sessionKey, fresh, canPersist]);
   const timeZone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "heure locale du navigateur", []);
   const loadSaved = useCallback(async () => {
     if (!mounted.current || savedRequest.current || !paidAccount(accountRef.current)) return;
@@ -900,8 +952,8 @@ export default function ComboBuilderPage() {
     const best = new Map();
     for (const match of baseFiltered) {
       const pick = match.picks.reduce((highest, candidate) => {
-        if (!selectable(match, candidate, now) || candidate.confidence === null) return highest;
-        return !highest || candidate.confidence > highest.confidence ? candidate : highest;
+        if (!selectable(match, candidate, now) || candidate.estimated_win_probability === null) return highest;
+        return !highest || candidate.estimated_win_probability > highest.estimated_win_probability ? candidate : highest;
       }, null);
       if (pick) best.set(match.match_id, pick);
     }
@@ -910,16 +962,16 @@ export default function ComboBuilderPage() {
   const confidenceOptions = CONFIDENCE_FILTERS.map(filter => ({
     ...filter,
     count: filter.key === "all" ? baseFiltered.length : [...bestPicks.values()].filter(pick =>
-      pick.confidence >= filter.min && pick.confidence < filter.max
+      pick.estimated_win_probability >= filter.min && pick.estimated_win_probability < filter.max
     ).length,
   }));
   const activeConfidence = confidenceOptions.find(filter => filter.key === confidenceFilter);
   const filtered = confidenceFilter === "all" ? baseFiltered : baseFiltered.filter(match => {
-    const score = bestPicks.get(match.match_id)?.confidence;
+    const score = bestPicks.get(match.match_id)?.estimated_win_probability;
     return score >= activeConfidence.min && score < activeConfidence.max;
   }).sort((a, b) => {
-    const scoreA = bestPicks.get(a.match_id).confidence;
-    const scoreB = bestPicks.get(b.match_id).confidence;
+    const scoreA = bestPicks.get(a.match_id).estimated_win_probability;
+    const scoreB = bestPicks.get(b.match_id).estimated_win_probability;
     const tier = score => score >= 90 ? 3 : score >= 80 ? 2 : 1;
     if (order === "competition") return a.competition.localeCompare(b.competition,i18n.locale) || competitionKey(a).localeCompare(competitionKey(b)) || tier(scoreB)-tier(scoreA) || scoreB-scoreA;
     return tier(scoreB) - tier(scoreA) || scoreB - scoreA;
@@ -997,7 +1049,7 @@ export default function ComboBuilderPage() {
       setNotice("Actualise le catalogue pour vérifier ton accès à l’enregistrement.");
       return;
     }
-    if (!ticketUsable(selectedPicks, catalogueStamp.current, Date.now())) {
+    if (selectedPicks.some(p => p.analysis_only) || !ticketUsable(selectedPicks, catalogueStamp.current, Date.now())) {
       setNotice("Actualise les rencontres et vérifie les sélections signalées avant d’enregistrer.");
       return;
     }
@@ -1096,8 +1148,8 @@ export default function ComboBuilderPage() {
         <div className="cb-sports" aria-label={i18n.t("Choisir un sport")} data-testid="builder-sport-tabs">{i18n.tx(SPORT_TABS.filter(tab => tab.key !== "other" || sportCounts.other).map(tab => <button key={tab.key} type="button" onClick={() => {setSport(tab.key);setCompetitionFilter("all");}} aria-pressed={sport === tab.key} data-testid={`builder-tab-${tab.key}`}>{i18n.tx(tab.label)}<span>{i18n.tx(loading ? "—" : sportCounts[tab.key] || 0)}</span></button>))}</div>
         <section className="cb-competition-control" aria-label={i18n.t("Compétition")}><label className="cb-filter" htmlFor="cb-competition">{i18n.t("Compétition")}<select id="cb-competition" data-testid="builder-competition-filter" value={activeCompetition} onChange={event=>setCompetitionFilter(event.target.value)}><option value="all">{i18n.t("Toutes les compétitions")} ({competitionOptions.length})</option>{competitionOptions.map(option=><option key={option.key} value={option.key}>{option.label}{option.country ? ` · ${i18n.tx(option.country)}` : ""} ({option.count})</option>)}</select></label></section>
         <section className="wp-confidence-panel" aria-labelledby="builder-confidence-title">
-          <h2 id="builder-confidence-title">{i18n.t("Confiance du moteur")}</h2>
-          <div className="cb-sports wp-confidence-tabs" role="group" aria-label={i18n.t("Filtrer par confiance du moteur")} data-testid="builder-confidence-filters">
+          <h2 id="builder-confidence-title">{probabilityWords(i18n)[0]}</h2>
+          <div className="cb-sports wp-confidence-tabs" role="group" aria-label={probabilityWords(i18n)[0]} data-testid="builder-confidence-filters">
               {confidenceOptions.map(filter => <button key={filter.key} type="button" aria-pressed={confidenceFilter === filter.key} onClick={() => setConfidenceFilter(filter.key)}>
                 {i18n.t(filter.label)}<span>{i18n.tx(loading ? "—" : filter.count)}</span>
               </button>)}
@@ -1126,15 +1178,15 @@ export default function ComboBuilderPage() {
                 setConfidenceFilter("all");
               }}>{i18n.t("R\xE9initialiser les filtres")}</button>)}</div> : <><div className="cb-matches" key={confidenceFilter}>{i18n.tx(filtered.slice(0, limit).map((match, index) => {
               const pick = bestPicks.get(match.match_id);
-              const band = confidenceOptions.slice(2).find(filter => pick?.confidence >= filter.min && pick?.confidence < filter.max);
+              const band = confidenceOptions.slice(2).find(filter => pick?.estimated_win_probability >= filter.min && pick?.estimated_win_probability < filter.max);
               const previous = bestPicks.get(filtered[index - 1]?.match_id);
               const showCompetition = order === "competition" && (index===0 || competitionKey(match)!==competitionKey(filtered[index-1]));
               const showBand = order !== "competition" && confidenceFilter === "70+" && band &&
-                !(previous?.confidence >= band.min && previous?.confidence < band.max);
+                !(previous?.estimated_win_probability >= band.min && previous?.estimated_win_probability < band.max);
               return <Fragment key={match.match_id}>
                 {showCompetition && <h3 className="cb-competition-heading" data-testid="builder-competition-heading">{match.competition}{match.country ? ` · ${i18n.tx(match.country)}` : ""}</h3>}
                  {showBand && <h3 className="wp-confidence-band">{i18n.t(band.label)} <span>{band.count}</span></h3>}
-                <MatchCard key={match.match_id} match={match} preferredPick={confidenceFilter === "all" ? null : bestPicks.get(match.match_id)} expanded={expandedMatchId === match.match_id} onToggle={() => setExpandedMatchId(value => value === match.match_id ? null : match.match_id)} onPickToggle={togglePick} selectedKeys={selectedKeys} now={now} fresh={fresh} canStats={canPersist} stats={canPersist ? matchStats[match.match_id] : null} onStats={() => loadStats(match)} />
+                <MatchCard key={match.match_id} match={match} detailStatus={canPersist ? detailState[match.match_id] : null} preferredPick={confidenceFilter === "all" ? null : bestPicks.get(match.match_id)} expanded={expandedMatchId === match.match_id} onToggle={() => setExpandedMatchId(value => value === match.match_id ? null : match.match_id)} onPickToggle={togglePick} selectedKeys={selectedKeys} now={now} fresh={fresh} canStats={canPersist} stats={canPersist ? matchStats[match.match_id] : null} onStats={() => loadStats(match)} />
               </Fragment>;
             }))}</div><p className="cb-results-count">{i18n.rich("{{v0}} sur {{v1}} rencontres affich\xE9es", {
                   v0: i18n.tx(Math.min(limit, filtered.length)),
@@ -1150,16 +1202,16 @@ export default function ComboBuilderPage() {
               {i18n.tx(mobile && <button type="button" className="cb-ticket-toggle" aria-expanded={ticketOpen} aria-controls="cb-ticket-content" onClick={() => setTicketOpen(value => !value)}>{i18n.tx(ticketOpen ? "Replier le ticket" : "Ouvrir mon ticket")}<ChevronDown aria-hidden="true" className={ticketOpen ? "cb-rotated" : ""} /></button>)}
               <div id="cb-ticket-content" hidden={mobile && !ticketOpen} className="cb-ticket-content">
                 {i18n.tx(!selectedPicks.length ? <div className="cb-ticket-empty"><Plus aria-hidden="true" /><h3>{i18n.t("Ton ticket commence ici")}</h3><p>{i18n.t("Ajoute une option sur une rencontre. Tu peux remplacer ton choix sans ajouter deux paris sur le m\xEAme match.")}</p></div> : <>
-                  <div className="cb-ticket-total"><span>{i18n.t("Cote cumul\xE9e")}</span><strong data-testid="builder-total-odds">{i18n.tx(format(i18n, metrics.totalOdds))}</strong><p>{i18n.t("Produit des cotes des s\xE9lections du ticket.")}</p></div>
+                  <div className="cb-ticket-total"><span>{i18n.t("Cote cumul\xE9e")}</span><strong data-testid="builder-total-odds">{metrics.totalOdds === null ? probabilityWords(i18n)[1] : format(i18n, metrics.totalOdds)}</strong><p>{metrics.totalOdds === null ? probabilityWords(i18n)[2] : i18n.t("Produit des cotes des s\xE9lections du ticket.")}</p></div>
                   <dl className="cb-ticket-metrics"><div><dt>{i18n.t("Confiance moyenne du moteur")}</dt><dd>{i18n.tx(metrics.confidence === null ? "Non disponible" : `${format(i18n, metrics.confidence, 1)} %`)}</dd></div><div><dt>{i18n.t("Estimation sous hypothèse d’indépendance")}</dt><dd>{metrics.independenceEstimate == null ? "—" : `${format(i18n, metrics.independenceEstimate, 1)} %`}</dd></div><div><dt>{i18n.t("Sports repr\xE9sent\xE9s")}</dt><dd>{i18n.tx(metrics.sports)}</dd></div></dl><p className="cb-small-note">{i18n.t("La confiance moyenne ne repr\xE9sente pas la probabilit\xE9 que le combin\xE9 passe.")}</p>
                   <div className="cb-ticket-list" data-testid="builder-legs-list">{i18n.tx(selectedPicks.map((pick, index) => {
                       const outdated = !pick._available || dateValue(pick.commence_time) === null || dateValue(pick.commence_time) <= now;
                       return <div key={pick._key} className={`cb-ticket-leg${outdated ? " cb-ticket-leg--warning" : ""}`}><div className="cb-leg-number">{i18n.tx(index + 1)}</div><div><p>{pick.home_team} <span>{i18n.t("contre")}</span> {pick.away_team}</p><p>{i18n.bet(pick.market_label)} · <strong>{i18n.bet(pick.pick)}</strong></p><p>{i18n.rich("{{v0}} \xB7 Cote {{v1}}", {
                               v0: i18n.tx(dateLabel(i18n, pick.commence_time)),
-                              v1: i18n.tx(format(i18n, pick.pick_odds))
-                            })}</p>{i18n.tx(pick.synthetic && <p className="cb-estimated">{i18n.t("March\xE9 estim\xE9 \xB7 cote \xE0 confirmer")}</p>)}{i18n.tx(pick._previous_odds !== null && <p className="cb-estimated">{i18n.rich("Cote actualis\xE9e : {{v0}} \u2192 {{v1}}", {
+                              v1: pick.analysis_only ? "—" : i18n.tx(format(i18n, pick.pick_odds))
+                            })}</p>{winPercent(pick,i18n) && <p className="cb-estimated">{probabilityWords(i18n)[0]} · {winPercent(pick,i18n)}{pick.analysis_only && " · " + probabilityWords(i18n)[1]}</p>}{i18n.tx(pick.synthetic && <p className="cb-estimated">{i18n.t("March\xE9 estim\xE9 \xB7 cote \xE0 confirmer")}</p>)}{i18n.tx(pick._previous_odds !== null && <p className="cb-estimated">{i18n.rich("Cote actualis\xE9e : {{v0}} \u2192 {{v1}}", {
                               v0: i18n.tx(format(i18n, pick._previous_odds)),
-                              v1: i18n.tx(format(i18n, pick.pick_odds))
+                              v1: pick.analysis_only ? "—" : i18n.tx(format(i18n, pick.pick_odds))
                             })}</p>)}{i18n.tx(outdated && <p className="cb-leg-warning">{i18n.tx(pick._issue || "Rencontre commencée ou horaire à vérifier")}</p>)}</div><button type="button" className="cb-icon-button" onClick={() => setSelectedPicks(previous => previous.filter(item => item._key !== pick._key))} aria-label={i18n.tx(i18n.t("Retirer {{v0}} contre {{v1}}", {
                           v0: pick.home_team,
                           v1: pick.away_team
@@ -1170,8 +1222,9 @@ export default function ComboBuilderPage() {
                       v0: <span>{i18n.t("(facultatif)")}</span>,
                       v1: <input id="cb-name" maxLength={100} value={comboName} onChange={event => setComboName(event.target.value)} placeholder={i18n.t("Mon combiné du week-end")} data-testid="builder-name-input" />
                     })}</label>
+                  {usable && metrics.totalOdds === null && <p className="cb-action-help">{probabilityWords(i18n)[3]}</p>}
                   {i18n.tx(!usable && <p className="cb-action-help">{i18n.t("Actualise le catalogue et retire ou remplace les s\xE9lections signal\xE9es pour enregistrer ou partager le ticket.")}</p>)}
-                  {i18n.tx(canPersist ? <button type="button" className="cb-button cb-button--primary cb-wide" onClick={saveCombo} disabled={saving || !usable || fingerprint === lastSaved} data-testid="builder-save-btn">{i18n.tx(saving ? <Loader2 aria-hidden="true" className="cb-spin" /> : fingerprint === lastSaved ? <Check aria-hidden="true" /> : <Save aria-hidden="true" />)}{i18n.tx(saving ? "Enregistrement…" : fingerprint === lastSaved ? "Ticket enregistré" : "Enregistrer le ticket")}</button> : account && !isPaid && accessFresh ? <Link to="/app/abonnement" className="cb-button cb-button--primary cb-wide"><Lock aria-hidden="true" />{i18n.t("Enregistrer avec Pro")}</Link> : <button type="button" className="cb-button cb-button--outline cb-wide" onClick={loadCatalogue} disabled={refreshing}>{i18n.t("V\xE9rifier mon acc\xE8s")}<RefreshCw aria-hidden="true" /></button>)}
+                  {i18n.tx(canPersist ? <button type="button" className="cb-button cb-button--primary cb-wide" onClick={saveCombo} disabled={saving || !usable || metrics.totalOdds === null || fingerprint === lastSaved} data-testid="builder-save-btn">{i18n.tx(saving ? <Loader2 aria-hidden="true" className="cb-spin" /> : fingerprint === lastSaved ? <Check aria-hidden="true" /> : <Save aria-hidden="true" />)}{i18n.tx(saving ? "Enregistrement…" : fingerprint === lastSaved ? "Ticket enregistré" : "Enregistrer le ticket")}</button> : account && !isPaid && accessFresh ? <Link to="/app/abonnement" className="cb-button cb-button--primary cb-wide"><Lock aria-hidden="true" />{i18n.t("Enregistrer avec Pro")}</Link> : <button type="button" className="cb-button cb-button--outline cb-wide" onClick={loadCatalogue} disabled={refreshing}>{i18n.t("V\xE9rifier mon acc\xE8s")}<RefreshCw aria-hidden="true" /></button>)}
                   <div className="cb-share-actions"><button type="button" className="cb-button cb-button--outline" onClick={copyTicket} disabled={!usable} data-testid="builder-copy-btn"><Copy aria-hidden="true" />{i18n.t("Copier")}</button></div>
                   {usable && <TicketShare title={comboName.trim() || i18n.t("Mon ticket WNPulse")} odds={metrics.totalOdds} legs={selectedPicks}
                     message={ticketMessage(i18n, comboName, selectedPicks)} i18n={i18n}
@@ -1225,6 +1278,7 @@ function RiskLabel({
 function MatchCard({
   match,
   preferredPick,
+  detailStatus,
   expanded,
   onToggle,
   onPickToggle,
@@ -1259,13 +1313,12 @@ function MatchCard({
     </button>
     {i18n.tx(primary ? <div className="cb-primary"><div><span className="cb-label">{i18n.rich("Choix propos\xE9 \xB7 {{v0}}", {
             v0: i18n.bet(primary.market_label)
-          })}</span><strong>{i18n.bet(primary.pick)}</strong><div><span>{i18n.rich("Cote {{v0}}", {
-              v0: <b>{i18n.tx(format(i18n, primary.pick_odds))}</b>
-            })}</span><span>{i18n.rich("Confiance {{v0}}", {
-              v0: i18n.tx(primary.confidence === null ? "non fournie" : `${format(i18n, primary.confidence, 1)} %`)
-            })}</span></div>{i18n.tx(primary.synthetic && <span className="cb-estimated">{i18n.t("March\xE9 estim\xE9 \xB7 cote \xE0 confirmer")}</span>)}</div><button type="button" className={`cb-button ${selectedPrimary ? "cb-button--selected" : "cb-button--primary"}`} disabled={!fresh} aria-pressed={Boolean(selectedPrimary)} onClick={() => onPickToggle(match, primary)} data-testid={`builder-quick-${match.match_id}`}>{i18n.tx(selectedPrimary ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />)}{i18n.tx(selectedPrimary ? "Retirer" : "Ajouter")}</button></div> : <div className="cb-no-pick"><Lock aria-hidden="true" /><p>{i18n.tx(match.picks.some(pick => pick.locked) ? "Des marchés de cette rencontre sont réservés aux abonnés." : "Aucune option avec une cote et un horaire disponibles.")}</p>{i18n.tx(match.picks.some(pick => pick.locked) && <Link to="/app/abonnement">{i18n.t("Voir les formules")}<ArrowRight aria-hidden="true" /></Link>)}</div>)}
+          })}</span><strong>{i18n.bet(primary.pick)}</strong><div><span>{primary.analysis_only ? probabilityWords(i18n)[1] : i18n.rich("Cote {{v0}}", {v0:format(i18n,primary.pick_odds)})}</span>
+            <span>{probabilityWords(i18n)[0]} · {winPercent(primary,i18n) || "—"}</span></div>{i18n.tx(primary.synthetic && <span className="cb-estimated">{i18n.t("March\xE9 estim\xE9 \xB7 cote \xE0 confirmer")}</span>)}</div><button type="button" className={`cb-button ${selectedPrimary ? "cb-button--selected" : "cb-button--primary"}`} disabled={!fresh} aria-pressed={Boolean(selectedPrimary)} onClick={() => onPickToggle(match, primary)} data-testid={`builder-quick-${match.match_id}`}>{i18n.tx(selectedPrimary ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />)}{i18n.tx(selectedPrimary ? "Retirer" : "Ajouter")}</button></div> : <div className="cb-no-pick"><Lock aria-hidden="true" /><p>{i18n.tx(match.picks.some(pick => pick.locked) ? "Des marchés de cette rencontre sont réservés aux abonnés." : "Aucune option avec une cote et un horaire disponibles.")}</p>{i18n.tx(match.picks.some(pick => pick.locked) && <Link to="/app/abonnement">{i18n.t("Voir les formules")}<ArrowRight aria-hidden="true" /></Link>)}</div>)}
     {i18n.tx(selected && selected._key !== primary?._key && <p className="cb-other-selected"><Check aria-hidden="true" />{i18n.t("Une autre option de cette rencontre est dans ton ticket.")}</p>)}
     {i18n.tx(expanded && <div className="cb-expanded" id={`cb-markets-${encodeURIComponent(match.match_id)}`}>
+      {detailStatus==="loading" && <p role="status" className="cb-small-note"><Loader2 className="cb-spin inline" aria-hidden="true" /> {probabilityWords(i18n)[0]}…</p>}
+      {detailStatus==="error" && <Link className="cb-small-note" to={`/app/match/${encodeURIComponent(match.match_id)}`}>{i18n.t("Voir la fiche du match")} ↗</Link>}
       <div className="cb-market-filters" aria-label={i18n.tx(i18n.t("Filtrer les march\xE9s de {{v0}}", {
         v0: match.home_team
       }))}><SlidersHorizontal aria-hidden="true" />{i18n.tx(Object.entries(GROUPS).filter(([key]) => key === "all" || match.picks.some(pick => marketGroup(pick) === key)).map(([key, label]) => <button type="button" key={key} aria-pressed={group === key} onClick={() => {
@@ -1273,7 +1326,7 @@ function MatchCard({
           setVisible(6);
         }}>{i18n.tx(label)}</button>))}</div>
       <p className="cb-small-note">{i18n.t("Un seul choix par rencontre : ajouter une autre option remplace la pr\xE9c\xE9dente.")}</p>
-      <div className="cb-option-grid">{i18n.tx(options.slice(0, visible).map((pick, index) => {
+      <div className="cb-option-grid">{i18n.tx(options.slice(0, group === "all" ? visible : options.length).map((pick, index) => {
           const picked = selectedKeys.has(pick._key),
             allowed = selectable(match, pick, now),
             disabled = !allowed || !fresh;
@@ -1281,17 +1334,16 @@ function MatchCard({
           <button type="button" className="cb-option-select" disabled={disabled} aria-pressed={picked} onClick={() => onPickToggle(match, pick)} data-testid={`builder-pick-${match.match_id}-${pick.market}-${index}`}>
             <span className="cb-option-market">{i18n.bet(pick.market_label)}{i18n.tx(pick.locked ? <Lock aria-hidden="true" /> : picked ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />)}</span>
             <strong className="cb-option-pick">{i18n.tx(pick.locked ? "Sélection réservée" : pick.pick || "Sélection non communiquée")}</strong>
-            <span className="cb-option-metrics"><span>{i18n.rich("Cote {{v0}}", {
-                    v0: <b>{i18n.tx(pick.locked ? "Réservée" : format(i18n, pick.pick_odds))}</b>
-                  })}</span>{i18n.tx(!pick.locked && <span>{i18n.rich("Confiance {{v0}}", {
-                    v0: <b>{i18n.tx(pick.confidence === null ? "—" : `${format(i18n, pick.confidence, 1)} %`)}</b>
-                  })}</span>)}</span>
-            {i18n.tx(!pick.locked && <RiskLabel value={pick.label} />)}{i18n.tx(pick.synthetic && <span className="cb-estimated">{i18n.t("March\xE9 estim\xE9 \xB7 cote \xE0 confirmer")}</span>)}
+            <span className="cb-option-metrics">
+              <span>{pick.locked ? "—" : pick.analysis_only ? probabilityWords(i18n)[1] : i18n.rich("Cote {{v0}}", {v0:format(i18n,pick.pick_odds)})}</span>
+              {!pick.locked && <span>{probabilityWords(i18n)[0]} · <b>{winPercent(pick,i18n) || "—"}</b></span>}
+            </span>
+            {i18n.tx(!pick.locked && !pick.analysis_only && <RiskLabel value={pick.label} />)}{i18n.tx(pick.synthetic && <span className="cb-estimated">{i18n.t("March\xE9 estim\xE9 \xB7 cote \xE0 confirmer")}</span>)}
           </button>
           {i18n.tx(!pick.locked && pick.pick && <details className="cb-pick-explanation"><summary>{i18n.t("Comprendre ce march\xE9")}<ChevronDown aria-hidden="true" /></summary><p>{i18n.tx(explainMarket(i18n, pick))}</p></details>)}
         </div>;
         }))}</div>
-      {i18n.tx(visible < options.length && <button type="button" className="cb-button cb-button--outline cb-wide" onClick={() => setVisible(value => value + 8)}>{i18n.rich("Afficher plus de march\xE9s ({{v0}})", {
+      {i18n.tx(group === "all" && visible < options.length && <button type="button" className="cb-button cb-button--outline cb-wide" onClick={() => setVisible(value => value + 8)}>{i18n.rich("Afficher plus de march\xE9s ({{v0}})", {
           v0: i18n.tx(options.length - visible)
         })}<Plus aria-hidden="true" /></button>)}
       {i18n.tx(match.picks.some(pick => pick.locked) && <Link className="cb-unlock-link" to="/app/abonnement"><Lock aria-hidden="true" />{i18n.t("D\xE9bloquer les march\xE9s r\xE9serv\xE9s")}<ArrowRight aria-hidden="true" /></Link>)}

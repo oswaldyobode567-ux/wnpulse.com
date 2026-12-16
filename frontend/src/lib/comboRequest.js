@@ -8,10 +8,12 @@ async function withRetry(send, signal, retries) {
       return await send();
     } catch (error) {
       const status = error.response?.status;
-      const transient = [502, 503, 504].includes(status) ||
+      const retryHeader = error.response?.headers?.["retry-after"];
+      const briefPause = status === 429 && Number(retryHeader) > 0 && Number(retryHeader) <= 5;
+      const transient = briefPause || [502, 503, 504].includes(status) ||
         (!status && ["ECONNABORTED", "ETIMEDOUT", "ERR_NETWORK"].includes(error.code));
       if (attempt >= retries || signal?.aborted || !transient) throw error;
-      const delay = Number(error.response?.headers?.["retry-after"] ?? 2);
+      const delay = Number(retryHeader ?? 2);
       if (!Number.isFinite(delay) || delay > 5) throw error;
       await new Promise((resolve, reject) => {
         function cancel() { clearTimeout(timer); reject(error); }
