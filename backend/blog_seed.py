@@ -1643,6 +1643,30 @@ async def publish_daily_report(db, now, owner):
     return int(result.upserted_id is not None)
 
 
+async def report_between_polls(db, now, settings, state):
+    """Use the existing lock without advancing the external provider's retry time."""
+    local = now.astimezone(ZoneInfo("Africa/Porto-Novo"))
+    key = "scores:"+(local.date()-timedelta(days=1)).isoformat()
+    if local.hour<6 or await db.blog_posts.find_one({"_id":key},{"_id":1}):
+        return 0
+    owner = str(uuid.uuid4())
+    lock = await db.blog_news_state.find_one_and_update(
+        {"_id":COLLECTOR_ID,"paused":{"$ne":True},"next_poll_at":state["next_poll_at"],
+         "$or":[{"lease_until":{"$lte":now.isoformat()}},{"lease_until":{"$exists":False}}]},
+        {"$set":{"owner":owner,"lease_until":(now+timedelta(seconds=30)).isoformat()}},
+        return_document=ReturnDocument.AFTER)
+    if not lock or lock.get("owner")!=owner:
+        return 0
+    try:
+        count = await db.blog_posts.count_documents({"auto_day":local.date().isoformat()})
+        if count>=settings["daily_limit"]:
+            return 0
+        return await asyncio.wait_for(publish_daily_report(db, now, owner),timeout=10)
+    finally:
+        await db.blog_news_state.update_one({"_id":COLLECTOR_ID,"owner":owner},
+            {"$set":{"lease_until":utc_now().isoformat()}})
+
+
 async def synchronize_news(db, fetcher=None):
     settings = config()
     if not settings["enabled"]:
@@ -1653,7 +1677,8 @@ async def synchronize_news(db, fetcher=None):
         return {"status": "paused", "added": 0}
     due = parse_date(state.get("next_poll_at"))
     if due and due > now:
-        return {"status": "not_due", "added": 0}
+        added = await report_between_polls(db, now, settings, state)
+        return {"status": "daily_report" if added else "not_due", "added": added}
     owner = str(uuid.uuid4())
     try:
         lock = await db.blog_news_state.find_one_and_update(
