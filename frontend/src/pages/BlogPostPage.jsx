@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
+import { useBlogSeo, publicationLabel, isPressLink } from "@/lib/blogSeo";
 import api from "@/lib/api";
 import BlogImage, { safeBlogUrl } from "@/components/BlogImage";
 import { Card } from "@/components/ui/card";
@@ -165,59 +166,6 @@ function renderMarkdown(md) {
   return blocks;
 }
 
-function useSeoMeta({ title, description, canonical, ogImage, jsonLd }) {
-  useEffect(() => {
-    if (title) document.title = title;
-    const setMeta = (name, content, attr = "name") => {
-      let el = document.querySelector(`meta[${attr}="${name}"]`);
-      if (!el) {
-        el = document.createElement("meta");
-        el.setAttribute(attr, name);
-        document.head.appendChild(el);
-      }
-      el.setAttribute("content", content || "");
-    };
-    if (description) {
-      setMeta("description", description);
-      setMeta("og:description", description, "property");
-    }
-    if (title) {
-      setMeta("og:title", title, "property");
-      setMeta("twitter:title", title);
-    }
-    if (ogImage) {
-      setMeta("og:image", ogImage, "property");
-      setMeta("twitter:image", ogImage);
-    }
-    setMeta("og:type", "article", "property");
-    setMeta("twitter:card", "summary_large_image");
-    if (canonical) {
-      let link = document.querySelector('link[rel="canonical"]');
-      if (!link) {
-        link = document.createElement("link");
-        link.setAttribute("rel", "canonical");
-        document.head.appendChild(link);
-      }
-      link.setAttribute("href", canonical);
-    }
-    // JSON-LD
-    if (jsonLd) {
-      let script = document.querySelector('script[type="application/ld+json"][data-page="blog-post"]');
-      if (!script) {
-        script = document.createElement("script");
-        script.setAttribute("type", "application/ld+json");
-        script.setAttribute("data-page", "blog-post");
-        document.head.appendChild(script);
-      }
-      script.textContent = JSON.stringify(jsonLd);
-    }
-    return () => {
-      const s = document.querySelector('script[type="application/ld+json"][data-page="blog-post"]');
-      if (s) s.remove();
-    };
-  }, [title, description, canonical, ogImage, jsonLd]);
-}
-
 export default function BlogPostPage() {
   const { slug } = useParams();
   const navigate = useNavigate();
@@ -237,30 +185,35 @@ export default function BlogPostPage() {
   }, [slug, retry]);
 
   const post = data?.post;
-  const canonical = `https://wnpulse.com/blog/${slug}`;
-  const jsonLd = post ? {
+  const canonical = `https://www.wnpulse.com/blog/${encodeURIComponent(slug)}`;
+  const pressLink = isPressLink(post);
+  const image = safeBlogUrl(post?.cover);
+  const jsonLd = post && !pressLink ? {
     "@context": "https://schema.org",
-    "@type": "Article",
+    "@type": ["Actualités", "Mercato", "Déclarations"].includes(post.category) ? "NewsArticle" : "BlogPosting",
     "headline": post.title,
     "description": post.meta_description || post.excerpt,
-    ...(post.cover ? { image: post.cover } : {}),
+    ...(image ? { image } : {}),
+    ...(post.updated_at ? { dateModified: post.updated_at } : {}),
     "datePublished": post.published_at,
     "author": { "@type": "Organization", "name": post.author || "WinPulse" },
     "publisher": {
       "@type": "Organization",
       "name": "WinPulse SARL",
-      "logo": { "@type": "ImageObject", "url": "https://wnpulse.com/logo.png" },
+      "logo": { "@type": "ImageObject", "url": "https://www.wnpulse.com/logo.png" },
     },
     "mainEntityOfPage": { "@type": "WebPage", "@id": canonical },
     "articleSection": post.tags?.[0] || "Paris sportifs",
     "inLanguage": "fr",
   } : null;
 
-  useSeoMeta({
+  useBlogSeo({
     title: post ? `${post.title} | WinPulse Blog` : "Article — WinPulse",
     description: post?.meta_description || post?.excerpt,
     canonical,
-    ogImage: post?.cover,
+    image,
+    type: pressLink ? 'website' : 'article',
+    noIndex: pressLink || (!loading && !error && !post),
     jsonLd,
   });
 
@@ -330,8 +283,8 @@ export default function BlogPostPage() {
           </h1>
           <p className="mt-5 text-lg text-slate-600 leading-relaxed">{post.excerpt}</p>
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-500">
-            <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" /> {dayjs(post.published_at).format("D MMMM YYYY")}</span>
-            <span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> {post.read_min} min de lecture</span>
+            <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" /> {publicationLabel(post)}</span>
+            {!pressLink && post.read_min > 0 && <span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> {post.read_min} min de lecture</span>}
             <span className="hidden sm:inline text-slate-400">·</span>
             <span className="hidden sm:inline">par {post.author}</span>
           </div>
@@ -347,7 +300,8 @@ export default function BlogPostPage() {
             {post.cover_credit.caption} · Photo : <a className="underline" href={post.cover_credit.source}>{post.cover_credit.author}</a> · <a className="underline" href={post.cover_credit.license_url}>{post.cover_credit.license}</a> · redimensionnée et recadrée à l’affichage
           </p>
         )}
-        {safeBlogUrl(post.source_url) && <aside className="mb-8 rounded-2xl border border-orange-200 bg-orange-50 p-5" aria-label="Source de l’actualité"><p className="text-xs uppercase tracking-wider font-bold text-orange-700">Revue de presse · {post.source_name || "Média original"}</p><p className="mt-2 text-sm leading-relaxed text-slate-700">Cette publication présente un lien d’actualité. Le reportage complet et les déclarations sont à consulter auprès du média cité.</p><a href={safeBlogUrl(post.source_url)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center mt-3 rounded-xl bg-slate-950 text-white px-4 py-2 font-semibold text-sm">Lire l’article original ↗</a></aside>}
+        {pressLink && safeBlogUrl(post.source_url) && <aside className="mb-8 rounded-2xl border border-orange-200 bg-orange-50 p-5" aria-label="Source de l’actualité"><p className="text-xs uppercase tracking-wider font-bold text-orange-700">Revue de presse · {post.source_name || "Média original"}</p><p className="mt-2 text-sm leading-relaxed text-slate-700">Cette publication présente un lien d’actualité. Le reportage complet et les déclarations sont à consulter auprès du média cité.</p><a href={safeBlogUrl(post.source_url)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center mt-3 rounded-xl bg-slate-950 text-white px-4 py-2 font-semibold text-sm">Lire l’article original ↗</a></aside>}
+        {!pressLink && safeBlogUrl(post.source_url) && <p className="mb-6 text-sm text-slate-600">Source : <a className="underline" target="_blank" rel="noopener noreferrer" href={safeBlogUrl(post.source_url)}>{post.source_name || "Document d’origine"}</a></p>}
         {/* Body */}
         <div className="prose-wp" data-testid="post-content">
           {renderMarkdown(post.content_md || post.content || post.body || "Le contenu de cette publication n’est pas encore disponible.")}
