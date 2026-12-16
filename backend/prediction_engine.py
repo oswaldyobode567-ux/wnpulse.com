@@ -1406,7 +1406,7 @@ def build_today_combos_by_sport(matches: List[Dict]) -> Dict:
     }
 
 # Today-only selector. Public match predictions and other combo endpoints are unchanged.
-TODAY_SELECTION_VERSION = "today-quality-1"
+TODAY_SELECTION_VERSION = "today-quality-2-absolute-win"
 TODAY_QUALITY_PROFILES = (
     ("sure", "Safe", 3, 3, 70, 45, 2, 7, 0.40),
     ("booster", "Équilibré", 4, 6, 64, 35, 2, 9, 0.18),
@@ -1449,18 +1449,21 @@ def _today_quotes(match, market):
     return quotes
 
 
-def _today_pool(matches):
+def _today_pool(matches, analyses=None):
     candidates = []
     for match in matches:
         if not _is_upcoming(match.get("commence_time", "")) or match.get("completed") or match.get("is_finished"):
             continue
-        analysis = analyze_match(match)
+        identity = str(match.get("id") or match.get("match_id") or "")
+        analysis = analyses.get(identity) if analyses is not None else None
+        if not analysis:
+            analysis = analyze_match(match)
         for market in analysis.get("markets", []) or []:
-            if market.get("selection_available") is False:
+            if market.get("selection_available") is False or market.get("analysis_only") or market.get("quote_status") == "stale":
                 continue
             if market.get("source") != "bookmaker" or market.get("synthetic") or market.get("is_combo"):
                 continue
-            probability = _today_number(market.get("model_probability"))
+            probability = _absolute_win_probability(market)
             confidence = _today_number(market.get("confidence"))
             stability = _today_number(market.get("stability_score"))
             books = _today_number(market.get("num_books"))
@@ -1472,11 +1475,11 @@ def _today_pool(matches):
             quotes = _today_quotes(match, market)
             if not quotes:
                 continue
-            quality = round(confidence*.50 + stability*.30 + min(100,books*25)*.20, 2)
+            quality = round(probability*.50 + stability*.30 + min(100,books*25)*.20, 2)
             candidates.append({**market, **{k:match.get(k) for k in (
                 "sport_key","sport_title","home_team","away_team","commence_time","country")},
                 "match_id":str(match.get("id") or match.get("match_id") or ""),
-                "quality_score":quality, "model_probability":probability, "confidence":confidence,
+                "quality_score":quality, "estimated_win_probability":probability, "confidence":confidence,
                 "stability_score":stability, "num_books":int(books), "pick_odds":odds, "_quotes":quotes})
     return [p for p in candidates if p["match_id"]]
 
@@ -1490,7 +1493,7 @@ def _today_common_books(legs):
 def _today_joint(legs):
     # Uncalibrated independence approximation, NOT an empirical success rate.
     import math
-    return math.prod(p["model_probability"]/100 for p in legs)
+    return math.prod(p["estimated_win_probability"]/100 for p in legs)
 
 
 def _today_team_overlap(a, b):
@@ -1510,8 +1513,8 @@ def _today_objective(legs, previous):
 
 def _today_select(pool, profile, previous, forbidden=()):
     key,label,preferred,maximum,min_conf,min_stability,min_books,gap,min_joint = profile
-    eligible = [p for p in pool if p["confidence"]>=min_conf and p["stability_score"]>=min_stability and p["num_books"]>=min_books]
-    eligible.sort(key=lambda p:(-p["quality_score"],-p["model_probability"],p["match_id"],p["market"],p["pick"]))
+    eligible = [p for p in pool if p["estimated_win_probability"]>=min_conf and p["stability_score"]>=min_stability and p["num_books"]>=min_books]
+    eligible.sort(key=lambda p:(-p["quality_score"],-p["estimated_win_probability"],p["match_id"],p["market"],p["pick"]))
     # Bound search by distinct fixtures, retaining up to two genuine market alternatives each.
     per_match = {}
     for p in eligible:
@@ -1572,7 +1575,7 @@ def _today_ticket(legs, profile, candidate_count):
         output.append({**{k:v for k,v in leg.items() if not k.startswith("_")},
                        "pick_odds":quote["odds"],"best_bookmaker":quote["title"],
                        "bookmaker_key":bookmaker,"quote_updated_at":quote["last_update"],
-                       "edge":round(leg["model_probability"]-100/quote["odds"],2),
+                       "edge":round(leg["estimated_win_probability"]-100/quote["odds"],2),
                        "selection_reason":{"confidence":leg["confidence"],"stability":leg["stability_score"],
                                            "bookmakers":leg["num_books"],"quality":leg["quality_score"]}})
     return {"tier":key,"label":label,"legs":output,"leg_count":len(output),
@@ -1784,7 +1787,7 @@ def analyze_match(match: Dict, real_stats_map: Optional[Dict] = None) -> Dict:
     return _public_hybrid_and_risk(match, result, real_stats_map or {})
 
 # Personalized construction reuses today's quality gates without limiting the feed.
-PERSONAL_COMBO_VERSION = "personal-quality-1"
+PERSONAL_COMBO_VERSION = "personal-quality-2-absolute-win"
 
 
 def _personal_window(period, zone_name="Africa/Porto-Novo", now=None):
@@ -1842,7 +1845,81 @@ def personal_combo_options(matches, now=None):
             "bookmakers":sorted(books.values(),key=lambda x:x["label"])}
 
 
-def build_personalized_combos(matches, preferences, now=None):
+def personal_filtered_matches(matches, preferences, now):
+    zone_name = preferences.get("timezone") or "Africa/Porto-Novo"
+    period = preferences.get("period","today")
+    start,end = _personal_window(period,zone_name,now)
+    sports = set(preferences.get("sports") or [])
+    leagues = set(preferences.get("leagues") or [])
+    excluded = {str(v) for v in preferences.get("excluded_match_ids") or []}
+    selected_matches = []
+    for match in matches:
+        if not isinstance(match,dict) or match.get("is_live") or match.get("synthetic") or match.get("is_mock"):
+            continue
+        stamp = _personal_match_time(match)
+        key = str(match.get("sport_key") or "")
+        identity = str(match.get("id") or match.get("match_id") or "")
+        if not identity or not stamp or not start<=stamp<end or stamp<=now or identity in excluded:
+            continue
+        if sports and key.split("_",1)[0] not in sports or leagues and key not in leagues:
+            continue
+        if match.get("is_finished") or match.get("completed"):
+            continue
+        selected_matches.append({**match,"commence_time":stamp.astimezone(timezone.utc).isoformat()})
+    return selected_matches, start, end
+
+
+def _personal_projections(matches, analyses, history, profile, now):
+    from stats_service import enrichment_sport, entity_name
+    by_team = {}
+    for row in history or []:
+        if row.get("conflicting"):
+            continue
+        for side in ("home","away"):
+            team = row.get(side+"_key")
+            if team:
+                by_team.setdefault((row.get("sport"),team),[]).append({**row,"venue":side})
+    candidates = []
+    for match in matches:
+        identity = str(match.get("id") or match.get("match_id"))
+        prediction = analyses.get(identity) or {}
+        model = prediction.get("multi_market") or {}
+        sport = enrichment_sport(match)
+        if by_team and sport in ("basketball","hockey","baseball","american_football","tennis"):
+            insights = {"status":"ready","metric_family":sport}
+            for side in ("home","away"):
+                key = entity_name(match.get(side+"_team"),sport)
+                rows = by_team.get((sport,key),[])
+                insights[side] = {"recent":[r for r in rows if sport=="tennis" or r.get("sport_key")==match.get("sport_key")][:10]}
+            try:
+                model = observed_score_market_analysis(match,insights,prediction,now) or model
+            except (TypeError,KeyError,ValueError,ArithmeticError):
+                continue
+        for row in model.get("analysis") or []:
+            source = row.get("probability_source")
+            if source not in ("dixon_coles_pilot","recent_form_pilot","observed_score_scenarios_pilot","observed_tennis_form_pilot"):
+                continue
+            if source != "dixon_coles_pilot" and (_today_number(row.get("evidence_team_games")) or 0) < 6:
+                continue
+            probability = _today_number(row.get("estimated_win_probability"))
+            if (not row.get("market") or not row.get("pick") or row.get("synthetic") or row.get("is_combo")
+                    or probability is None or not profile[4] <= probability < 100):
+                continue
+            candidates.append({**{k:match.get(k) for k in ("sport_key","sport_title","home_team","away_team","commence_time")},
+                "match_id":identity,"market":row["market"],"market_label":row.get("market_label") or row["market"],
+                "pick":row["pick"],"estimated_win_probability":probability,"probability_source":source,
+                "analysis_only":True,"probability_validated":False,"pick_odds":None,"selection_available":False})
+    chosen = []
+    for row in sorted(candidates,key=lambda x:(-x["estimated_win_probability"],x["commence_time"],x["match_id"])):
+        if any(other["match_id"]==row["match_id"] or _today_team_overlap(other,row) for other in chosen):
+            continue
+        if len(chosen)>=profile[3] or _today_joint(chosen+[row]) < profile[8]:
+            break
+        chosen.append(row)
+    return chosen
+
+
+def build_personalized_combos(matches, preferences, now=None, *, predictions=None, history=None):
     now = now or datetime.now(timezone.utc)
     profiles = {"safe":TODAY_QUALITY_PROFILES[0],"balanced":TODAY_QUALITY_PROFILES[1],"bold":TODAY_QUALITY_PROFILES[2]}
     profile_key = preferences.get("profile","balanced")
@@ -1852,25 +1929,12 @@ def build_personalized_combos(matches, preferences, now=None):
     if isinstance(wanted,bool) or not isinstance(wanted,int) or not 2<=wanted<=8:
         raise ValueError("Invalid match count")
     zone_name = preferences.get("timezone") or "Africa/Porto-Novo"
-    period = preferences.get("period","today")
-    start,end = _personal_window(period,zone_name,now)
-    sports = set(preferences.get("sports") or [])
-    leagues = set(preferences.get("leagues") or [])
-    excluded = {str(v) for v in preferences.get("excluded_match_ids") or []}
     bookmaker = preferences.get("bookmaker") or "auto"
-    selected_matches = []
-    for match in matches:
-        stamp = _personal_match_time(match)
-        key = str(match.get("sport_key") or "")
-        identity = str(match.get("id") or match.get("match_id") or "")
-        if not stamp or not start<=stamp<end or stamp<=now or identity in excluded:
-            continue
-        if sports and key.split("_",1)[0] not in sports or leagues and key not in leagues:
-            continue
-        if match.get("is_finished") or match.get("completed"):
-            continue
-        selected_matches.append({**match,"commence_time":stamp.astimezone(timezone.utc).isoformat()})
-    pool = _today_pool(selected_matches)
+    selected_matches, start, end = personal_filtered_matches(matches, preferences, now)
+    analyses = {str(p["match_id"]):p for p in (predictions or []) if p.get("match_id")}
+    missing = [m for m in selected_matches if str(m.get("id") or m.get("match_id")) not in analyses]
+    analyses.update({str(p["match_id"]):p for p in analyze_all(missing) if p.get("match_id")})
+    pool = _today_pool(selected_matches, analyses)
     if bookmaker!="auto":
         pool = [{**p,"_quotes":{bookmaker:p["_quotes"][bookmaker]}} for p in pool if bookmaker in p["_quotes"]]
     original = profiles[profile_key]
@@ -1889,8 +1953,9 @@ def build_personalized_combos(matches, preferences, now=None):
         if ticket is not None:
             ticket["shared_matches"] = shared
             ticket["selection_version"] = PERSONAL_COMBO_VERSION
-    expires = min([now+timedelta(minutes=5)]+[_personal_match_time(p) for p in legs+alternatives if _personal_match_time(p)])
-    return {"principal":principal,"alternative":alternative,
+    projections = _personal_projections(selected_matches, analyses, history, profile, now)
+    expires = min([now+timedelta(minutes=5)]+[_personal_match_time(p) for p in legs+alternatives+projections if _personal_match_time(p)])
+    return {"principal":principal,"alternative":alternative,"projections":projections,
             "preferences":{**preferences,"max_legs":maximum,"timezone":zone_name},
             "period_start":start.isoformat(),"period_end":end.isoformat(),
             "available_matches":len(selected_matches),"eligible_selections":count,

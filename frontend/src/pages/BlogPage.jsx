@@ -3,6 +3,7 @@
  * Markdown rendered with a tiny built-in parser (no extra dependency).
  */
 import { useEffect, useState } from "react";
+import { useBlogSeo, publicationLabel } from "@/lib/blogSeo";
 import { Link } from "react-router-dom";
 import api from "@/lib/api";
 import BlogImage from "@/components/BlogImage";
@@ -16,36 +17,6 @@ import "dayjs/locale/fr";
 
 dayjs.locale("fr");
 
-function useSeoMeta({ title, description, canonical, ogImage }) {
-  useEffect(() => {
-    if (title) document.title = title;
-    const setMeta = (name, content, attr = "name") => {
-      let el = document.querySelector(`meta[${attr}="${name}"]`);
-      if (!el) {
-        el = document.createElement("meta");
-        el.setAttribute(attr, name);
-        document.head.appendChild(el);
-      }
-      el.setAttribute("content", content || "");
-    };
-    if (description) setMeta("description", description);
-    if (description) setMeta("og:description", description, "property");
-    if (title) setMeta("og:title", title, "property");
-    if (ogImage) setMeta("og:image", ogImage, "property");
-    setMeta("og:type", "article", "property");
-    if (canonical) {
-      let link = document.querySelector('link[rel="canonical"]');
-      if (!link) {
-        link = document.createElement("link");
-        link.setAttribute("rel", "canonical");
-        document.head.appendChild(link);
-      }
-      link.setAttribute("href", canonical);
-    }
-  }, [title, description, canonical, ogImage]);
-}
-
-
 export default function BlogPage() {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -53,25 +24,41 @@ export default function BlogPage() {
   const [retry, setRetry] = useState(0);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("Tous");
+  const [edition, setEdition] = useState("actualites");
+  const [refreshError, setRefreshError] = useState(false);
 
-  useSeoMeta({
+  useBlogSeo({
     title: "Blog WinPulse — Actualités sportives et analyses",
     description: "Football, tennis, basketball et autres sports : actualités sourcées, guides et analyses WinPulse.",
-    canonical: "https://wnpulse.com/blog",
+    canonical: "https://www.wnpulse.com/blog",
+    type: "website",
   });
 
   useEffect(() => {
-    let active = true;
-    setLoading(true); setError(false);
-    api.get("/blog/posts").then(r => {
-      if (!Array.isArray(r.data?.posts)) throw new Error("Réponse invalide");
-      if (active) setPosts(r.data.posts.filter(p => p && p.slug && p.title));
-    }).catch(() => { if (active) setError(true); }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    let active = true, busy = false;
+    setLoading(true); setError(false); setRefreshError(false);
+    const refresh = async (initial = false) => {
+      if (busy) return;
+      busy = true;
+      try {
+        const r = await api.get("/blog/posts", { params: { limit: 200 } });
+        if (!Array.isArray(r.data?.posts)) throw new Error("Réponse invalide");
+        if (active) { setPosts(r.data.posts.filter(p => p && p.slug && p.title)); setRefreshError(false); }
+      } catch {
+        if (active) { if (initial) setError(true); else setRefreshError(true); }
+      } finally { busy = false; if (active && initial) setLoading(false); }
+    };
+    void refresh(true);
+    const timer = setInterval(() => { if (!document.hidden) void refresh(); }, 300000);
+    const visible = () => { if (!document.hidden) void refresh(); };
+    document.addEventListener("visibilitychange", visible);
+    return () => { active = false; clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
   }, [retry]);
   const normalize = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const categories = ["Tous", ...new Set(posts.map(p => p.sport || p.category || "Guides"))];
-  const filtered = posts.filter(p => (category === "Tous" || (p.sport || p.category || "Guides") === category) && normalize([p.title,p.excerpt,p.sport,p.category,p.source_name,...(Array.isArray(p.tags)?p.tags:[])].join(" ")).includes(normalize(query)));
+  const isNews = p => Boolean(p.kind === "news_link" || p.auto_generated || ["Actualités", "Mercato", "Déclarations"].includes(p.category));
+  const sectionPosts = posts.filter(p => edition === "tous" || (edition === "actualites" ? isNews(p) : !isNews(p)));
+  const categories = ["Tous", ...new Set(sectionPosts.map(p => p.sport || p.category || "Guides"))];
+  const filtered = sectionPosts.filter(p => (category === "Tous" || (p.sport || p.category || "Guides") === category) && normalize([p.title,p.excerpt,p.sport,p.category,p.source_name,...(Array.isArray(p.tags)?p.tags:[])].join(" ")).includes(normalize(query)));
   const featured = filtered[0];
   const rest = filtered.slice(1);
   return (
@@ -95,24 +82,13 @@ export default function BlogPage() {
         </div>
       </header>
 
-      {/* Hero */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-900 to-orange-900 text-white">
-        <div className="absolute -top-24 -right-24 h-72 w-72 rounded-full bg-orange-400/30 blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-rose-400/30 blur-3xl pointer-events-none" />
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 relative text-center">
-          <div className="inline-flex items-center gap-2 rounded-full bg-white/10 backdrop-blur-sm border border-white/20 px-3 py-1 text-xs font-bold text-orange-200 mb-5">
-            <BookOpen className="h-3.5 w-3.5" /> Le sport, ses actualités et ses analyses
+      <section className="bg-white border-b border-neutral-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7">
+          <h1 className="font-heading text-3xl sm:text-4xl font-black text-slate-950">Actualités sportives</h1>
+          <div className="mt-4 flex flex-wrap gap-2" aria-label="Rubriques">
+            {[["actualites","Actualités"],["guides","Guides et analyses"],["tous","Toutes les publications"]].map(([value,label]) =>
+              <button key={value} type="button" aria-pressed={edition === value} onClick={() => {setEdition(value);setCategory("Tous");}} className={`min-h-11 rounded-full px-4 font-semibold text-sm ${edition === value ? "bg-orange-600 text-white" : "bg-slate-100 text-slate-800"}`}>{label}</button>)}
           </div>
-          <h1 className="font-heading text-4xl sm:text-6xl font-black tracking-tighter leading-[0.95]">
-            Actualités, décryptages et<br />
-            <span className="bg-gradient-to-r from-orange-300 via-rose-300 to-amber-300 bg-clip-text text-transparent">
-              analyses sportives
-            </span>{" "}
-            pour comprendre
-          </h1>
-          <p className="mt-5 text-slate-300 text-base sm:text-lg max-w-2xl mx-auto">
-            Explore les publications disponibles par sport. Les revues de presse renvoient vers le média original ; les guides sont à lire sur WinPulse.
-          </p>
         </div>
       </section>
 
@@ -122,7 +98,7 @@ export default function BlogPage() {
             <input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Football, mercato, tennis…" className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base" />
           </label>
           <div className="flex flex-wrap gap-2">{categories.map(c=><button key={c} type="button" aria-pressed={category===c} onClick={()=>setCategory(c)} className={`min-h-11 rounded-full border px-4 py-2 text-sm font-semibold ${category===c ? "bg-slate-950 text-white border-slate-950" : "bg-white border-slate-200 text-slate-700"}`}>{c}</button>)}</div>
-          {!loading && !error && <p role="status" className="text-sm text-slate-500">{filtered.length} publication(s) affichée(s)</p>}
+          {!loading && !error && <p role="status" className="text-sm text-slate-500">{filtered.length} publication(s) affichée(s){refreshError ? " · Actualisation indisponible" : ""}</p>}
         </div>
         {error ? <Card className="p-8 text-center"><h2 className="font-bold text-xl">Impossible de charger les articles</h2><p className="my-3 text-slate-600">Le serveur ne répond pas correctement. Réessaie dans un instant.</p><Button onClick={()=>setRetry(n=>n+1)}>Réessayer</Button></Card> : loading ? (
           <div className="grid md:grid-cols-3 gap-6">
@@ -152,10 +128,10 @@ export default function BlogPage() {
                     <h2 className="font-heading text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 group-hover:text-orange-700 transition-colors">
                       {featured.title}
                     </h2>
-                    <p className="mt-3 text-sm text-slate-600 leading-relaxed">{featured.excerpt}</p><p className="mt-3 text-xs text-orange-700 font-semibold">{featured.source_url ? `Revue de presse · ${featured.source_name || "Source externe"}` : "Guide WinPulse"}</p>
+                    <p className="mt-3 text-sm text-slate-600 leading-relaxed">{featured.excerpt}</p><p className="mt-3 text-xs text-orange-700 font-semibold">{featured.kind === "daily_report" ? "Résultats · Synthèse automatique WNPulse" : featured.kind === "news_link" || featured.auto_generated ? `Revue de presse · ${featured.source_name || "Source externe"}` : "Guide WinPulse"}</p>
                     <div className="mt-5 flex items-center gap-4 text-xs text-slate-500">
-                      <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {dayjs(featured.published_at).format("D MMM YYYY")}</span>
-                      <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {featured.read_min} min</span>
+                      <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {publicationLabel(featured)}</span>
+                      {!featured.auto_generated && featured.read_min > 0 && <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {featured.read_min} min</span>}
                     </div>
                     <div className="mt-5">
                       <span className="inline-flex items-center gap-1 text-sm font-semibold text-orange-600">
@@ -184,10 +160,10 @@ export default function BlogPage() {
                       <h3 className="font-heading text-lg font-extrabold text-slate-900 group-hover:text-orange-700 transition-colors leading-snug">
                         {p.title}
                       </h3>
-                      <p className="mt-2 text-sm text-slate-600 leading-relaxed flex-1 line-clamp-2">{p.excerpt}</p><p className="mt-3 text-xs text-orange-700 font-semibold">{p.source_url ? `Revue de presse · ${p.source_name || "Source externe"}` : "Guide WinPulse"}</p>
+                      <p className="mt-2 text-sm text-slate-600 leading-relaxed flex-1 line-clamp-2">{p.excerpt}</p><p className="mt-3 text-xs text-orange-700 font-semibold">{p.kind === "daily_report" ? "Résultats · Synthèse automatique WNPulse" : p.kind === "news_link" || p.auto_generated ? `Revue de presse · ${p.source_name || "Source externe"}` : "Guide WinPulse"}</p>
                       <div className="mt-4 flex items-center justify-between text-xs text-slate-500">
-                        <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {dayjs(p.published_at).format("D MMM YYYY")}</span>
-                        <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {p.read_min} min</span>
+                        <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {publicationLabel(p)}</span>
+                        {!p.auto_generated && p.read_min > 0 && <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {p.read_min} min</span>}
                       </div>
                     </div>
                   </Card>

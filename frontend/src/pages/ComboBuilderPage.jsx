@@ -178,6 +178,7 @@ function normalizeCatalogue(payload) {
         pick: locked ? "" : string(value.pick),
         pick_odds: locked ? null : price(value.pick_odds),
         confidence: locked ? null : percent(value.confidence),
+        estimated_win_probability: locked ? null : percent(value.estimated_win_probability),
         label: locked ? "" : string(value.label),
         synthetic: value.synthetic === true,
         pick_point: numeric(value.pick_point),
@@ -237,6 +238,7 @@ function toSelection(match, pick) {
     pick: pick.pick,
     pick_odds: pick.pick_odds,
     confidence: pick.confidence,
+    estimated_win_probability: pick.estimated_win_probability,
     market: pick.market,
     market_label: pick.market_label,
     pick_point: pick.pick_point,
@@ -277,6 +279,7 @@ function ticketMetrics(picks) {
   return {
     totalOdds: product !== null && Number.isFinite(product) ? product : null,
     confidence: picks.every(p => percent(p.confidence) !== null) ? picks.reduce((total, p) => total + p.confidence, 0) / picks.length : null,
+    independenceEstimate: picks.every(p => percent(p.estimated_win_probability) !== null) ? 100 * picks.reduce((total, p) => total * p.estimated_win_probability / 100, 1) : null,
     sports: new Set(picks.map(p => p.sport).filter(Boolean)).size
   };
 }
@@ -295,6 +298,7 @@ function savePayload(name, picks) {
       pick: p.pick,
       pick_odds: p.pick_odds,
       confidence: p.confidence,
+      estimated_win_probability: p.estimated_win_probability,
       market: p.market,
       market_label: p.market_label,
       synthetic: p.synthetic,
@@ -1147,7 +1151,7 @@ export default function ComboBuilderPage() {
               <div id="cb-ticket-content" hidden={mobile && !ticketOpen} className="cb-ticket-content">
                 {i18n.tx(!selectedPicks.length ? <div className="cb-ticket-empty"><Plus aria-hidden="true" /><h3>{i18n.t("Ton ticket commence ici")}</h3><p>{i18n.t("Ajoute une option sur une rencontre. Tu peux remplacer ton choix sans ajouter deux paris sur le m\xEAme match.")}</p></div> : <>
                   <div className="cb-ticket-total"><span>{i18n.t("Cote cumul\xE9e")}</span><strong data-testid="builder-total-odds">{i18n.tx(format(i18n, metrics.totalOdds))}</strong><p>{i18n.t("Produit des cotes des s\xE9lections du ticket.")}</p></div>
-                  <dl className="cb-ticket-metrics"><div><dt>{i18n.t("Confiance moyenne du moteur")}</dt><dd>{i18n.tx(metrics.confidence === null ? "Non disponible" : `${format(i18n, metrics.confidence, 1)} %`)}</dd></div><div><dt>{i18n.t("Sports repr\xE9sent\xE9s")}</dt><dd>{i18n.tx(metrics.sports)}</dd></div></dl><p className="cb-small-note">{i18n.t("La confiance moyenne ne repr\xE9sente pas la probabilit\xE9 que le combin\xE9 passe.")}</p>
+                  <dl className="cb-ticket-metrics"><div><dt>{i18n.t("Confiance moyenne du moteur")}</dt><dd>{i18n.tx(metrics.confidence === null ? "Non disponible" : `${format(i18n, metrics.confidence, 1)} %`)}</dd></div><div><dt>{i18n.t("Estimation sous hypothèse d’indépendance")}</dt><dd>{metrics.independenceEstimate == null ? "—" : `${format(i18n, metrics.independenceEstimate, 1)} %`}</dd></div><div><dt>{i18n.t("Sports repr\xE9sent\xE9s")}</dt><dd>{i18n.tx(metrics.sports)}</dd></div></dl><p className="cb-small-note">{i18n.t("La confiance moyenne ne repr\xE9sente pas la probabilit\xE9 que le combin\xE9 passe.")}</p>
                   <div className="cb-ticket-list" data-testid="builder-legs-list">{i18n.tx(selectedPicks.map((pick, index) => {
                       const outdated = !pick._available || dateValue(pick.commence_time) === null || dateValue(pick.commence_time) <= now;
                       return <div key={pick._key} className={`cb-ticket-leg${outdated ? " cb-ticket-leg--warning" : ""}`}><div className="cb-leg-number">{i18n.tx(index + 1)}</div><div><p>{pick.home_team} <span>{i18n.t("contre")}</span> {pick.away_team}</p><p>{i18n.bet(pick.market_label)} · <strong>{i18n.bet(pick.pick)}</strong></p><p>{i18n.rich("{{v0}} \xB7 Cote {{v1}}", {
