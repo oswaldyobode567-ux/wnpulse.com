@@ -638,7 +638,7 @@ function AppLayoutContent({
             </div>
 
             <div className="text-slate-400">
-              {t("© 2026 WinPulse · Dublin, Irlande")}
+              © 2026 WinPulse · BKC MENDA LIMITED
             </div>
           </div>
         </footer>

@@ -400,7 +400,7 @@ export default function TodayCombosPage() {
             quality_or_common_bookmaker: "Les sélections disponibles ne permettent pas de former un ticket qui respecte les critères, dont un bookmaker commun."
           }[family?.availability_reason || data.availability_reason] || "Aucun ticket de deux rencontres vérifiées n’est disponible pour le moment.")}</p>
           <div className="mt-3 flex flex-wrap gap-3">{sportKey !== "all" && <Button variant="outline" onClick={() => {setSportKey("all");setQuery("");setLevelKey("all");}}>{i18n.t("Voir tous les sports")}</Button>}
-          <Button asChild variant="outline"><Link to="/app/explorer">{i18n.t("Explorer les matchs")}</Link></Button></div>
+          <Button asChild variant="outline"><Link to="/app">{i18n.t("Explorer les matchs")}</Link></Button></div>
         </div>}
         {i18n.tx(loading ? <LoadingCards /> : !data ? <EmptyState title={i18n.t("Les combinés ne sont pas encore chargés")} description={i18n.t("Utilise Réessayer pour récupérer les données du jour.")} /> : !tiers.length ? <EmptyState title={i18n.t("Aucun combiné disponible pour ce sport")} description={i18n.t("De nouvelles sélections apparaîtront lorsque les matchs et les marchés seront disponibles.")} /> : !filtered.length ? <EmptyState title={i18n.t("Aucun combiné ne correspond à ta recherche")} description={i18n.t("Essaie un autre championnat, une autre équipe ou un autre format.")} action={() => {
         setQuery("");

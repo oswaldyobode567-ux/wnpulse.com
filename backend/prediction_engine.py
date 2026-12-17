@@ -1904,7 +1904,8 @@ def combo_market_rows(prediction):
     """Same lines as the detail board. Never transfer odds across contracts."""
     model = prediction.get("multi_market") or {}
     seen = set()
-    for rows in (model.get("analysis"), model.get("choices"), prediction.get("recommendations"), prediction.get("markets")):
+    projections = [] if model.get("limited_sample") else model.get("analysis")
+    for rows in (projections, model.get("choices"), prediction.get("recommendations"), prediction.get("markets")):
         for row in rows or []:
             if (not isinstance(row, dict) or not row.get("market") or not row.get("pick")
                     or row.get("synthetic") or row.get("is_combo") or row.get("locked")):
@@ -2920,6 +2921,10 @@ def _verified_recent_score_grid(match, stats_map, now):
     kickoff = _hybrid_dt(match.get('commence_time'))
     if not kickoff or now >= kickoff:
         return None
+    limited = bool(stats.get('history_limited_cup'))
+    if limited and (stats['history_limited_cup'] != match.get('sport_key') or stats.get('history_cross_competition')
+                    or not stats.get('history_fallback') or any(stats.get('history_'+side+'_competition') != match.get('sport_key') for side in ('home','away'))):
+        return None
     def sample(side):
         unique = {}
         for row in stats.get('history_'+side) or []:
@@ -2934,7 +2939,7 @@ def _verified_recent_score_grid(match, stats_map, now):
             if key in unique and unique[key] != item: return None
             unique[key] = item
         rows = sorted(unique.values(),key=lambda r:r[0],reverse=True)[:12]
-        if len(rows) < 6 or now-rows[0][0] > timedelta(days=35): return None
+        if len(rows) < (5 if limited else 6) or now-rows[0][0] > timedelta(days=35): return None
         return rows
     home, away = sample('home'), sample('away')
     if not home or not away: return None
@@ -2947,7 +2952,7 @@ def _verified_recent_score_grid(match, stats_map, now):
     ph=[math.exp(-lh)*lh**i/math.factorial(i) for i in range(25)]
     pa=[math.exp(-la)*la**i/math.factorial(i) for i in range(25)]
     grid=[(h,a,x*y) for h,x in enumerate(ph) for a,y in enumerate(pa)]
-    return (grid,lh,la), {'home_games':len(home),'away_games':len(away),
+    return (grid,lh,la), {'limited_sample':limited,'home_games':len(home),'away_games':len(away),
         'home_attack':round(hf,3),'home_defence_conceded':round(ha,3),
         'away_attack':round(af,3),'away_defence_conceded':round(aa,3),
         'latest_home':home[0][0].isoformat(),'latest_away':away[0][0].isoformat(),
@@ -2993,13 +2998,14 @@ def _independent_football_markets(match, result, stats_map):
             result['football_data_quality'] = {'status':'insufficient_verified_history','independent_probability_available':False}
             return result
         prediction, recent = fallback
-    source = 'recent_form_pilot' if recent else 'dixon_coles_pilot'
+    limited = bool(recent and recent.get('limited_sample'))
+    source = 'cup_form_analysis' if limited else 'recent_form_pilot' if recent else 'dixon_coles_pilot'
     grid, expected_home, expected_away = prediction
     home, away = match.get('home_team'), match.get('away_team')
     markets = []
     # Only paired, genuinely quoted markets enter selectable recommendations.
     keys = ('h2h', 'totals', 'btts', 'draw_no_bet', 'double_chance', 'spreads', 'team_totals')
-    fresh_books = _fresh_football_quotes(match, now)
+    fresh_books = [] if limited else _fresh_football_quotes(match, now)
     for key in keys:
         for candidate in _quoted_market_candidates(key, fresh_books, home, away, sport_key=match.get("sport_key")):
             mass = _score_market_mass(grid, key, candidate.get('pick_raw'), candidate.get('pick_point'),
@@ -3034,7 +3040,8 @@ def _independent_football_markets(match, result, stats_map):
             markets.append(candidate)
     # Compute useful analysis even when a bookmaker does not quote that market.
     theoretical = []
-    lines = [('btts', 'Yes', None, None), ('btts', 'No', None, None),
+    lines = [('h2h', raw, None, None) for raw in (home,'Draw',away)] if limited else []
+    lines += [('btts', 'Yes', None, None), ('btts', 'No', None, None),
              ('double_chance', '1X', None, None), ('double_chance', 'X2', None, None),
              ('double_chance', '12', None, None), ('draw_no_bet', home, None, None),
              ('draw_no_bet', away, None, None)]
@@ -3057,7 +3064,7 @@ def _independent_football_markets(match, result, stats_map):
                'pick_odds':quoted['pick_odds'] if quoted else None,
                'best_bookmaker':quoted['best_bookmaker'] if quoted else None}
         _market_evidence(row, report, report.get('model'), match)
-        if recent: row.update(evidence_level='partial', evidence_team_games=min(recent['home_games'],recent['away_games']))
+        if recent: row.update(evidence_level='limited' if limited else 'partial', evidence_team_games=min(recent['home_games'],recent['away_games']))
         theoretical.append(row)
     quoted_fresh = [m for m in markets if m['selection_available']]
     if recent:
@@ -3077,7 +3084,7 @@ def _independent_football_markets(match, result, stats_map):
         'quoted_families':len(diverse), 'estimated_families':len({x['market'] for x in theoretical}),
         'correlated_selections':True, 'quote_collection':match.get('multi_market_quote_status')}
     if recent:
-        result['multi_market'].update(status='recent_form_pilot', trained_at=now.isoformat(),
+        result['multi_market'].update(limited_sample=limited, status='recent_form_pilot', trained_at=now.isoformat(),
             recent_evidence=recent, model_fixtures=recent['home_games']+recent['away_games'],
             latest_fixture_at=max(recent['latest_home'],recent['latest_away']))
         # Keep unqualified calculations visible only as analysis, never shareable alternatives.
