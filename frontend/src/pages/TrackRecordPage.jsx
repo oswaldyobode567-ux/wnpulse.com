@@ -49,16 +49,18 @@ function ResultContext({row,i18n,isAdmin}) {
 
 function ResultEncounter({ row }) {
   if (!row.home_team || !row.away_team) return <span>{row.match || "—"}</span>;
+  const scores = /^\s*(\d+)\s*-\s*(\d+)\s*$/.exec(String(row.final_score ?? ""));
   return <span className="flex min-w-0 flex-col gap-2">{["home","away"].map(side => {
     const media=row[`${side}_media`];
     return <span key={side} className="flex min-w-0 items-center gap-2">
       <TeamBadge name={row[`${side}_team`]} src={badgeUrl(row,side)} sport={row.sport_key} kind={media?.kind} fallbackSrcs={badgeUrls(row,side)} />
       <span className="min-w-0 break-words">{row[`${side}_team`]}{media?.kind === "portrait" && <a href={media.source_url} target="_blank" rel="noreferrer" className="block text-[10px] font-normal text-slate-500 underline">{media.author} · {media.license}</a>}</span>
+    {scores && <bdi className="ms-auto ps-2 font-mono font-bold tabular-nums">{scores[side==="home"?1:2]}</bdi>}
     </span>;
   })}</span>;
 }
 
-const SPORTS = [["all", "Tous les sports", "◉"], ["football", "Football", "⚽"], ["basketball", "Basketball", "🏀"], ["tennis", "Tennis", "🎾"], ["hockey", "Hockey", "🏒"], ["baseball", "Baseball", "⚾"], ["mma", "MMA", "🥊"]];
+const SPORTS = [["all", "Tous les sports", "◉"], ["football", "Football", "⚽"], ["basketball", "Basketball", "🏀"], ["tennis", "Tennis", "🎾"], ["hockey", "Hockey", "🏒"], ["american_football", "Football américain", "🏈"], ["volleyball", "Volleyball", "🏐"], ["baseball", "Baseball", "⚾"], ["mma", "MMA", "🥊"]];
 const RESULTS = {
   won: {
     text: "Gagné",
@@ -206,6 +208,11 @@ export default function TrackRecordPage() {
   const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
+  const [search, setSearch] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => {setPage(1); setSearch(query.trim());}, 250);
+    return () => window.clearTimeout(timer);
+  }, [query]);
   const [adminExpanded, setAdminExpanded] = useState(false);
   const isAdmin = Boolean(user?.is_admin);
   const copy = SUMMARY_COPY[i18n.language] || SUMMARY_COPY.en;
@@ -214,14 +221,14 @@ export default function TrackRecordPage() {
     let busy = false;
     let successful = false;
     let controller;
-    const sportParam = sport !== "all" ? `&sport=${encodeURIComponent(sport)}` : "";
+    const params = new URLSearchParams({page:String(page),per_page:"20",sport,journal_status:status,q:search});
     const load = async (background = false) => {
       if (!active || busy || (background && document.visibilityState !== "visible")) return;
       busy = true;
       controller = new AbortController();
       if (!background) { setLoading(true); setError(""); }
       try {
-        const response = await api.get(`/track-record?page=${page}&per_page=20${sportParam}`, {
+        const response = await api.get(`/track-record?${params}`, {
           signal: controller.signal, timeout: 20000
         });
         if (!active) return;
@@ -250,27 +257,35 @@ export default function TrackRecordPage() {
       window.removeEventListener("focus", resume);
       if (controller) controller.abort();
     };
-  }, [page, sport, refresh]);
+  }, [page, sport, refresh, status, search]);
   const stats = data?.stats || {};
   const rows = useMemo(() => Array.isArray(data?.results) ? data.results.filter(row => row && typeof row === "object").map(resultForDisplay) : [], [data]);
   const language = i18n.language;
-  const visible = useMemo(() => rows.filter(row => (status === "all" || resultStatus(row.status) === status) && normalized([row.match, row.league, row.pick, i18n.t(sportName(row.sport)), i18n.bet(row.pick)].join(" ")).includes(normalized(query.toLocaleLowerCase(language)))), [rows, query, status, language, i18n]);
+  const visible = status === "all" ? rows : (data?.results || []).filter(Boolean);
+  const scopeText = ({
+    fr:["30 derniers jours","Filtres sur tout le journal · résultat du choix officiel","Football américain","Dernier résultat confirmé"],
+    en:["Last 30 days","Full journal · official pick status","American football","Last confirmed result"],
+    es:["Últimos 30 días","Historial completo · resultado oficial","Fútbol americano","Último resultado confirmado"],
+    pt:["Últimos 30 dias","Histórico completo · resultado oficial","Futebol americano","Último resultado confirmado"],
+    de:["Letzte 30 Tage","Gesamtes Archiv · offizielles Ergebnis","American Football","Zuletzt bestätigt"],
+    ar:["آخر 30 يوماً","السجل الكامل · نتيجة الاختيار الرسمي","كرة القدم الأمريكية","آخر نتيجة مؤكدة"]
+  })[language] || ["Last 30 days","Full journal · official pick status","American football","Last confirmed result"];
   const changeSport = value => {
     setSport(value);
     setPage(1);
-    setQuery("");
+    setQuery(""); setSearch(""); setPage(1);
     setStatus("all");
   };
   const currentPage = Math.max(1, numeric(data?.page) || page);
   const totalPages = Math.max(1, numeric(data?.total_pages) || 1);
-  const rate = numeric(stats.win_rate);
+  const rate = numeric(stats.win_rate_precise ?? stats.win_rate);
   const hasRate = !loading && !error && rate !== null && rate >= 0 && rate <= 100;
   const metric = (value, digits) => loading || error ? "—" : displayNumber(i18n, value, digits);
   const resetPageFilters = () => {
-    setQuery("");
+    setQuery(""); setSearch(""); setPage(1);
     setStatus("all");
   };
-  const content = <AdminShareProvider isAdmin={Boolean(user?.is_admin)} items={loading || error ? [] : visible} kind="results"><main className="wr-results mx-auto w-full min-w-0 max-w-7xl px-3 pb-24 pt-3 sm:px-6 sm:pt-7 lg:px-8" lang={i18n.language} dir={i18n.direction}>
+  const content = <AdminShareProvider isAdmin={Boolean(user?.is_admin)} items={loading || error || status==="pending" ? [] : visible} kind="results"><main className="wr-results mx-auto w-full min-w-0 max-w-7xl px-3 pb-24 pt-3 sm:px-6 sm:pt-7 lg:px-8" lang={i18n.language} dir={i18n.direction}>
     <style>{`.wr-results{font-size:16px}.wr-results .wr-enter{animation:wr-enter .35s ease-out both}@keyframes wr-enter{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.wr-results .wr-enter{animation:none}}.wr-results button:focus-visible,.wr-results a:focus-visible,.wr-results select:focus-visible,.wr-results input:focus-visible{outline:3px solid #fb923c;outline-offset:3px}`}</style>
     <div className="mb-3 flex justify-end">
       <Link to={user ? "/app" : "/"} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:border-orange-300 hover:text-orange-700" data-testid="track-back-dashboard">{user ? <LayoutDashboard className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4 rtl:rotate-180" />}{i18n.t(user ? "Tableau de bord" : "Retour à l’accueil")}</Link>
@@ -280,27 +295,31 @@ export default function TrackRecordPage() {
       <h1 id="track-heading" className="font-heading text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{copy[0]}</h1>
       <p className="mt-1 text-xs text-slate-500" data-testid="official-track-policy">{copy[1]}</p>
       <dl className="mt-4 grid grid-cols-2 gap-y-3 sm:grid-cols-4" aria-label={copy[1]} data-testid="kpis">
-        <div className="min-w-0 px-2"><dt className="text-xs font-medium text-slate-500">{i18n.t("Taux de réussite")}</dt><dd className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 sm:text-2xl" data-testid="track-win-rate">{hasRate ? displayPercent(i18n, rate) : "—"}</dd></div>
+        <div className="min-w-0 px-2"><dt className="text-xs font-medium text-slate-500">{i18n.t("Taux de réussite")}</dt><dd className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 sm:text-2xl" data-testid="track-win-rate">{hasRate ? displayNumber(i18n, rate, 2)+" %" : "—"}</dd></div>
         {[["won", stats.wins], ["lost", stats.losses], ["void", stats.voids]].map(([key, value]) => <div key={key} className="min-w-0 border-s border-slate-100 px-2"><dt className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><span className={`h-2 w-2 shrink-0 rounded-full ${RESULTS[key].dot}`} />{i18n.t(RESULTS[key].text)}</dt><dd className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 sm:text-2xl">{metric(value)}</dd></div>)}
       </dl>
+      {!loading && !error && <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 px-2 text-xs tabular-nums text-slate-600" data-testid="track-evolution">
+        {stats.last_30_days?.total > 0 && <span>{scopeText[0]} · {displayPercent(i18n,stats.last_30_days.win_rate)} ({stats.last_30_days.wins}/{stats.last_30_days.total}) · ROI {displayNumber(i18n,stats.roi_percent,1)} %</span>}
+        {data?.sync?.last_reconciled_at && <span>{scopeText[3]} · {i18n.formatPattern(data.sync.last_reconciled_at,"DD/MM/YYYY HH:mm")}</span>}
+      </div>}
     </section>
     <section id="track-journal" className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="track-journal-heading">
       <header className="border-b border-slate-100 p-3 sm:p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 id="track-journal-heading" className="font-heading text-base sm:text-lg font-extrabold text-slate-900">{i18n.t("Le journal des résultats")}</h2></div><button type="button" disabled={loading} onClick={() => setRefresh(value => value + 1)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50" data-testid="track-refresh"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />{i18n.t("Actualiser")}</button></div>
-        <div className="flex min-w-0 gap-2 overflow-x-auto pb-1 sm:flex-wrap" aria-label={i18n.t("Filtrer par sport")} data-testid="sport-filters">{SPORTS.map(([code, name, emoji]) => <button key={code} type="button" aria-pressed={sport === code} onClick={() => changeSport(code)} className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3 py-2 text-xs sm:text-sm font-semibold transition-colors ${sport === code ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-orange-300"}`}><span aria-hidden="true">{emoji}</span>{i18n.t(name)}</button>)}</div>
+        <div className="flex min-w-0 gap-2 overflow-x-auto pb-1 sm:flex-wrap" aria-label={i18n.t("Filtrer par sport")} data-testid="sport-filters">{SPORTS.map(([code, name, emoji]) => <button key={code} type="button" aria-pressed={sport === code} onClick={() => changeSport(code)} className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3 py-2 text-xs sm:text-sm font-semibold transition-colors ${sport === code ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-orange-300"}`}><span aria-hidden="true">{emoji}</span>{code === "american_football" ? scopeText[2] : i18n.t(name)}</button>)}</div>
         <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_200px]">
-          <div className="relative"><label className="sr-only" htmlFor="track-search">{i18n.t("Recherche sur cette page")}</label><Search className="pointer-events-none absolute start-4 top-3.5 h-5 w-5 text-slate-400" /><input id="track-search" type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={i18n.t("Équipe, championnat, compétition…")} className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 ps-12 pe-12 text-base text-slate-900" />{query && <button aria-label={i18n.t("Effacer la recherche")} type="button" onClick={() => setQuery("")} className="absolute end-1 top-0 grid h-12 w-10 place-items-center text-slate-500"><X className="h-4 w-4" /></button>}</div>
-          <label className="sr-only" htmlFor="track-status">{i18n.t("Résultat")}</label><select id="track-status" value={status} onChange={event => setStatus(event.target.value)} className="h-12 rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-700"><option value="all">{i18n.t("Tous les résultats")}</option>{Object.entries(RESULTS).map(([key, meta]) => <option key={key} value={key}>{i18n.t(meta.text)}</option>)}</select>
+          <div className="relative"><label className="sr-only" htmlFor="track-search">{scopeText[1]}</label><Search className="pointer-events-none absolute start-4 top-3.5 h-5 w-5 text-slate-400" /><input id="track-search" maxLength={100} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={i18n.t("Équipe, championnat, compétition…")} className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 ps-12 pe-12 text-base text-slate-900" />{query && <button aria-label={i18n.t("Effacer la recherche")} type="button" onClick={() => setQuery("")} className="absolute end-1 top-0 grid h-12 w-10 place-items-center text-slate-500"><X className="h-4 w-4" /></button>}</div>
+          <label className="sr-only" htmlFor="track-status">{i18n.t("Résultat")}</label><select id="track-status" value={status} onChange={event => {setPage(1);setStatus(event.target.value)}} className="h-12 rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-700"><option value="all">{i18n.t("Tous les résultats")}</option>{Object.entries(RESULTS).map(([key, meta]) => <option key={key} value={key}>{i18n.t(meta.text)}</option>)}</select>
         </div>
-        <p className="mt-3 text-xs leading-5 text-slate-500">{copy[3]}</p>
+        <p className="mt-3 text-xs leading-5 text-slate-500">{scopeText[1]} · {loading ? "…" : displayNumber(i18n,data?.total_results)}</p>
       </header>
       {isAdmin && <div className="px-3 sm:px-5"><AdminShareToolbar /></div>}
-      {loading ? <div role="status" aria-label={i18n.t("Chargement…")} className="space-y-3 p-5">{[0, 1, 2].map(key => <div key={key} className="h-32 animate-pulse rounded-2xl bg-slate-100" />)}</div> : error ? <div role="alert" className="px-6 py-12 text-center"><XCircle className="mx-auto mb-4 h-9 w-9 text-rose-500" /><h3 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Erreur de chargement")}</h3><p className="mx-auto mt-2 max-w-xl text-base leading-7 text-slate-500">{i18n.t(error)}</p><button type="button" onClick={() => setRefresh(value => value + 1)} className="mt-5 min-h-11 rounded-xl bg-orange-600 px-5 py-3 font-bold text-white">{i18n.t("Réessayer")}</button></div> : !visible.length ? <div className="px-6 py-12 text-center"><History className="mx-auto mb-4 h-9 w-9 text-slate-300" /><h3 className="font-heading text-xl font-bold text-slate-800">{i18n.t(rows.length ? "Aucun résultat pour ces filtres" : "Aucun résultat disponible.")}</h3><p className="mt-2 text-base text-slate-500">{i18n.t(rows.length ? "Essaie une autre recherche ou réinitialise les filtres de cette page." : "Les rencontres apparaîtront ici après confirmation de leur résultat.")}</p>{rows.length > 0 && <button type="button" onClick={resetPageFilters} className="mt-5 min-h-11 rounded-xl border border-slate-200 px-4 py-2 font-semibold">{i18n.t("Réinitialiser les filtres")}</button>}</div> : <>
+      {loading ? <div role="status" aria-label={i18n.t("Chargement…")} className="space-y-3 p-5">{[0, 1, 2].map(key => <div key={key} className="h-32 animate-pulse rounded-2xl bg-slate-100" />)}</div> : error ? <div role="alert" className="px-6 py-12 text-center"><XCircle className="mx-auto mb-4 h-9 w-9 text-rose-500" /><h3 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Erreur de chargement")}</h3><p className="mx-auto mt-2 max-w-xl text-base leading-7 text-slate-500">{i18n.t(error)}</p><button type="button" onClick={() => setRefresh(value => value + 1)} className="mt-5 min-h-11 rounded-xl bg-orange-600 px-5 py-3 font-bold text-white">{i18n.t("Réessayer")}</button></div> : !visible.length ? <div className="px-6 py-12 text-center"><History className="mx-auto mb-4 h-9 w-9 text-slate-300" /><h3 className="font-heading text-xl font-bold text-slate-800">{i18n.t((search || status !== "all") ? "Aucun résultat pour ces filtres" : "Aucun résultat disponible.")}</h3><p className="mt-2 text-base text-slate-500">{i18n.t((search || status !== "all") ? "Équipe, championnat, compétition…" : "Les rencontres apparaîtront ici après confirmation de leur résultat.")}</p>{(search || status !== "all") && <button type="button" onClick={resetPageFilters} className="mt-5 min-h-11 rounded-xl border border-slate-200 px-4 py-2 font-semibold">{i18n.t("Réinitialiser les filtres")}</button>}</div> : <>
         <div className="lg:hidden" data-testid="results-mobile">{visible.map((row, index) => <div key={row.id || index}>
           {(index === 0 || displayDate(i18n, row.date) !== displayDate(i18n, visible[index - 1].date)) && <h3 className="border-y border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600 sm:px-5" data-testid="track-date-separator">{displayDate(i18n, row.date)}</h3>}
           <ResultCard row={row} />
         </div>)}</div>
-        <div className="hidden overflow-x-auto lg:block"><table className="w-full text-start text-sm"><caption className="sr-only">{i18n.t("Le journal des résultats")}</caption><thead className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500"><tr>{["Date", "Rencontre", "Pronostic", "Cote", "Résultat"].map(title => <th scope="col" key={title} className="px-5 py-4 text-start font-bold">{i18n.t(title)}</th>)}</tr></thead><tbody className="divide-y divide-slate-100" data-testid="results-table">{visible.map((row, index) => <tr key={row.id || index} className="hover:bg-slate-50/60"><td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">{displayDate(i18n, row.date)}{isAdmin && <div className="mt-1"><ResultKickoff row={row}/></div>}</td><td className="min-w-[230px] max-w-sm px-4 py-3"><p className="break-words text-sm font-bold leading-5 text-slate-900"><ResultEncounter row={row} /></p><p className="mt-1 break-words text-xs leading-5 text-slate-500">{i18n.t(sportName(row.sport))} · {row.league || "—"}</p></td><td className="max-w-xs px-4 py-3"><p className="break-words text-sm font-bold leading-6 text-orange-700">{i18n.bet(row.pick) || "—"}</p><ResultContext row={row} i18n={i18n} isAdmin={isAdmin}/></td><td className="px-4 py-3 font-mono text-base font-extrabold text-slate-900">{displayNumber(i18n, row.odds, 2)}</td><td className="px-4 py-3"><ResultBadge status={row.status} /><AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" /></td></tr>)}</tbody></table></div>
+        <div className="hidden overflow-x-auto lg:block"><table className="w-full text-start text-sm"><caption className="sr-only">{i18n.t("Le journal des résultats")}</caption><thead className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500"><tr>{["Date", "Rencontre", "Pronostic", "Cote", "Résultat"].map(title => <th scope="col" key={title} className="px-5 py-4 text-start font-bold">{i18n.t(title)}</th>)}</tr></thead><tbody className="divide-y divide-slate-100" data-testid="results-table">{visible.map((row, index) => <tr key={row.id || index} className="hover:bg-slate-50/60"><td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">{displayDate(i18n, row.date)}{isAdmin && <div className="mt-1"><ResultKickoff row={row}/></div>}</td><td className="min-w-[230px] max-w-sm px-4 py-3"><p className="break-words text-sm font-bold leading-5 text-slate-900"><ResultEncounter row={row} /></p><p className="mt-1 break-words text-xs leading-5 text-slate-500">{i18n.t(sportName(row.sport))} · {row.league || "—"}</p></td><td className="max-w-xs px-4 py-3"><p className="break-words text-sm font-bold leading-6 text-orange-700">{i18n.bet(row.pick) || "—"}</p><ResultContext row={row} i18n={i18n} isAdmin={isAdmin}/></td><td className="px-4 py-3 font-mono text-base font-extrabold text-slate-900">{displayNumber(i18n, row.odds, 2)}</td><td className="px-4 py-3"><ResultBadge status={row.status} />{row.status!=="pending" && <AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" />}</td></tr>)}</tbody></table></div>
       </>}
       <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 px-5 py-4"><div aria-live="polite" className="text-sm text-slate-500">{i18n.t("Page {{page}} sur {{total}}", {
             page: currentPage,
@@ -373,7 +392,7 @@ function ResultCard({
       </div>
     </div>
     
-    <AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" />
+    {row.status!=="pending" && <AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" />}
   </article>;
 }
 

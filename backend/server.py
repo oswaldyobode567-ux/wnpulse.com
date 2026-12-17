@@ -13258,6 +13258,8 @@ async def get_track_record_public(
     per_page: int = 20,
     sport: str = "all",
     label: str = "all",
+    journal_status: str = "all",
+    q: str = "",
 ):
     """Track Record public, filtrable par sport puis par niveau de confiance.
 
@@ -13418,6 +13420,8 @@ async def get_track_record_public(
 
     stats = {
         **main_stats,
+        "win_rate_precise": round(100 * main_stats["wins"] / main_stats["total"], 2) if main_stats["total"] else None,
+        "last_30_days": _result_stats(recent_graded),
         "roi_percent": roi_percent,
         "profit_units_30d": round(profit_units_30d, 2),
         "current_streak": streak,
@@ -13481,10 +13485,35 @@ async def get_track_record_public(
         "last_sync_errors": int(track_sync_meta.get("errors", 0) or 0),
     }
 
-    total_rows = len(view_rows)
+    # Filter the entire journal before pagination. Summary statistics always
+    # reflect the selected sport/level and the immutable first official pick.
+    journal_status = str(journal_status or "all").strip().lower()
+    journal = view_rows
+    if journal_status == "pending":
+        journal = []
+        for row in pending_docs:
+            kickoff = _parse_iso(row.get("commence_time"))
+            if not kickoff or now-kickoff <= timedelta(hours=6):
+                continue
+            category = _normalize_sport(row)
+            if sport not in ("all", category) or (label != "all" and row.get("label") != label):
+                continue
+            # Public pending entries expose fixture metadata only.
+            journal.append({**{k: row.get(k) for k in ("match_id","sport_key","sport_title","home_team","away_team","commence_time")},
+                            "_normalized_sport":category, "result":"pending"})
+        journal.sort(key=lambda r:_parse_iso(r["commence_time"]))
+    elif journal_status in resolved_statuses:
+        journal = [r for r in journal if r["result"] == journal_status]
+    def search_key(value):
+        return "".join(c for c in unicodedata.normalize("NFKD", str(value or "")).casefold() if c.isalnum())
+    needle = search_key(str(q or "")[:100])
+    if needle:
+        journal = [r for r in journal if needle in search_key(" ".join(str(r.get(k) or "")
+                   for k in ("home_team","away_team","sport_title","sport_key","pick","_normalized_sport")))]
+    total_rows = len(journal)
     total_pages = max(1, (total_rows + per_page - 1) // per_page)
     page = min(page, total_pages)
-    results_desc = list(reversed(view_rows))
+    results_desc = list(reversed(journal))
     start = (page - 1) * per_page
     page_items = results_desc[start:start + per_page]
 
@@ -13495,7 +13524,7 @@ async def get_track_record_public(
     # Separate match-level outcome from the immutable official-pick statistics.
     match_outcomes = {}
     try:
-        event_keys = [_official_event_key(r) for r in page_items]
+        event_keys = [_official_event_key(r) for r in page_items if r.get("result") != "pending"]
         archives = await asyncio.wait_for(db.official_prediction_registry.find(
             {"_id":{"$in":event_keys}}, {"market_analysis_snapshot":1}).to_list(length=len(event_keys)), timeout=3) if event_keys else []
         for archive in archives:
@@ -13533,7 +13562,7 @@ async def get_track_record_public(
             "league": r.get("sport_title", ""),
             "match": f"{r.get('home_team', '')} vs {r.get('away_team', '')}",
             "pick": r.get("pick", ""),
-            "odds": odds,
+            "odds": None if r.get("result") == "pending" else odds,
             "status": r.get("result"),
             "label": r.get("label"),
             "confidence": r.get("confidence"),
@@ -13551,6 +13580,7 @@ async def get_track_record_public(
         "per_page": per_page,
         "total_pages": total_pages,
         "total_results": total_rows,
+        "journal_status": journal_status,
         "selected_sport": sport,
         "selected_label": label,
         "available_sports": available_sports,
@@ -17411,7 +17441,8 @@ def _dashboard_prediction_view(prediction):
         model.pop('analysis', None)
         view['multi_market'] = model
         # Full lines remain available on the individual match endpoint.
-        view['markets'] = list(model.get('choices') or [])
+        if not model.get('limited_sample'):
+            view['markets'] = list(model.get('choices') or [])
     return view
 
 

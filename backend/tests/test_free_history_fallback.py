@@ -83,3 +83,29 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         result={}
         await ns['_enrich_engine_history'](db,matches,result)
         self.assertEqual(result,{})
+
+    async def test_cup_short_sample_is_scoped_and_flagged(self):
+        now=datetime.now(timezone.utc)
+        async def sample(league,count,conflict=False):
+            ns=load()
+            rows=[dict(_id=team+str(i), sport_key=league, home_key=team, away_key='other',
+                       date=(now-timedelta(days=2+i*4)).isoformat(),score_home=1,score_away=0,
+                       conflicting=conflict and i==0) for i in range(count) for team in ('a','b')]
+            db=type('DB',(),{'observed_results':Store(rows)})()
+            games=[dict(sport_key=league,home_team='A',away_team='B',
+                        commence_time=(now+timedelta(days=1)).isoformat())]
+            result={}
+            await ns['_enrich_engine_history'](db,games,result)
+            return result
+        for league in ('soccer_uefa_europa_conference_league','soccer_uefa_europa_league','soccer_uefa_champs_league'):
+            self.assertEqual((await sample(league,5))['a|b']['history_limited_cup'],league)
+            self.assertFalse((await sample(league,6))['a|b']['history_limited_cup'])
+            self.assertEqual(await sample(league,4),{})
+            self.assertEqual(await sample(league,5,True),{})
+        self.assertEqual(await sample('soccer_epl',5),{})
+
+    def test_domestic_cup_scopes(self):
+        scopes=load()['_engine_history_scopes']
+        self.assertIn('soccer_epl',scopes('soccer_fa_cup'))
+        self.assertIn('soccer_france_national',scopes('soccer_france_coupe_de_france'))
+        self.assertNotIn('soccer_epl',scopes('soccer_uefa_europa_league'))

@@ -396,7 +396,7 @@ async def get_real_stats_map(db, matches: List[Dict]) -> Dict[str, Dict]:
     return result
 
 
-def _engine_recent_history(rows, cutoff):
+def _engine_recent_history(rows, cutoff, minimum=6):
     """Reject stale/invalid samples; use only finished scores before kickoff."""
     seen={}
     for row in rows or []:
@@ -407,10 +407,10 @@ def _engine_recent_history(rows, cutoff):
         if isinstance(a,bool) or isinstance(b,bool) or not isinstance(a,(int,float)) or not isinstance(b,(int,float)):continue
         if not (0<=a<=30 and 0<=b<=30 and a%1==0 and b%1==0):continue
         key=str(row["id"])
-        if key in seen and (seen[key][1]["goals_for"],seen[key][1]["goals_against"])!=(a,b):return []
+        if key in seen and (seen[key][0],seen[key][1]["goals_for"],seen[key][1]["goals_against"],seen[key][1].get("venue"))!=(date,a,b,row.get("venue")):return []
         seen[key]=(date,row)
     ordered=sorted(seen.values(),key=lambda pair:pair[0],reverse=True)[:12]
-    return [x[1] for x in ordered] if len(ordered)>=6 and cutoff-ordered[0][0]<=timedelta(days=35) else []
+    return [x[1] for x in ordered] if len(ordered)>=minimum and cutoff-ordered[0][0]<=timedelta(days=35) else []
 
 
 # In-memory only: keep a bounded history index between catalogue refreshes.
@@ -428,6 +428,8 @@ def _engine_history_scopes(league):
         "soccer_france_coupe_de_france":("soccer_france_ligue_one","soccer_france_ligue_two"),
         "soccer_germany_dfb_pokal":("soccer_germany_bundesliga","soccer_germany_bundesliga2","soccer_germany_liga3"),
     }
+    domestic["soccer_fa_cup"]=domestic["soccer_england_fa_cup"]
+    domestic["soccer_france_coupe_de_france"]+=("soccer_france_national",)
     return (league,)+domestic.get(league,())
 
 
@@ -466,15 +468,15 @@ async def _enrich_engine_history(db,matches,result):
             logger.warning("Free history background read unavailable (%s)",type(exc).__name__)
     if refresh and (_ENGINE_HISTORY_TASK is None or _ENGINE_HISTORY_TASK.done()):
         _ENGINE_HISTORY_TASK=asyncio.create_task(load())
-    if not _ENGINE_HISTORY_CACHE.get("rows") and _ENGINE_HISTORY_TASK:
+    if signature!=_ENGINE_HISTORY_CACHE.get("signature") and _ENGINE_HISTORY_TASK:
         try:await asyncio.wait_for(asyncio.shield(_ENGINE_HISTORY_TASK),timeout=1.5)
         except asyncio.TimeoutError:pass
     checked=_ENGINE_HISTORY_CACHE.get("checked_at")
-    if not checked or now-checked>timedelta(hours=1):return
+    if signature!=_ENGINE_HISTORY_CACHE.get("signature") or not checked or now-checked>timedelta(hours=1):return
     by_team={};sources={}
     for row in _ENGINE_HISTORY_CACHE.get("rows") or []:
         league=row.get("sport_key")
-        if league not in signature[0]:continue
+        if league not in signature[0] or row.get("conflicting"):continue
         for side,other in (("home","away"),("away","home")):
             team=row.get(side+"_key")
             if team not in keys:continue
@@ -500,8 +502,20 @@ async def _enrich_engine_history(db,matches,result):
                 return rows,scope,sources.get((scope,team),set())
             home,home_scope,home_sources=choose("home",h)
             away,away_scope,away_sources=choose("away",a)
-            if not home or not away:continue
-            result[key]={**current,"history_home":home,"history_away":away,"real_data_used":True,
+            limited=False
+            if not home or not away:
+                # A short UEFA group phase permits descriptive estimates only.
+                # Never borrow another competition or stitch samples together.
+                if league not in ("soccer_uefa_europa_conference_league","soccer_uefa_conference_league",
+                                  "soccer_uefa_europa_league","soccer_uefa_champs_league"):continue
+                home=_engine_recent_history(by_team.get((league,h)),now,minimum=5)
+                away=_engine_recent_history(by_team.get((league,a)),now,minimum=5)
+                if not home or not away:continue
+                if any(len({str(r["date"])[:10] for r in team})!=len(team) for team in (home,away)):continue
+                home_scope=away_scope=league
+                home_sources,away_sources=sources.get((league,h),set()),sources.get((league,a),set())
+                limited=True
+            result[key]={**current,"history_limited_cup":league if limited else None,"history_home":home,"history_away":away,"real_data_used":True,
                 "history_fallback_source":" + ".join(sorted(home_sources|away_sources)),
                 "history_home_competition":home_scope,"history_away_competition":away_scope,
                 "history_cross_competition":home_scope!=league or away_scope!=league,

@@ -44,3 +44,27 @@ class RecentFormTests(unittest.TestCase):
         self.assertTrue(engine._recent_form_eligible(good))
         for bad in ({'quote_status':'stale'},{'num_books':1},{'market_probability':30},{'estimated_win_probability':50}):
             self.assertFalse(engine._recent_form_eligible({**good,**bad}))
+
+    def test_five_verified_cup_games_analysis_only(self):
+        league='soccer_uefa_europa_conference_league'
+        match={**self.match,'sport_key':league}
+        stats=dict(self.stats(),history_fallback=True,history_limited_cup=league,
+                   history_home_competition=league,history_away_competition=league)
+        for side in ('home','away'):
+            stats['history_'+side]=stats['history_'+side][:5]
+        with patch.object(engine,'lookup_real_stats',return_value=stats), patch.dict('os.environ',{
+                'WNPULSE_HYBRID_MODE':'pilot','WNPULSE_FOOTBALL_PROBABILITY_MODE':'independent_pilot'}):
+            pred=engine._independent_football_markets(match,{'pick':'unchanged'}, {})
+            self.assertEqual(pred['pick'],'unchanged')
+            model=pred['multi_market']
+            self.assertTrue(model['limited_sample'])
+            self.assertEqual(model['choices'],[])
+            self.assertEqual(len(model['analysis']),38)
+            self.assertTrue(all(r['analysis_only'] and not r['selection_available'] and
+                                r['pick_odds'] is None and not r['probability_validated'] for r in model['analysis']))
+            self.assertEqual(list(engine.combo_market_rows(pred)),[])
+            self.assertAlmostEqual(sum(r['estimated_win_probability'] for r in model['analysis']
+                                       if r['market']=='h2h'),100,delta=.02)
+            self.assertIsNone(engine._verified_recent_score_grid(self.match,{},self.now))
+            stats['history_home']=stats['history_home'][:4]
+            self.assertIsNone(engine._verified_recent_score_grid(match,{},self.now))

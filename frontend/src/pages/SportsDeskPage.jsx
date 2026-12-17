@@ -6,7 +6,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import api from "@/lib/api";
 import BlogImage from "@/components/BlogImage";
 import SportsQuickNav from "@/components/SportsQuickNav";
-import { MatchCataloguePage } from "@/pages/DashboardPage";
+import { ExplorePage } from "@/pages/DashboardPage";
 
 const sports = [["all","Tous les sports"],["football","Football"],["basketball","Basketball"],["tennis","Tennis"],["hockey","Hockey"],["volleyball","Volleyball"],["american_football","Football américain"],["baseball","Baseball"],["other","Autres sports"]];
 const labels = {
@@ -45,7 +45,7 @@ function Community({w,i18n,user}) {
 }
 export default function SportsDeskPage(){
  const {user}=useAuth();const i18n=usePageLanguage();const w=labels[i18n.language]||labels.en;const [params]=useSearchParams();
- const tab=["news","performance","community"].includes(params.get("tab"))?params.get("tab"):"predictions";
- if(tab==="predictions") return <MatchCataloguePage/>;
+ const tab=["news","performance","community"].includes(params.get("tab"))?params.get("tab"):"tools";
+ if(tab==="tools") return <ExplorePage/>;
  return <AppLayout><main dir={i18n.direction} className="mx-auto max-w-7xl min-w-0 px-4 py-5 pb-24 sm:px-6"><header className="mb-4"><h1 className="font-heading text-2xl font-extrabold text-slate-900 sm:text-3xl">{tab==="news"?w[1]:tab==="performance"?w[3]:w[4]}</h1></header><div className="mb-4"><SportsQuickNav active={tab}/></div>{tab==="news"?<News w={w} i18n={i18n}/>:tab==="performance"?<Performance w={w} i18n={i18n}/>:<Community w={w} i18n={i18n} user={user}/>}</main></AppLayout>
 }

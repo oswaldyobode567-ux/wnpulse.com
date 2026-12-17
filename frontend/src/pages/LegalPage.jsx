@@ -1,12 +1,4 @@
-/**
- * WinPulse — pages légales réunies, version du 15 octobre 2026.
- * À placer dans frontend/src/pages/LegalPage.jsx. Aucun fichier CSS à ajouter.
- * Avant publication : compléter l'identité de l'exploitant, l'adresse postale
- * complète, les informations d'hébergement et la politique de données réelle.
- * Traductions FR / EN / ES / PT / DE / AR reliées au LanguageProvider existant.
- * Ce fichier présente des informations ; il ne change ni le paiement,
- * ni la collecte des consentements, ni les outils d'exercice des droits.
- */
+/** WinPulse · Public information about the operator and its providers. */
 import { useParams, Link, Navigate } from "react-router-dom";
 import { Card } from "@/components/ui/card";
 import { useLanguage } from "@/components/AppLayout";
@@ -16,21 +8,19 @@ import { Zap, FileText, Shield, Lock, AlertTriangle, Phone, Mail, MapPin } from 
 // Ne pas remplacer les champs manquants par une société ou une adresse fictive.
 const COMPANY = {
   name: "WinPulse",
-  legalName: "",
-  legalForm: "",
-  registration: "",
+  legalName: "BKC MENDA LIMITED",
+  legalForm: "Private company limited by shares",
+  registration: "Companies House · England and Wales · 17635065",
   vatNumber: "",
-  fullAddress: "",
+  fullAddress: "Office 7842, 58 Peregrine Road, Hainault, Ilford, Essex, IG6 3SZ, United Kingdom",
   publicationDirector: "",
-  city: "Dublin",
-  country: "Irlande",
   email: "contact@wnpulse.com",
   phone: "+33767971752",
   whatsapp: "+33767971752",
   domain: "wnpulse.com",
 };
 
-const LAST_UPDATE = "2026-10-15";
+const LAST_UPDATE = "2026-12-17";
 const ICONS = { FileText, Shield, Lock, AlertTriangle };
 const PAGES = {
   "mentions-legales": {
@@ -55,13 +45,13 @@ const PAGES = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "L’interface du site est déployée sur Vercel. Les informations légales complètes de l’hébergeur et du prestataire du backend doivent être précisées par l’éditeur."
+            "text": "Le site et son API sont hébergés par les prestataires suivants."
           },
           {
             "type": "list",
             "items": [
-              "Hébergement web : Vercel — coordonnées complètes à renseigner.",
-              "Hébergement du backend et localisation des données : à renseigner selon le service réellement déployé."
+              "Site web · Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, USA · [Vercel](https://vercel.com/contact)",
+              "API · Railway Corporation, 548 Market St Suite 68956, San Francisco, CA 94104, USA · [Railway](https://railway.com/legal/terms)"
             ]
           }
         ]
@@ -389,7 +379,7 @@ const PAGES = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "L’exploitant de WinPulse détermine les finalités et moyens des traitements liés au compte et au service. Son identité complète et son adresse doivent être renseignées ci-dessous. Contact pour les données : contact@wnpulse.com."
+            "text": "BKC MENDA LIMITED est responsable du traitement des données liées au compte et au service. · contact@wnpulse.com"
           },
           {
             "type": "company"
@@ -445,13 +435,13 @@ const PAGES = {
         "blocks": [
           {
             "type": "paragraph",
-            "text": "Les données sont accessibles aux personnes habilitées pour l’administration et le support, ainsi qu’aux prestataires nécessaires à leurs missions. La liste nominative des prestataires réellement utilisés et leur rôle doit être complétée avant publication de cette politique."
+            "text": "L’accès dépend des missions de chaque équipe ou prestataire."
           },
           {
             "type": "list",
             "items": [
-              "Hébergement web : Vercel ; backend, base de données et pays de stockage : à préciser.",
-              "Emails transactionnels et paiements : prestataires actifs à préciser dans la liste de sous-traitants.",
+              "Hébergement et base de données · Vercel (web), Railway (API), MongoDB Atlas (Paris, France).",
+              "Resend pour les emails de service et FedaPay pour les paiements traités par ce canal.",
               "Explications : service local et, si configurés, fournisseurs d’IA. Les données de match transmises à un fournisseur d’IA ne nécessitent pas l’envoi de votre mot de passe ou de vos coordonnées de paiement.",
               "Vidéos : Google / YouTube lorsque vous ouvrez le lecteur intégré. WhatsApp intervient lorsque vous utilisez ce canal de contact. Ces tiers peuvent également agir pour leurs propres finalités selon leurs politiques."
             ]
@@ -501,7 +491,7 @@ const PAGES = {
           },
           {
             "type": "paragraph",
-            "text": "Vous pouvez saisir la [Data Protection Commission irlandaise](https://www.dataprotection.ie/) ou l’autorité compétente de votre lieu de résidence, de travail ou de l’infraction alléguée."
+            "text": "Vous pouvez saisir l’autorité compétente de votre pays ou, au Royaume-Uni, l’ [ICO](https://ico.org.uk/make-a-complaint/)."
           }
         ]
       },
@@ -594,9 +584,6 @@ const LEGAL_MESSAGES = {
     "Éditeur et contact": "Éditeur et contact",
     "WinPulse est le nom commercial utilisé pour le site wnpulse.com. Les coordonnées de son exploitant figurent ci-dessous.": "WinPulse est le nom commercial utilisé pour le site wnpulse.com. Les coordonnées de son exploitant figurent ci-dessous.",
     "Hébergement": "Hébergement",
-    "L’interface du site est déployée sur Vercel. Les informations légales complètes de l’hébergeur et du prestataire du backend doivent être précisées par l’éditeur.": "L’interface du site est déployée sur Vercel. Les informations légales complètes de l’hébergeur et du prestataire du backend doivent être précisées par l’éditeur.",
-    "Hébergement web : Vercel — coordonnées complètes à renseigner.": "Hébergement web : Vercel — coordonnées complètes à renseigner.",
-    "Hébergement du backend et localisation des données : à renseigner selon le service réellement déployé.": "Hébergement du backend et localisation des données : à renseigner selon le service réellement déployé.",
     "Propriété intellectuelle": "Propriété intellectuelle",
     "Les éléments créés par WinPulse sont protégés selon les droits applicables. Leur redistribution commerciale sans autorisation est interdite. Les marques, images, données et vidéos de tiers restent soumis aux droits de leurs titulaires ; leur présence ne signifie pas que WinPulse en détient la propriété exclusive.": "Les éléments créés par WinPulse sont protégés selon les droits applicables. Leur redistribution commerciale sans autorisation est interdite. Les marques, images, données et vidéos de tiers restent soumis aux droits de leurs titulaires ; leur présence ne signifie pas que WinPulse en détient la propriété exclusive.",
     "Nature du service": "Nature du service",
@@ -677,7 +664,6 @@ const LEGAL_MESSAGES = {
     "Politique de confidentialité": "Politique de confidentialité",
     "Compte, paiements, WhatsApp et services tiers : les informations relatives à vos données.": "Compte, paiements, WhatsApp et services tiers : les informations relatives à vos données.",
     "Responsable du traitement": "Responsable du traitement",
-    "L’exploitant de WinPulse détermine les finalités et moyens des traitements liés au compte et au service. Son identité complète et son adresse doivent être renseignées ci-dessous. Contact pour les données : contact@wnpulse.com.": "L’exploitant de WinPulse détermine les finalités et moyens des traitements liés au compte et au service. Son identité complète et son adresse doivent être renseignées ci-dessous. Contact pour les données : contact@wnpulse.com.",
     "Données concernées": "Données concernées",
     "Selon les actions réalisées et les fonctionnalités activées, les données concernées comprennent :": "Selon les actions réalisées et les fonctionnalités activées, les données concernées comprennent :",
     "Compte : nom, email, numéro WhatsApp et identifiants nécessaires à l’authentification. Le mot de passe doit être conservé sous forme hachée, et non en clair.": "Compte : nom, email, numéro WhatsApp et identifiants nécessaires à l’authentification. Le mot de passe doit être conservé sous forme hachée, et non en clair.",
@@ -691,9 +677,6 @@ const LEGAL_MESSAGES = {
     "La collecte d’un numéro pour le compte ou le support ne vaut pas consentement général à recevoir des publicités. L’acceptation des CGV ne remplace pas les choix requis pour la prospection électronique.": "La collecte d’un numéro pour le compte ou le support ne vaut pas consentement général à recevoir des publicités. L’acceptation des CGV ne remplace pas les choix requis pour la prospection électronique.",
     "Les sollicitations commerciales doivent respecter votre choix et permettre une opposition simple. Un consentement peut être retiré sans empêcher la réception des messages nécessaires au fonctionnement du compte. Aucun ajout à un groupe ou à une communauté n’est déduit de la seule inscription ; dans un groupe, certaines informations peuvent être visibles des autres membres.": "Les sollicitations commerciales doivent respecter votre choix et permettre une opposition simple. Un consentement peut être retiré sans empêcher la réception des messages nécessaires au fonctionnement du compte. Aucun ajout à un groupe ou à une communauté n’est déduit de la seule inscription ; dans un groupe, certaines informations peuvent être visibles des autres membres.",
     "Destinataires et prestataires": "Destinataires et prestataires",
-    "Les données sont accessibles aux personnes habilitées pour l’administration et le support, ainsi qu’aux prestataires nécessaires à leurs missions. La liste nominative des prestataires réellement utilisés et leur rôle doit être complétée avant publication de cette politique.": "Les données sont accessibles aux personnes habilitées pour l’administration et le support, ainsi qu’aux prestataires nécessaires à leurs missions. La liste nominative des prestataires réellement utilisés et leur rôle doit être complétée avant publication de cette politique.",
-    "Hébergement web : Vercel ; backend, base de données et pays de stockage : à préciser.": "Hébergement web : Vercel ; backend, base de données et pays de stockage : à préciser.",
-    "Emails transactionnels et paiements : prestataires actifs à préciser dans la liste de sous-traitants.": "Emails transactionnels et paiements : prestataires actifs à préciser dans la liste de sous-traitants.",
     "Explications : service local et, si configurés, fournisseurs d’IA. Les données de match transmises à un fournisseur d’IA ne nécessitent pas l’envoi de votre mot de passe ou de vos coordonnées de paiement.": "Explications : service local et, si configurés, fournisseurs d’IA. Les données de match transmises à un fournisseur d’IA ne nécessitent pas l’envoi de votre mot de passe ou de vos coordonnées de paiement.",
     "Vidéos : Google / YouTube lorsque vous ouvrez le lecteur intégré. WhatsApp intervient lorsque vous utilisez ce canal de contact. Ces tiers peuvent également agir pour leurs propres finalités selon leurs politiques.": "Vidéos : Google / YouTube lorsque vous ouvrez le lecteur intégré. WhatsApp intervient lorsque vous utilisez ce canal de contact. Ces tiers peuvent également agir pour leurs propres finalités selon leurs politiques.",
     "Lecteur vidéo, cookies et stockage local": "Lecteur vidéo, cookies et stockage local",
@@ -706,7 +689,6 @@ const LEGAL_MESSAGES = {
     "Vos droits et réclamations": "Vos droits et réclamations",
     "Dans les conditions du RGPD, vous pouvez demander l’accès, la rectification, l’effacement, la limitation, la portabilité et l’opposition, ainsi que retirer un consentement sans remettre en cause les traitements licites déjà réalisés. Certains droits connaissent des limites liées à la situation et aux obligations légales.": "Dans les conditions du RGPD, vous pouvez demander l’accès, la rectification, l’effacement, la limitation, la portabilité et l’opposition, ainsi que retirer un consentement sans remettre en cause les traitements licites déjà réalisés. Certains droits connaissent des limites liées à la situation et aux obligations légales.",
     "Adressez votre demande à contact@wnpulse.com. Le délai de réponse est en principe d’un mois ; une prolongation légalement permise doit vous être expliquée dans ce délai. Une vérification d’identité proportionnée peut être demandée si nécessaire.": "Adressez votre demande à contact@wnpulse.com. Le délai de réponse est en principe d’un mois ; une prolongation légalement permise doit vous être expliquée dans ce délai. Une vérification d’identité proportionnée peut être demandée si nécessaire.",
-    "Vous pouvez saisir la [Data Protection Commission irlandaise](https://www.dataprotection.ie/) ou l’autorité compétente de votre lieu de résidence, de travail ou de l’infraction alléguée.": "Vous pouvez saisir la [Data Protection Commission irlandaise](https://www.dataprotection.ie/) ou l’autorité compétente de votre lieu de résidence, de travail ou de l’infraction alléguée.",
     "Sécurité et estimations sportives": "Sécurité et estimations sportives",
     "L’exploitant doit appliquer des mesures techniques et organisationnelles adaptées aux risques, limiter les accès et protéger les données transmises. Aucune sécurité absolue ni version précise de protocole n’est garantie par cette page.": "L’exploitant doit appliquer des mesures techniques et organisationnelles adaptées aux risques, limiter les accès et protéger les données transmises. Aucune sécurité absolue ni version précise de protocole n’est garantie par cette page.",
     "Les indicateurs sportifs portent sur des rencontres et ne sont pas présentés comme des décisions juridiques automatisées concernant votre personne. Un incident ou une demande de confidentialité peut être signalé à contact@wnpulse.com.": "Les indicateurs sportifs portent sur des rencontres et ne sont pas présentés comme des décisions juridiques automatisées concernant votre personne. Un incident ou une demande de confidentialité peut être signalé à contact@wnpulse.com.",
@@ -733,22 +715,27 @@ const LEGAL_MESSAGES = {
     "Registre et immatriculation, selon le statut": "Registre et immatriculation, selon le statut",
     "TVA, si applicable": "TVA, si applicable",
     "Responsable de publication": "Responsable de publication",
-    "À renseigner avant publication": "À renseigner avant publication",
     "Email": "Email",
     "Téléphone / WhatsApp": "Téléphone / WhatsApp",
-    "Dublin": "Dublin",
-    "Irlande": "Irlande",
     "Informations légales": "Informations légales",
     "Retour au site": "Retour au site",
     "Pages légales": "Pages légales",
     "Document légal": "Document légal",
     "Dernière mise à jour :": "Dernière mise à jour :",
-    "Informations légales à compléter.": "Informations légales à compléter.",
-    "L’identité juridique de l’exploitant et son adresse postale complète doivent être renseignées. La mention « Dublin, Irlande » indique uniquement la ville et le pays. Les champs incomplets restent signalés ci-dessous.": "L’identité juridique de l’exploitant et son adresse postale complète doivent être renseignées. La mention « Dublin, Irlande » indique uniquement la ville et le pays. Les champs incomplets restent signalés ci-dessous.",
     "Sommaire de ce document": "Sommaire de ce document",
     "Une question ? Contactez-nous": "Une question ? Contactez-nous",
     "Contacter le support sur WhatsApp": "Contacter le support sur WhatsApp",
-    "← Retour à l’accueil WinPulse": "← Retour à l’accueil WinPulse"
+    "← Retour à l’accueil WinPulse": "← Retour à l’accueil WinPulse",
+    "Siège social": "Siège social",
+    "Date de constitution": "Date de constitution",
+    "Le site et son API sont hébergés par les prestataires suivants.": "Le site et son API sont hébergés par les prestataires suivants.",
+    "Site web · Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, USA · [Vercel](https://vercel.com/contact)": "Site web · Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, USA · [Vercel](https://vercel.com/contact)",
+    "API · Railway Corporation, 548 Market St Suite 68956, San Francisco, CA 94104, USA · [Railway](https://railway.com/legal/terms)": "API · Railway Corporation, 548 Market St Suite 68956, San Francisco, CA 94104, USA · [Railway](https://railway.com/legal/terms)",
+    "BKC MENDA LIMITED est responsable du traitement des données liées au compte et au service. · contact@wnpulse.com": "BKC MENDA LIMITED est responsable du traitement des données liées au compte et au service. · contact@wnpulse.com",
+    "L’accès dépend des missions de chaque équipe ou prestataire.": "L’accès dépend des missions de chaque équipe ou prestataire.",
+    "Hébergement et base de données · Vercel (web), Railway (API), MongoDB Atlas (Paris, France).": "Hébergement et base de données · Vercel (web), Railway (API), MongoDB Atlas (Paris, France).",
+    "Resend pour les emails de service et FedaPay pour les paiements traités par ce canal.": "Resend pour les emails de service et FedaPay pour les paiements traités par ce canal.",
+    "Vous pouvez saisir l’autorité compétente de votre pays ou, au Royaume-Uni, l’ [ICO](https://ico.org.uk/make-a-complaint/).": "Vous pouvez saisir l’autorité compétente de votre pays ou, au Royaume-Uni, l’ [ICO](https://ico.org.uk/make-a-complaint/)."
   },
   "en": {
     "Mentions légales": "Legal notice",
@@ -756,9 +743,6 @@ const LEGAL_MESSAGES = {
     "Éditeur et contact": "Publisher and contact",
     "WinPulse est le nom commercial utilisé pour le site wnpulse.com. Les coordonnées de son exploitant figurent ci-dessous.": "WinPulse is the trading name used for wnpulse.com. Its operator's contact details appear below.",
     "Hébergement": "Hosting",
-    "L’interface du site est déployée sur Vercel. Les informations légales complètes de l’hébergeur et du prestataire du backend doivent être précisées par l’éditeur.": "The website interface is deployed on Vercel. The publisher must provide complete legal details of the hosting provider and backend provider.",
-    "Hébergement web : Vercel — coordonnées complètes à renseigner.": "Web hosting: Vercel — full contact details to be completed.",
-    "Hébergement du backend et localisation des données : à renseigner selon le service réellement déployé.": "Backend hosting and data location: to be completed according to the service actually deployed.",
     "Propriété intellectuelle": "Intellectual property",
     "Les éléments créés par WinPulse sont protégés selon les droits applicables. Leur redistribution commerciale sans autorisation est interdite. Les marques, images, données et vidéos de tiers restent soumis aux droits de leurs titulaires ; leur présence ne signifie pas que WinPulse en détient la propriété exclusive.": "Content created by WinPulse is protected under applicable rights. Commercial redistribution without permission is prohibited. Third-party trademarks, images, data and videos remain subject to their owners' rights; their presence does not mean WinPulse owns them exclusively.",
     "Nature du service": "Nature of the service",
@@ -839,7 +823,6 @@ const LEGAL_MESSAGES = {
     "Politique de confidentialité": "Privacy policy",
     "Compte, paiements, WhatsApp et services tiers : les informations relatives à vos données.": "Account, payments, WhatsApp and third-party services: information about your data.",
     "Responsable du traitement": "Data controller",
-    "L’exploitant de WinPulse détermine les finalités et moyens des traitements liés au compte et au service. Son identité complète et son adresse doivent être renseignées ci-dessous. Contact pour les données : contact@wnpulse.com.": "WinPulse's operator determines the purposes and means of account and service processing. Its full identity and address must be provided below. Data contact: contact@wnpulse.com.",
     "Données concernées": "Data concerned",
     "Selon les actions réalisées et les fonctionnalités activées, les données concernées comprennent :": "Depending on your actions and enabled features, the data concerned includes:",
     "Compte : nom, email, numéro WhatsApp et identifiants nécessaires à l’authentification. Le mot de passe doit être conservé sous forme hachée, et non en clair.": "Account: name, email, WhatsApp number and identifiers needed for authentication. Passwords must be stored as hashes, not in plain text.",
@@ -853,9 +836,6 @@ const LEGAL_MESSAGES = {
     "La collecte d’un numéro pour le compte ou le support ne vaut pas consentement général à recevoir des publicités. L’acceptation des CGV ne remplace pas les choix requis pour la prospection électronique.": "Collecting a number for an account or support is not general consent to advertising. Acceptance of these terms does not replace the choices required for electronic marketing.",
     "Les sollicitations commerciales doivent respecter votre choix et permettre une opposition simple. Un consentement peut être retiré sans empêcher la réception des messages nécessaires au fonctionnement du compte. Aucun ajout à un groupe ou à une communauté n’est déduit de la seule inscription ; dans un groupe, certaines informations peuvent être visibles des autres membres.": "Marketing must respect your choice and provide an easy way to object. Consent may be withdrawn without preventing messages needed to operate your account. Registration alone does not imply joining any group or community; some information may be visible to other group members.",
     "Destinataires et prestataires": "Recipients and providers",
-    "Les données sont accessibles aux personnes habilitées pour l’administration et le support, ainsi qu’aux prestataires nécessaires à leurs missions. La liste nominative des prestataires réellement utilisés et leur rôle doit être complétée avant publication de cette politique.": "Data is accessible to authorised administration and support staff, and providers as needed for their tasks. The names and roles of providers actually used must be completed before publishing this policy.",
-    "Hébergement web : Vercel ; backend, base de données et pays de stockage : à préciser.": "Web hosting: Vercel; backend, database and storage countries: to be specified.",
-    "Emails transactionnels et paiements : prestataires actifs à préciser dans la liste de sous-traitants.": "Transactional emails and payments: active providers to be specified in the processor list.",
     "Explications : service local et, si configurés, fournisseurs d’IA. Les données de match transmises à un fournisseur d’IA ne nécessitent pas l’envoi de votre mot de passe ou de vos coordonnées de paiement.": "Explanations: local service and AI providers if configured. Sending match data to an AI provider does not require sending your password or payment details.",
     "Vidéos : Google / YouTube lorsque vous ouvrez le lecteur intégré. WhatsApp intervient lorsque vous utilisez ce canal de contact. Ces tiers peuvent également agir pour leurs propres finalités selon leurs politiques.": "Videos: Google / YouTube when you open the embedded player. WhatsApp is involved when you use that contact channel. These third parties may also process data for their own purposes under their policies.",
     "Lecteur vidéo, cookies et stockage local": "Video player, cookies and local storage",
@@ -868,7 +848,6 @@ const LEGAL_MESSAGES = {
     "Vos droits et réclamations": "Your rights and complaints",
     "Dans les conditions du RGPD, vous pouvez demander l’accès, la rectification, l’effacement, la limitation, la portabilité et l’opposition, ainsi que retirer un consentement sans remettre en cause les traitements licites déjà réalisés. Certains droits connaissent des limites liées à la situation et aux obligations légales.": "Under GDPR conditions, you may request access, rectification, erasure, restriction, portability and objection, and withdraw consent without affecting earlier lawful processing. Some rights have limits depending on circumstances and legal obligations.",
     "Adressez votre demande à contact@wnpulse.com. Le délai de réponse est en principe d’un mois ; une prolongation légalement permise doit vous être expliquée dans ce délai. Une vérification d’identité proportionnée peut être demandée si nécessaire.": "Send requests to contact@wnpulse.com. The response period is generally one month; any legally permitted extension must be explained within that period. Proportionate identity verification may be requested where necessary.",
-    "Vous pouvez saisir la [Data Protection Commission irlandaise](https://www.dataprotection.ie/) ou l’autorité compétente de votre lieu de résidence, de travail ou de l’infraction alléguée.": "You may contact the [Irish Data Protection Commission](https://www.dataprotection.ie/) or the competent authority where you live, work or where the alleged infringement occurred.",
     "Sécurité et estimations sportives": "Security and sports estimates",
     "L’exploitant doit appliquer des mesures techniques et organisationnelles adaptées aux risques, limiter les accès et protéger les données transmises. Aucune sécurité absolue ni version précise de protocole n’est garantie par cette page.": "The operator must apply technical and organisational measures appropriate to risks, restrict access and protect transmitted data. This page guarantees neither absolute security nor any specific protocol version.",
     "Les indicateurs sportifs portent sur des rencontres et ne sont pas présentés comme des décisions juridiques automatisées concernant votre personne. Un incident ou une demande de confidentialité peut être signalé à contact@wnpulse.com.": "Sports indicators concern fixtures and are not presented as automated legal decisions about you. Incidents or privacy requests may be reported to contact@wnpulse.com.",
@@ -895,22 +874,27 @@ const LEGAL_MESSAGES = {
     "Registre et immatriculation, selon le statut": "Register and registration number, as applicable",
     "TVA, si applicable": "VAT, if applicable",
     "Responsable de publication": "Person responsible for publication",
-    "À renseigner avant publication": "To be completed before publication",
     "Email": "Email",
     "Téléphone / WhatsApp": "Phone / WhatsApp",
-    "Dublin": "Dublin",
-    "Irlande": "Ireland",
     "Informations légales": "Legal information",
     "Retour au site": "Back to website",
     "Pages légales": "Legal pages",
     "Document légal": "Legal document",
     "Dernière mise à jour :": "Last updated:",
-    "Informations légales à compléter.": "Legal information needs completing.",
-    "L’identité juridique de l’exploitant et son adresse postale complète doivent être renseignées. La mention « Dublin, Irlande » indique uniquement la ville et le pays. Les champs incomplets restent signalés ci-dessous.": "The operator's legal identity and full postal address must be provided. “Dublin, Ireland” indicates only the city and country. Incomplete fields remain marked below.",
     "Sommaire de ce document": "Contents of this document",
     "Une question ? Contactez-nous": "Questions? Contact us",
     "Contacter le support sur WhatsApp": "Contact support on WhatsApp",
-    "← Retour à l’accueil WinPulse": "← Back to WinPulse home"
+    "← Retour à l’accueil WinPulse": "← Back to WinPulse home",
+    "Siège social": "Registered office",
+    "Date de constitution": "Incorporation date",
+    "Le site et son API sont hébergés par les prestataires suivants.": "The website and its API use the following hosting providers.",
+    "Site web · Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, USA · [Vercel](https://vercel.com/contact)": "Website · Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, USA · [Vercel](https://vercel.com/contact)",
+    "API · Railway Corporation, 548 Market St Suite 68956, San Francisco, CA 94104, USA · [Railway](https://railway.com/legal/terms)": "API · Railway Corporation, 548 Market St Suite 68956, San Francisco, CA 94104, USA · [Railway](https://railway.com/legal/terms)",
+    "BKC MENDA LIMITED est responsable du traitement des données liées au compte et au service. · contact@wnpulse.com": "BKC MENDA LIMITED is the controller of account and service data. · contact@wnpulse.com",
+    "L’accès dépend des missions de chaque équipe ou prestataire.": "Access depends on the role of each team or provider.",
+    "Hébergement et base de données · Vercel (web), Railway (API), MongoDB Atlas (Paris, France).": "Hosting and database · Vercel (web), Railway (API), MongoDB Atlas (Paris, France).",
+    "Resend pour les emails de service et FedaPay pour les paiements traités par ce canal.": "Resend for service emails and FedaPay for payments processed through that channel.",
+    "Vous pouvez saisir l’autorité compétente de votre pays ou, au Royaume-Uni, l’ [ICO](https://ico.org.uk/make-a-complaint/).": "You can complain to your local data protection authority or, in the UK, the [ICO](https://ico.org.uk/make-a-complaint/)."
   },
   "es": {
     "Mentions légales": "Aviso legal",
@@ -918,9 +902,6 @@ const LEGAL_MESSAGES = {
     "Éditeur et contact": "Editor y contacto",
     "WinPulse est le nom commercial utilisé pour le site wnpulse.com. Les coordonnées de son exploitant figurent ci-dessous.": "WinPulse es el nombre comercial utilizado para wnpulse.com. Los datos de contacto de su operador figuran a continuación.",
     "Hébergement": "Alojamiento",
-    "L’interface du site est déployée sur Vercel. Les informations légales complètes de l’hébergeur et du prestataire du backend doivent être précisées par l’éditeur.": "La interfaz se despliega en Vercel. El editor debe indicar los datos legales completos del proveedor de alojamiento y del proveedor del backend.",
-    "Hébergement web : Vercel — coordonnées complètes à renseigner.": "Alojamiento web: Vercel — datos completos pendientes de indicar.",
-    "Hébergement du backend et localisation des données : à renseigner selon le service réellement déployé.": "Alojamiento del backend y ubicación de los datos: indicar según el servicio realmente desplegado.",
     "Propriété intellectuelle": "Propiedad intelectual",
     "Les éléments créés par WinPulse sont protégés selon les droits applicables. Leur redistribution commerciale sans autorisation est interdite. Les marques, images, données et vidéos de tiers restent soumis aux droits de leurs titulaires ; leur présence ne signifie pas que WinPulse en détient la propriété exclusive.": "Los elementos creados por WinPulse están protegidos por los derechos aplicables. Se prohíbe su redistribución comercial sin autorización. Las marcas, imágenes, datos y vídeos de terceros siguen sujetos a los derechos de sus titulares; su presencia no implica que WinPulse tenga su propiedad exclusiva.",
     "Nature du service": "Naturaleza del servicio",
@@ -1001,7 +982,6 @@ const LEGAL_MESSAGES = {
     "Politique de confidentialité": "Política de privacidad",
     "Compte, paiements, WhatsApp et services tiers : les informations relatives à vos données.": "Cuenta, pagos, WhatsApp y servicios terceros: información sobre sus datos.",
     "Responsable du traitement": "Responsable del tratamiento",
-    "L’exploitant de WinPulse détermine les finalités et moyens des traitements liés au compte et au service. Son identité complète et son adresse doivent être renseignées ci-dessous. Contact pour les données : contact@wnpulse.com.": "El operador de WinPulse determina los fines y medios del tratamiento vinculado a la cuenta y al servicio. Deben indicarse a continuación su identidad y dirección completas. Contacto de datos: contact@wnpulse.com.",
     "Données concernées": "Datos tratados",
     "Selon les actions réalisées et les fonctionnalités activées, les données concernées comprennent :": "Según las acciones realizadas y funciones activadas, los datos tratados incluyen:",
     "Compte : nom, email, numéro WhatsApp et identifiants nécessaires à l’authentification. Le mot de passe doit être conservé sous forme hachée, et non en clair.": "Cuenta: nombre, email, número WhatsApp e identificadores para autenticar. La contraseña debe almacenarse como hash, no en texto claro.",
@@ -1015,9 +995,6 @@ const LEGAL_MESSAGES = {
     "La collecte d’un numéro pour le compte ou le support ne vaut pas consentement général à recevoir des publicités. L’acceptation des CGV ne remplace pas les choix requis pour la prospection électronique.": "Recoger un número para la cuenta o soporte no constituye consentimiento general para recibir publicidad. Aceptar estas condiciones no sustituye las opciones exigidas para el marketing electrónico.",
     "Les sollicitations commerciales doivent respecter votre choix et permettre une opposition simple. Un consentement peut être retiré sans empêcher la réception des messages nécessaires au fonctionnement du compte. Aucun ajout à un groupe ou à une communauté n’est déduit de la seule inscription ; dans un groupe, certaines informations peuvent être visibles des autres membres.": "Las comunicaciones comerciales deben respetar su elección y permitir una oposición sencilla. Puede retirarse el consentimiento sin impedir mensajes necesarios para la cuenta. Registrarse no implica entrar en un grupo o comunidad; en los grupos, cierta información puede ser visible para otros miembros.",
     "Destinataires et prestataires": "Destinatarios y proveedores",
-    "Les données sont accessibles aux personnes habilitées pour l’administration et le support, ainsi qu’aux prestataires nécessaires à leurs missions. La liste nominative des prestataires réellement utilisés et leur rôle doit être complétée avant publication de cette politique.": "Acceden a los datos las personas autorizadas de administración y soporte y los proveedores que los necesiten para sus funciones. La lista de proveedores realmente utilizados y sus funciones debe completarse antes de publicar esta política.",
-    "Hébergement web : Vercel ; backend, base de données et pays de stockage : à préciser.": "Alojamiento web: Vercel; backend, base de datos y países de almacenamiento: por precisar.",
-    "Emails transactionnels et paiements : prestataires actifs à préciser dans la liste de sous-traitants.": "Emails transaccionales y pagos: indicar proveedores activos en la lista de encargados del tratamiento.",
     "Explications : service local et, si configurés, fournisseurs d’IA. Les données de match transmises à un fournisseur d’IA ne nécessitent pas l’envoi de votre mot de passe ou de vos coordonnées de paiement.": "Explicaciones: servicio local y proveedores de IA si están configurados. Los datos de partidos enviados a la IA no requieren enviar su contraseña o datos de pago.",
     "Vidéos : Google / YouTube lorsque vous ouvrez le lecteur intégré. WhatsApp intervient lorsque vous utilisez ce canal de contact. Ces tiers peuvent également agir pour leurs propres finalités selon leurs politiques.": "Vídeos: Google / YouTube al abrir el reproductor insertado. WhatsApp interviene al utilizar ese canal. Estos terceros también pueden actuar con fines propios según sus políticas.",
     "Lecteur vidéo, cookies et stockage local": "Reproductor de vídeo, cookies y almacenamiento local",
@@ -1030,7 +1007,6 @@ const LEGAL_MESSAGES = {
     "Vos droits et réclamations": "Sus derechos y reclamaciones",
     "Dans les conditions du RGPD, vous pouvez demander l’accès, la rectification, l’effacement, la limitation, la portabilité et l’opposition, ainsi que retirer un consentement sans remettre en cause les traitements licites déjà réalisés. Certains droits connaissent des limites liées à la situation et aux obligations légales.": "En las condiciones del RGPD, puede solicitar acceso, rectificación, supresión, limitación, portabilidad y oposición, y retirar el consentimiento sin afectar al tratamiento lícito anterior. Algunos derechos tienen límites según la situación y las obligaciones legales.",
     "Adressez votre demande à contact@wnpulse.com. Le délai de réponse est en principe d’un mois ; une prolongation légalement permise doit vous être expliquée dans ce délai. Une vérification d’identité proportionnée peut être demandée si nécessaire.": "Envíe solicitudes a contact@wnpulse.com. El plazo de respuesta es, en principio, un mes; toda ampliación legalmente permitida debe explicarse dentro de ese plazo. Puede pedirse una verificación de identidad proporcionada si es necesario.",
-    "Vous pouvez saisir la [Data Protection Commission irlandaise](https://www.dataprotection.ie/) ou l’autorité compétente de votre lieu de résidence, de travail ou de l’infraction alléguée.": "Puede acudir a la [Data Protection Commission irlandesa](https://www.dataprotection.ie/) o a la autoridad competente del lugar de residencia, trabajo o supuesta infracción.",
     "Sécurité et estimations sportives": "Seguridad y estimaciones deportivas",
     "L’exploitant doit appliquer des mesures techniques et organisationnelles adaptées aux risques, limiter les accès et protéger les données transmises. Aucune sécurité absolue ni version précise de protocole n’est garantie par cette page.": "El operador debe aplicar medidas técnicas y organizativas adaptadas al riesgo, limitar accesos y proteger los datos transmitidos. Esta página no garantiza seguridad absoluta ni una versión concreta de protocolo.",
     "Les indicateurs sportifs portent sur des rencontres et ne sont pas présentés comme des décisions juridiques automatisées concernant votre personne. Un incident ou une demande de confidentialité peut être signalé à contact@wnpulse.com.": "Los indicadores deportivos se refieren a encuentros y no se presentan como decisiones jurídicas automatizadas sobre usted. Puede comunicar incidentes o solicitudes de privacidad a contact@wnpulse.com.",
@@ -1057,22 +1033,27 @@ const LEGAL_MESSAGES = {
     "Registre et immatriculation, selon le statut": "Registro e inscripción, según el estatuto",
     "TVA, si applicable": "IVA, si procede",
     "Responsable de publication": "Responsable de publicación",
-    "À renseigner avant publication": "Por completar antes de publicar",
     "Email": "Email",
     "Téléphone / WhatsApp": "Teléfono / WhatsApp",
-    "Dublin": "Dublín",
-    "Irlande": "Irlanda",
     "Informations légales": "Información legal",
     "Retour au site": "Volver al sitio",
     "Pages légales": "Páginas legales",
     "Document légal": "Documento legal",
     "Dernière mise à jour :": "Última actualización:",
-    "Informations légales à compléter.": "Información legal pendiente de completar.",
-    "L’identité juridique de l’exploitant et son adresse postale complète doivent être renseignées. La mention « Dublin, Irlande » indique uniquement la ville et le pays. Les champs incomplets restent signalés ci-dessous.": "Deben indicarse la identidad jurídica y la dirección postal completa del operador. «Dublín, Irlanda» solo indica la ciudad y el país. Los campos incompletos siguen señalados a continuación.",
     "Sommaire de ce document": "Índice de este documento",
     "Une question ? Contactez-nous": "¿Tiene preguntas? Contáctenos",
     "Contacter le support sur WhatsApp": "Contactar con soporte por WhatsApp",
-    "← Retour à l’accueil WinPulse": "← Volver al inicio de WinPulse"
+    "← Retour à l’accueil WinPulse": "← Volver al inicio de WinPulse",
+    "Siège social": "Domicilio social",
+    "Date de constitution": "Fecha de constitución",
+    "Le site et son API sont hébergés par les prestataires suivants.": "El sitio y su API se alojan con los siguientes proveedores.",
+    "Site web · Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, USA · [Vercel](https://vercel.com/contact)": "Sitio web · Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, USA · [Vercel](https://vercel.com/contact)",
+    "API · Railway Corporation, 548 Market St Suite 68956, San Francisco, CA 94104, USA · [Railway](https://railway.com/legal/terms)": "API · Railway Corporation, 548 Market St Suite 68956, San Francisco, CA 94104, USA · [Railway](https://railway.com/legal/terms)",
+    "BKC MENDA LIMITED est responsable du traitement des données liées au compte et au service. · contact@wnpulse.com": "BKC MENDA LIMITED es responsable del tratamiento de los datos de la cuenta y del servicio. · contact@wnpulse.com",
+    "L’accès dépend des missions de chaque équipe ou prestataire.": "El acceso depende de la función de cada equipo o proveedor.",
+    "Hébergement et base de données · Vercel (web), Railway (API), MongoDB Atlas (Paris, France).": "Alojamiento y base de datos · Vercel (web), Railway (API), MongoDB Atlas (Paris, France).",
+    "Resend pour les emails de service et FedaPay pour les paiements traités par ce canal.": "Resend para correos de servicio y FedaPay para pagos por ese canal.",
+    "Vous pouvez saisir l’autorité compétente de votre pays ou, au Royaume-Uni, l’ [ICO](https://ico.org.uk/make-a-complaint/).": "Puedes acudir a tu autoridad local de protección de datos o, en el Reino Unido, al [ICO](https://ico.org.uk/make-a-complaint/)."
   },
   "pt": {
     "Mentions légales": "Aviso legal",
@@ -1080,9 +1061,6 @@ const LEGAL_MESSAGES = {
     "Éditeur et contact": "Editor e contacto",
     "WinPulse est le nom commercial utilisé pour le site wnpulse.com. Les coordonnées de son exploitant figurent ci-dessous.": "WinPulse é o nome comercial utilizado para wnpulse.com. Os contactos do seu operador encontram-se abaixo.",
     "Hébergement": "Alojamento",
-    "L’interface du site est déployée sur Vercel. Les informations légales complètes de l’hébergeur et du prestataire du backend doivent être précisées par l’éditeur.": "A interface é disponibilizada na Vercel. O editor deve indicar os dados legais completos do fornecedor de alojamento e do prestador do backend.",
-    "Hébergement web : Vercel — coordonnées complètes à renseigner.": "Alojamento web: Vercel — contactos completos por preencher.",
-    "Hébergement du backend et localisation des données : à renseigner selon le service réellement déployé.": "Alojamento do backend e localização dos dados: preencher conforme o serviço efetivamente utilizado.",
     "Propriété intellectuelle": "Propriedade intelectual",
     "Les éléments créés par WinPulse sont protégés selon les droits applicables. Leur redistribution commerciale sans autorisation est interdite. Les marques, images, données et vidéos de tiers restent soumis aux droits de leurs titulaires ; leur présence ne signifie pas que WinPulse en détient la propriété exclusive.": "Os elementos criados pela WinPulse são protegidos pelos direitos aplicáveis. É proibida a redistribuição comercial sem autorização. Marcas, imagens, dados e vídeos de terceiros continuam sujeitos aos direitos dos respetivos titulares; a sua presença não significa que a WinPulse detenha a propriedade exclusiva.",
     "Nature du service": "Natureza do serviço",
@@ -1163,7 +1141,6 @@ const LEGAL_MESSAGES = {
     "Politique de confidentialité": "Política de privacidade",
     "Compte, paiements, WhatsApp et services tiers : les informations relatives à vos données.": "Conta, pagamentos, WhatsApp e serviços terceiros: informação sobre os seus dados.",
     "Responsable du traitement": "Responsável pelo tratamento",
-    "L’exploitant de WinPulse détermine les finalités et moyens des traitements liés au compte et au service. Son identité complète et son adresse doivent être renseignées ci-dessous. Contact pour les données : contact@wnpulse.com.": "O operador da WinPulse determina as finalidades e meios de tratamento relativos à conta e ao serviço. A identidade e morada completas devem ser indicadas abaixo. Contacto para dados: contact@wnpulse.com.",
     "Données concernées": "Dados abrangidos",
     "Selon les actions réalisées et les fonctionnalités activées, les données concernées comprennent :": "Consoante as ações e funcionalidades ativadas, os dados abrangidos incluem:",
     "Compte : nom, email, numéro WhatsApp et identifiants nécessaires à l’authentification. Le mot de passe doit être conservé sous forme hachée, et non en clair.": "Conta: nome, email, número WhatsApp e identificadores necessários à autenticação. A palavra-passe deve ser guardada sob a forma de hash, não em texto simples.",
@@ -1177,9 +1154,6 @@ const LEGAL_MESSAGES = {
     "La collecte d’un numéro pour le compte ou le support ne vaut pas consentement général à recevoir des publicités. L’acceptation des CGV ne remplace pas les choix requis pour la prospection électronique.": "A recolha de um número para a conta ou apoio não é consentimento geral para publicidade. Aceitar estas condições não substitui as escolhas exigidas para marketing eletrónico.",
     "Les sollicitations commerciales doivent respecter votre choix et permettre une opposition simple. Un consentement peut être retiré sans empêcher la réception des messages nécessaires au fonctionnement du compte. Aucun ajout à un groupe ou à une communauté n’est déduit de la seule inscription ; dans un groupe, certaines informations peuvent être visibles des autres membres.": "Os contactos comerciais devem respeitar a sua escolha e permitir oposição simples. Pode retirar consentimento sem impedir mensagens necessárias à conta. O registo não implica entrada num grupo ou comunidade; num grupo, algumas informações podem ser visíveis para os outros membros.",
     "Destinataires et prestataires": "Destinatários e prestadores",
-    "Les données sont accessibles aux personnes habilitées pour l’administration et le support, ainsi qu’aux prestataires nécessaires à leurs missions. La liste nominative des prestataires réellement utilisés et leur rôle doit être complétée avant publication de cette politique.": "Os dados são acessíveis a pessoas autorizadas de administração e apoio e a prestadores conforme necessário às suas funções. A lista nominal dos prestadores realmente utilizados e das suas funções deve ser completada antes de publicar esta política.",
-    "Hébergement web : Vercel ; backend, base de données et pays de stockage : à préciser.": "Alojamento web: Vercel; backend, base de dados e países de armazenamento: por especificar.",
-    "Emails transactionnels et paiements : prestataires actifs à préciser dans la liste de sous-traitants.": "Emails transacionais e pagamentos: indicar os prestadores ativos na lista de subcontratantes.",
     "Explications : service local et, si configurés, fournisseurs d’IA. Les données de match transmises à un fournisseur d’IA ne nécessitent pas l’envoi de votre mot de passe ou de vos coordonnées de paiement.": "Explicações: serviço local e fornecedores de IA, se configurados. Enviar dados de jogos para IA não exige enviar a palavra-passe ou dados de pagamento.",
     "Vidéos : Google / YouTube lorsque vous ouvrez le lecteur intégré. WhatsApp intervient lorsque vous utilisez ce canal de contact. Ces tiers peuvent également agir pour leurs propres finalités selon leurs politiques.": "Vídeos: Google / YouTube ao abrir o leitor incorporado. O WhatsApp intervém ao utilizar esse canal. Estes terceiros podem também tratar dados para fins próprios segundo as suas políticas.",
     "Lecteur vidéo, cookies et stockage local": "Leitor de vídeo, cookies e armazenamento local",
@@ -1192,7 +1166,6 @@ const LEGAL_MESSAGES = {
     "Vos droits et réclamations": "Os seus direitos e reclamações",
     "Dans les conditions du RGPD, vous pouvez demander l’accès, la rectification, l’effacement, la limitation, la portabilité et l’opposition, ainsi que retirer un consentement sans remettre en cause les traitements licites déjà réalisés. Certains droits connaissent des limites liées à la situation et aux obligations légales.": "Nas condições do RGPD, pode pedir acesso, retificação, apagamento, limitação, portabilidade e oposição, e retirar consentimento sem afetar tratamentos lícitos anteriores. Alguns direitos têm limites ligados à situação e às obrigações legais.",
     "Adressez votre demande à contact@wnpulse.com. Le délai de réponse est en principe d’un mois ; une prolongation légalement permise doit vous être expliquée dans ce délai. Une vérification d’identité proportionnée peut être demandée si nécessaire.": "Envie pedidos para contact@wnpulse.com. O prazo de resposta é, em princípio, um mês; qualquer prorrogação legalmente permitida deve ser explicada nesse prazo. Pode ser pedida verificação de identidade proporcional quando necessária.",
-    "Vous pouvez saisir la [Data Protection Commission irlandaise](https://www.dataprotection.ie/) ou l’autorité compétente de votre lieu de résidence, de travail ou de l’infraction alléguée.": "Pode contactar a [Data Protection Commission irlandesa](https://www.dataprotection.ie/) ou a autoridade competente do local de residência, trabalho ou alegada infração.",
     "Sécurité et estimations sportives": "Segurança e estimativas desportivas",
     "L’exploitant doit appliquer des mesures techniques et organisationnelles adaptées aux risques, limiter les accès et protéger les données transmises. Aucune sécurité absolue ni version précise de protocole n’est garantie par cette page.": "O operador deve aplicar medidas técnicas e organizativas adequadas aos riscos, limitar acessos e proteger dados transmitidos. Esta página não garante segurança absoluta nem versão específica de protocolo.",
     "Les indicateurs sportifs portent sur des rencontres et ne sont pas présentés comme des décisions juridiques automatisées concernant votre personne. Un incident ou une demande de confidentialité peut être signalé à contact@wnpulse.com.": "Os indicadores desportivos referem-se a encontros e não são apresentados como decisões jurídicas automatizadas sobre si. Pode comunicar incidentes ou pedidos de privacidade para contact@wnpulse.com.",
@@ -1219,22 +1192,27 @@ const LEGAL_MESSAGES = {
     "Registre et immatriculation, selon le statut": "Registo e matrícula, conforme o estatuto",
     "TVA, si applicable": "IVA, se aplicável",
     "Responsable de publication": "Responsável pela publicação",
-    "À renseigner avant publication": "A preencher antes da publicação",
     "Email": "Email",
     "Téléphone / WhatsApp": "Telefone / WhatsApp",
-    "Dublin": "Dublin",
-    "Irlande": "Irlanda",
     "Informations légales": "Informações legais",
     "Retour au site": "Voltar ao site",
     "Pages légales": "Páginas legais",
     "Document légal": "Documento legal",
     "Dernière mise à jour :": "Última atualização:",
-    "Informations légales à compléter.": "Informações legais por completar.",
-    "L’identité juridique de l’exploitant et son adresse postale complète doivent être renseignées. La mention « Dublin, Irlande » indique uniquement la ville et le pays. Les champs incomplets restent signalés ci-dessous.": "Devem ser indicadas a identidade jurídica e a morada postal completa do operador. «Dublin, Irlanda» indica apenas a cidade e o país. Os campos incompletos continuam assinalados abaixo.",
     "Sommaire de ce document": "Índice deste documento",
     "Une question ? Contactez-nous": "Tem dúvidas? Contacte-nos",
     "Contacter le support sur WhatsApp": "Contactar o apoio pelo WhatsApp",
-    "← Retour à l’accueil WinPulse": "← Voltar ao início da WinPulse"
+    "← Retour à l’accueil WinPulse": "← Voltar ao início da WinPulse",
+    "Siège social": "Sede social",
+    "Date de constitution": "Data de constituição",
+    "Le site et son API sont hébergés par les prestataires suivants.": "O site e a API estão alojados nos seguintes fornecedores.",
+    "Site web · Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, USA · [Vercel](https://vercel.com/contact)": "Site · Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, USA · [Vercel](https://vercel.com/contact)",
+    "API · Railway Corporation, 548 Market St Suite 68956, San Francisco, CA 94104, USA · [Railway](https://railway.com/legal/terms)": "API · Railway Corporation, 548 Market St Suite 68956, San Francisco, CA 94104, USA · [Railway](https://railway.com/legal/terms)",
+    "BKC MENDA LIMITED est responsable du traitement des données liées au compte et au service. · contact@wnpulse.com": "BKC MENDA LIMITED é responsável pelo tratamento dos dados da conta e do serviço. · contact@wnpulse.com",
+    "L’accès dépend des missions de chaque équipe ou prestataire.": "O acesso depende da função de cada equipa ou fornecedor.",
+    "Hébergement et base de données · Vercel (web), Railway (API), MongoDB Atlas (Paris, France).": "Alojamento e base de dados · Vercel (web), Railway (API), MongoDB Atlas (Paris, France).",
+    "Resend pour les emails de service et FedaPay pour les paiements traités par ce canal.": "Resend para emails de serviço e FedaPay para pagamentos por esse canal.",
+    "Vous pouvez saisir l’autorité compétente de votre pays ou, au Royaume-Uni, l’ [ICO](https://ico.org.uk/make-a-complaint/).": "Pode recorrer à autoridade de proteção de dados do seu país ou, no Reino Unido, ao [ICO](https://ico.org.uk/make-a-complaint/)."
   },
   "de": {
     "Mentions légales": "Impressum",
@@ -1242,9 +1220,6 @@ const LEGAL_MESSAGES = {
     "Éditeur et contact": "Anbieter und Kontakt",
     "WinPulse est le nom commercial utilisé pour le site wnpulse.com. Les coordonnées de son exploitant figurent ci-dessous.": "WinPulse ist der für wnpulse.com verwendete Handelsname. Die Kontaktdaten des Betreibers stehen unten.",
     "Hébergement": "Hosting",
-    "L’interface du site est déployée sur Vercel. Les informations légales complètes de l’hébergeur et du prestataire du backend doivent être précisées par l’éditeur.": "Die Website-Oberfläche wird auf Vercel bereitgestellt. Der Anbieter muss die vollständigen rechtlichen Angaben zum Hosting- und Backend-Dienstleister ergänzen.",
-    "Hébergement web : Vercel — coordonnées complètes à renseigner.": "Webhosting: Vercel — vollständige Kontaktdaten sind zu ergänzen.",
-    "Hébergement du backend et localisation des données : à renseigner selon le service réellement déployé.": "Backend-Hosting und Datenstandort: entsprechend dem tatsächlich eingesetzten Dienst zu ergänzen.",
     "Propriété intellectuelle": "Geistiges Eigentum",
     "Les éléments créés par WinPulse sont protégés selon les droits applicables. Leur redistribution commerciale sans autorisation est interdite. Les marques, images, données et vidéos de tiers restent soumis aux droits de leurs titulaires ; leur présence ne signifie pas que WinPulse en détient la propriété exclusive.": "Von WinPulse erstellte Inhalte sind nach den anwendbaren Rechten geschützt. Ihre gewerbliche Weiterverbreitung ohne Erlaubnis ist untersagt. Marken, Bilder, Daten und Videos Dritter unterliegen weiterhin den Rechten ihrer Inhaber; ihre Anzeige bedeutet kein ausschließliches Eigentum von WinPulse.",
     "Nature du service": "Art des Dienstes",
@@ -1325,7 +1300,6 @@ const LEGAL_MESSAGES = {
     "Politique de confidentialité": "Datenschutzerklärung",
     "Compte, paiements, WhatsApp et services tiers : les informations relatives à vos données.": "Konto, Zahlungen, WhatsApp und Drittdienste: Informationen zu Ihren Daten.",
     "Responsable du traitement": "Verantwortlicher",
-    "L’exploitant de WinPulse détermine les finalités et moyens des traitements liés au compte et au service. Son identité complète et son adresse doivent être renseignées ci-dessous. Contact pour les données : contact@wnpulse.com.": "Der WinPulse-Betreiber bestimmt Zwecke und Mittel der konto- und dienstbezogenen Verarbeitung. Vollständige Identität und Anschrift sind unten anzugeben. Datenkontakt: contact@wnpulse.com.",
     "Données concernées": "Betroffene Daten",
     "Selon les actions réalisées et les fonctionnalités activées, les données concernées comprennent :": "Je nach Handlungen und aktivierten Funktionen umfassen die Daten:",
     "Compte : nom, email, numéro WhatsApp et identifiants nécessaires à l’authentification. Le mot de passe doit être conservé sous forme hachée, et non en clair.": "Konto: Name, E-Mail, WhatsApp-Nummer und Authentifizierungskennungen. Passwörter sind als Hash und nicht im Klartext zu speichern.",
@@ -1339,9 +1313,6 @@ const LEGAL_MESSAGES = {
     "La collecte d’un numéro pour le compte ou le support ne vaut pas consentement général à recevoir des publicités. L’acceptation des CGV ne remplace pas les choix requis pour la prospection électronique.": "Eine für Konto oder Support erhobene Nummer bedeutet keine allgemeine Werbeeinwilligung. AGB-Zustimmung ersetzt nicht die für elektronische Werbung erforderlichen Entscheidungen.",
     "Les sollicitations commerciales doivent respecter votre choix et permettre une opposition simple. Un consentement peut être retiré sans empêcher la réception des messages nécessaires au fonctionnement du compte. Aucun ajout à un groupe ou à une communauté n’est déduit de la seule inscription ; dans un groupe, certaines informations peuvent être visibles des autres membres.": "Werbung muss Ihre Wahl respektieren und einfachen Widerspruch ermöglichen. Einwilligungen können widerrufen werden, ohne notwendige Kontonachrichten zu verhindern. Registrierung allein bedeutet keinen Gruppen- oder Gemeinschaftsbeitritt; in Gruppen können andere Mitglieder bestimmte Informationen sehen.",
     "Destinataires et prestataires": "Empfänger und Dienstleister",
-    "Les données sont accessibles aux personnes habilitées pour l’administration et le support, ainsi qu’aux prestataires nécessaires à leurs missions. La liste nominative des prestataires réellement utilisés et leur rôle doit être complétée avant publication de cette politique.": "Daten sind für befugte Verwaltungs- und Supportpersonen sowie erforderliche Dienstleister zugänglich. Die tatsächlichen Dienstleister und ihre Aufgaben müssen vor Veröffentlichung namentlich ergänzt werden.",
-    "Hébergement web : Vercel ; backend, base de données et pays de stockage : à préciser.": "Webhosting: Vercel; Backend, Datenbank und Speicherländer: zu ergänzen.",
-    "Emails transactionnels et paiements : prestataires actifs à préciser dans la liste de sous-traitants.": "Transaktions-E-Mails und Zahlungen: aktive Anbieter im Auftragsverarbeiterverzeichnis angeben.",
     "Explications : service local et, si configurés, fournisseurs d’IA. Les données de match transmises à un fournisseur d’IA ne nécessitent pas l’envoi de votre mot de passe ou de vos coordonnées de paiement.": "Erläuterungen: lokaler Dienst und konfigurierte KI-Anbieter. Zur Übermittlung von Spieldaten an KI-Anbieter sind weder Ihr Passwort noch Zahlungsdaten erforderlich.",
     "Vidéos : Google / YouTube lorsque vous ouvrez le lecteur intégré. WhatsApp intervient lorsque vous utilisez ce canal de contact. Ces tiers peuvent également agir pour leurs propres finalités selon leurs politiques.": "Videos: Google / YouTube beim Öffnen des eingebetteten Players. WhatsApp beim Nutzen dieses Kontaktwegs. Diese Dritten können Daten gemäß ihren Richtlinien auch für eigene Zwecke verarbeiten.",
     "Lecteur vidéo, cookies et stockage local": "Videoplayer, Cookies und lokaler Speicher",
@@ -1354,7 +1325,6 @@ const LEGAL_MESSAGES = {
     "Vos droits et réclamations": "Ihre Rechte und Beschwerden",
     "Dans les conditions du RGPD, vous pouvez demander l’accès, la rectification, l’effacement, la limitation, la portabilité et l’opposition, ainsi que retirer un consentement sans remettre en cause les traitements licites déjà réalisés. Certains droits connaissent des limites liées à la situation et aux obligations légales.": "Unter den DSGVO-Voraussetzungen können Sie Auskunft, Berichtigung, Löschung, Einschränkung, Übertragbarkeit und Widerspruch verlangen sowie Einwilligungen ohne Beeinträchtigung vorheriger rechtmäßiger Verarbeitung widerrufen. Manche Rechte sind situations- und pflichtenbedingt begrenzt.",
     "Adressez votre demande à contact@wnpulse.com. Le délai de réponse est en principe d’un mois ; une prolongation légalement permise doit vous être expliquée dans ce délai. Une vérification d’identité proportionnée peut être demandée si nécessaire.": "Anfragen an contact@wnpulse.com. Die Antwortfrist beträgt grundsätzlich einen Monat; eine rechtlich zulässige Verlängerung muss innerhalb dieser Frist erklärt werden. Erforderlichenfalls kann eine verhältnismäßige Identitätsprüfung verlangt werden.",
-    "Vous pouvez saisir la [Data Protection Commission irlandaise](https://www.dataprotection.ie/) ou l’autorité compétente de votre lieu de résidence, de travail ou de l’infraction alléguée.": "Sie können sich an die [irische Data Protection Commission](https://www.dataprotection.ie/) oder die zuständige Behörde Ihres Wohn-, Arbeits- oder mutmaßlichen Verstoßortes wenden.",
     "Sécurité et estimations sportives": "Sicherheit und Sportschätzungen",
     "L’exploitant doit appliquer des mesures techniques et organisationnelles adaptées aux risques, limiter les accès et protéger les données transmises. Aucune sécurité absolue ni version précise de protocole n’est garantie par cette page.": "Der Betreiber muss risikogerechte technische und organisatorische Maßnahmen anwenden, Zugriffe beschränken und übermittelte Daten schützen. Diese Seite garantiert weder absolute Sicherheit noch eine bestimmte Protokollversion.",
     "Les indicateurs sportifs portent sur des rencontres et ne sont pas présentés comme des décisions juridiques automatisées concernant votre personne. Un incident ou une demande de confidentialité peut être signalé à contact@wnpulse.com.": "Sportkennzahlen betreffen Begegnungen und werden nicht als automatisierte rechtliche Entscheidungen über Ihre Person dargestellt. Vorfälle oder Datenschutzanfragen: contact@wnpulse.com.",
@@ -1381,22 +1351,27 @@ const LEGAL_MESSAGES = {
     "Registre et immatriculation, selon le statut": "Register und Registrierungsnummer, je nach Status",
     "TVA, si applicable": "Umsatzsteuer, falls zutreffend",
     "Responsable de publication": "Verantwortlich für die Veröffentlichung",
-    "À renseigner avant publication": "Vor Veröffentlichung zu ergänzen",
     "Email": "E-Mail",
     "Téléphone / WhatsApp": "Telefon / WhatsApp",
-    "Dublin": "Dublin",
-    "Irlande": "Irland",
     "Informations légales": "Rechtliche Informationen",
     "Retour au site": "Zurück zur Website",
     "Pages légales": "Rechtliche Seiten",
     "Document légal": "Rechtliches Dokument",
     "Dernière mise à jour :": "Zuletzt aktualisiert:",
-    "Informations légales à compléter.": "Rechtliche Angaben sind zu ergänzen.",
-    "L’identité juridique de l’exploitant et son adresse postale complète doivent être renseignées. La mention « Dublin, Irlande » indique uniquement la ville et le pays. Les champs incomplets restent signalés ci-dessous.": "Rechtliche Identität und vollständige Postanschrift des Betreibers sind anzugeben. „Dublin, Irland“ bezeichnet nur Stadt und Land. Unvollständige Felder bleiben unten markiert.",
     "Sommaire de ce document": "Inhalt dieses Dokuments",
     "Une question ? Contactez-nous": "Fragen? Kontaktieren Sie uns",
     "Contacter le support sur WhatsApp": "Support über WhatsApp kontaktieren",
-    "← Retour à l’accueil WinPulse": "← Zurück zur WinPulse-Startseite"
+    "← Retour à l’accueil WinPulse": "← Zurück zur WinPulse-Startseite",
+    "Siège social": "Sitz der Gesellschaft",
+    "Date de constitution": "Gründungsdatum",
+    "Le site et son API sont hébergés par les prestataires suivants.": "Website und API werden von folgenden Anbietern gehostet.",
+    "Site web · Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, USA · [Vercel](https://vercel.com/contact)": "Website · Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, USA · [Vercel](https://vercel.com/contact)",
+    "API · Railway Corporation, 548 Market St Suite 68956, San Francisco, CA 94104, USA · [Railway](https://railway.com/legal/terms)": "API · Railway Corporation, 548 Market St Suite 68956, San Francisco, CA 94104, USA · [Railway](https://railway.com/legal/terms)",
+    "BKC MENDA LIMITED est responsable du traitement des données liées au compte et au service. · contact@wnpulse.com": "BKC MENDA LIMITED ist für die Verarbeitung der Konto- und Dienstdaten verantwortlich. · contact@wnpulse.com",
+    "L’accès dépend des missions de chaque équipe ou prestataire.": "Der Zugriff richtet sich nach den Aufgaben der Teams und Dienstleister.",
+    "Hébergement et base de données · Vercel (web), Railway (API), MongoDB Atlas (Paris, France).": "Hosting und Datenbank · Vercel (web), Railway (API), MongoDB Atlas (Paris, France).",
+    "Resend pour les emails de service et FedaPay pour les paiements traités par ce canal.": "Resend für Service-E-Mails und FedaPay für Zahlungen über diesen Anbieter.",
+    "Vous pouvez saisir l’autorité compétente de votre pays ou, au Royaume-Uni, l’ [ICO](https://ico.org.uk/make-a-complaint/).": "Sie können sich bei Ihrer Datenschutzbehörde beschweren oder im Vereinigten Königreich beim [ICO](https://ico.org.uk/make-a-complaint/)."
   },
   "ar": {
     "Mentions légales": "الإشعار القانوني",
@@ -1404,9 +1379,6 @@ const LEGAL_MESSAGES = {
     "Éditeur et contact": "الناشر والتواصل",
     "WinPulse est le nom commercial utilisé pour le site wnpulse.com. Les coordonnées de son exploitant figurent ci-dessous.": "WinPulse هو الاسم التجاري المستخدم لموقع wnpulse.com. ترد بيانات مشغّله أدناه.",
     "Hébergement": "الاستضافة",
-    "L’interface du site est déployée sur Vercel. Les informations légales complètes de l’hébergeur et du prestataire du backend doivent être précisées par l’éditeur.": "تُنشر واجهة الموقع على Vercel. يجب على الناشر استكمال البيانات القانونية لمزوّد الاستضافة ومزوّد الخادم الخلفي.",
-    "Hébergement web : Vercel — coordonnées complètes à renseigner.": "استضافة الموقع: Vercel — يجب استكمال بيانات التواصل.",
-    "Hébergement du backend et localisation des données : à renseigner selon le service réellement déployé.": "استضافة الخادم الخلفي وموقع البيانات: تُستكمل وفق الخدمة المستخدمة فعليًا.",
     "Propriété intellectuelle": "الملكية الفكرية",
     "Les éléments créés par WinPulse sont protégés selon les droits applicables. Leur redistribution commerciale sans autorisation est interdite. Les marques, images, données et vidéos de tiers restent soumis aux droits de leurs titulaires ; leur présence ne signifie pas que WinPulse en détient la propriété exclusive.": "تخضع العناصر التي تنشئها WinPulse للحماية وفق الحقوق المعمول بها. يُحظر توزيعها تجاريًا دون إذن. وتظل العلامات والصور والبيانات والفيديوهات الخاصة بالغير خاضعة لحقوق أصحابها؛ ولا يعني عرضها أن WinPulse تملكها حصريًا.",
     "Nature du service": "طبيعة الخدمة",
@@ -1487,7 +1459,6 @@ const LEGAL_MESSAGES = {
     "Politique de confidentialité": "سياسة الخصوصية",
     "Compte, paiements, WhatsApp et services tiers : les informations relatives à vos données.": "الحساب والمدفوعات وWhatsApp وخدمات الغير: معلومات عن بياناتك.",
     "Responsable du traitement": "مسؤول المعالجة",
-    "L’exploitant de WinPulse détermine les finalités et moyens des traitements liés au compte et au service. Son identité complète et son adresse doivent être renseignées ci-dessous. Contact pour les données : contact@wnpulse.com.": "يحدد مشغّل WinPulse أغراض ووسائل معالجة بيانات الحساب والخدمة. يجب استكمال هويته وعنوانه الكاملين أدناه. للتواصل بشأن البيانات: contact@wnpulse.com.",
     "Données concernées": "البيانات المعنية",
     "Selon les actions réalisées et les fonctionnalités activées, les données concernées comprennent :": "بحسب الإجراءات المنفذة والوظائف المفعلة، تشمل البيانات المعنية:",
     "Compte : nom, email, numéro WhatsApp et identifiants nécessaires à l’authentification. Le mot de passe doit être conservé sous forme hachée, et non en clair.": "الحساب: الاسم والبريد ورقم WhatsApp ومعرّفات المصادقة. يجب حفظ كلمة المرور بصيغة تجزئة، لا كنص واضح.",
@@ -1501,9 +1472,6 @@ const LEGAL_MESSAGES = {
     "La collecte d’un numéro pour le compte ou le support ne vaut pas consentement général à recevoir des publicités. L’acceptation des CGV ne remplace pas les choix requis pour la prospection électronique.": "جمع الرقم للحساب أو الدعم ليس موافقة عامة على تلقي الإعلانات. ولا يحل قبول الشروط محل الخيارات المطلوبة للتسويق الإلكتروني.",
     "Les sollicitations commerciales doivent respecter votre choix et permettre une opposition simple. Un consentement peut être retiré sans empêcher la réception des messages nécessaires au fonctionnement du compte. Aucun ajout à un groupe ou à une communauté n’est déduit de la seule inscription ; dans un groupe, certaines informations peuvent être visibles des autres membres.": "يجب أن تحترم الاتصالات التجارية اختيارك وتتيح اعتراضًا بسيطًا. يمكن سحب الموافقة دون منع الرسائل الضرورية للحساب. لا يعني التسجيل وحده الانضمام إلى مجموعة أو مجتمع؛ وقد تظهر بعض المعلومات لأعضاء المجموعة الآخرين.",
     "Destinataires et prestataires": "المتلقون ومزوّدو الخدمات",
-    "Les données sont accessibles aux personnes habilitées pour l’administration et le support, ainsi qu’aux prestataires nécessaires à leurs missions. La liste nominative des prestataires réellement utilisés et leur rôle doit être complétée avant publication de cette politique.": "تتاح البيانات لموظفي الإدارة والدعم المخوّلين وللمزوّدين بالقدر اللازم لمهامهم. يجب استكمال أسماء المزوّدين المستخدمين فعليًا وأدوارهم قبل نشر السياسة.",
-    "Hébergement web : Vercel ; backend, base de données et pays de stockage : à préciser.": "استضافة الموقع: Vercel؛ الخادم الخلفي وقاعدة البيانات وبلدان التخزين: يجب تحديدها.",
-    "Emails transactionnels et paiements : prestataires actifs à préciser dans la liste de sous-traitants.": "البريد الخاص بالمعاملات والمدفوعات: يجب تحديد المزوّدين النشطين في قائمة معالجي البيانات.",
     "Explications : service local et, si configurés, fournisseurs d’IA. Les données de match transmises à un fournisseur d’IA ne nécessitent pas l’envoi de votre mot de passe ou de vos coordonnées de paiement.": "الشروح: خدمة محلية ومزوّدو ذكاء اصطناعي عند إعدادهم. إرسال بيانات المباريات إلى مزوّد ذكاء اصطناعي لا يتطلب إرسال كلمة مرورك أو بيانات دفعك.",
     "Vidéos : Google / YouTube lorsque vous ouvrez le lecteur intégré. WhatsApp intervient lorsque vous utilisez ce canal de contact. Ces tiers peuvent également agir pour leurs propres finalités selon leurs politiques.": "الفيديو: Google / YouTube عند فتح المشغّل المضمّن. يتدخل WhatsApp عند استخدام قناة التواصل هذه. وقد يعالج هؤلاء الغير البيانات لأغراضهم الخاصة وفق سياساتهم.",
     "Lecteur vidéo, cookies et stockage local": "مشغّل الفيديو وملفات الارتباط والتخزين المحلي",
@@ -1516,7 +1484,6 @@ const LEGAL_MESSAGES = {
     "Vos droits et réclamations": "حقوقك والشكاوى",
     "Dans les conditions du RGPD, vous pouvez demander l’accès, la rectification, l’effacement, la limitation, la portabilité et l’opposition, ainsi que retirer un consentement sans remettre en cause les traitements licites déjà réalisés. Certains droits connaissent des limites liées à la situation et aux obligations légales.": "وفق شروط اللائحة العامة لحماية البيانات، يمكنك طلب الوصول والتصحيح والمحو والتقييد والنقل والاعتراض، وسحب الموافقة دون المساس بالمعالجة القانونية السابقة. تخضع بعض الحقوق لحدود مرتبطة بالحالة والالتزامات القانونية.",
     "Adressez votre demande à contact@wnpulse.com. Le délai de réponse est en principe d’un mois ; une prolongation légalement permise doit vous être expliquée dans ce délai. Une vérification d’identité proportionnée peut être demandée si nécessaire.": "أرسل طلبك إلى contact@wnpulse.com. مهلة الرد من حيث المبدأ شهر واحد؛ ويجب شرح أي تمديد يسمح به القانون خلال هذه المهلة. قد يُطلب تحقق متناسب من الهوية عند الضرورة.",
-    "Vous pouvez saisir la [Data Protection Commission irlandaise](https://www.dataprotection.ie/) ou l’autorité compétente de votre lieu de résidence, de travail ou de l’infraction alléguée.": "يمكنك اللجوء إلى [لجنة حماية البيانات الإيرلندية](https://www.dataprotection.ie/) أو السلطة المختصة بمحل الإقامة أو العمل أو وقوع المخالفة المزعومة.",
     "Sécurité et estimations sportives": "الأمن والتقديرات الرياضية",
     "L’exploitant doit appliquer des mesures techniques et organisationnelles adaptées aux risques, limiter les accès et protéger les données transmises. Aucune sécurité absolue ni version précise de protocole n’est garantie par cette page.": "يجب على المشغّل تطبيق تدابير تقنية وتنظيمية تناسب المخاطر، وتقييد الوصول وحماية البيانات المرسلة. لا تضمن هذه الصفحة أمنًا مطلقًا أو إصدارًا محددًا لبروتوكول.",
     "Les indicateurs sportifs portent sur des rencontres et ne sont pas présentés comme des décisions juridiques automatisées concernant votre personne. Un incident ou une demande de confidentialité peut être signalé à contact@wnpulse.com.": "تتعلق المؤشرات الرياضية بالمباريات ولا تُقدّم كقرارات قانونية آلية تخص شخصك. للإبلاغ عن حادث أو طلب خصوصية: contact@wnpulse.com.",
@@ -1543,22 +1510,27 @@ const LEGAL_MESSAGES = {
     "Registre et immatriculation, selon le statut": "السجل ورقم التسجيل بحسب الصفة",
     "TVA, si applicable": "ضريبة القيمة المضافة إن انطبقت",
     "Responsable de publication": "مسؤول النشر",
-    "À renseigner avant publication": "يجب استكماله قبل النشر",
     "Email": "البريد الإلكتروني",
     "Téléphone / WhatsApp": "الهاتف / WhatsApp",
-    "Dublin": "دبلن",
-    "Irlande": "إيرلندا",
     "Informations légales": "المعلومات القانونية",
     "Retour au site": "العودة إلى الموقع",
     "Pages légales": "الصفحات القانونية",
     "Document légal": "وثيقة قانونية",
     "Dernière mise à jour :": "آخر تحديث:",
-    "Informations légales à compléter.": "يجب استكمال المعلومات القانونية.",
-    "L’identité juridique de l’exploitant et son adresse postale complète doivent être renseignées. La mention « Dublin, Irlande » indique uniquement la ville et le pays. Les champs incomplets restent signalés ci-dessous.": "يجب إدخال الهوية القانونية للمشغّل وعنوانه البريدي الكامل. تشير عبارة «دبلن، إيرلندا» إلى المدينة والبلد فقط. تبقى الحقول الناقصة موضحة أدناه.",
     "Sommaire de ce document": "محتويات هذه الوثيقة",
     "Une question ? Contactez-nous": "هل لديك سؤال؟ تواصل معنا",
     "Contacter le support sur WhatsApp": "التواصل مع الدعم عبر WhatsApp",
-    "← Retour à l’accueil WinPulse": "العودة إلى الصفحة الرئيسية لـ WinPulse →"
+    "← Retour à l’accueil WinPulse": "العودة إلى الصفحة الرئيسية لـ WinPulse →",
+    "Siège social": "المقر المسجل",
+    "Date de constitution": "تاريخ التأسيس",
+    "Le site et son API sont hébergés par les prestataires suivants.": "تستضيف الشركات التالية الموقع وواجهة البرمجة.",
+    "Site web · Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, USA · [Vercel](https://vercel.com/contact)": "الموقع · Vercel Inc., 440 N Barranca Avenue #4133, Covina, CA 91723, USA · [Vercel](https://vercel.com/contact)",
+    "API · Railway Corporation, 548 Market St Suite 68956, San Francisco, CA 94104, USA · [Railway](https://railway.com/legal/terms)": "API · Railway Corporation, 548 Market St Suite 68956, San Francisco, CA 94104, USA · [Railway](https://railway.com/legal/terms)",
+    "BKC MENDA LIMITED est responsable du traitement des données liées au compte et au service. · contact@wnpulse.com": "BKC MENDA LIMITED هي المسؤولة عن معالجة بيانات الحساب والخدمة. · contact@wnpulse.com",
+    "L’accès dépend des missions de chaque équipe ou prestataire.": "يعتمد الوصول على دور كل فريق أو مزود خدمة.",
+    "Hébergement et base de données · Vercel (web), Railway (API), MongoDB Atlas (Paris, France).": "الاستضافة وقاعدة البيانات · Vercel (web), Railway (API), MongoDB Atlas (Paris, France).",
+    "Resend pour les emails de service et FedaPay pour les paiements traités par ce canal.": "Resend لرسائل الخدمة وFedaPay للمدفوعات التي تمر عبره.",
+    "Vous pouvez saisir l’autorité compétente de votre pays ou, au Royaume-Uni, l’ [ICO](https://ico.org.uk/make-a-complaint/).": "يمكنك تقديم شكوى إلى سلطة حماية البيانات المختصة في بلدك أو في المملكة المتحدة إلى [ICO](https://ico.org.uk/make-a-complaint/)."
   }
 };
 
@@ -1595,26 +1567,27 @@ function InlineText({ text }) {
 }
 
 function CompanyDetails() {
-  const { t } = useLegalText();
+  const { t, locale } = useLegalText();
   const details = [
     ["Nom commercial", COMPANY.name],
     ["Nom légal de l’exploitant", COMPANY.legalName],
     ["Forme ou qualité juridique", COMPANY.legalForm],
-    ["Adresse postale complète", COMPANY.fullAddress],
-    ["Ville et pays", `${t(COMPANY.city)}, ${t(COMPANY.country)}`],
+    ["Siège social", COMPANY.fullAddress],
+    ["Date de constitution", new Intl.DateTimeFormat(locale, {dateStyle:"long",timeZone:"UTC"}).format(new Date("2026-12-14T12:00:00Z"))],
     ["Registre et immatriculation, selon le statut", COMPANY.registration],
     ["TVA, si applicable", COMPANY.vatNumber],
     ["Responsable de publication", COMPANY.publicationDirector],
   ];
   return <div className="rounded-2xl border border-orange-100 bg-orange-50/40 p-4 sm:p-5">
     <dl className="space-y-3">
-      {details.map(([label, value]) => <div key={label} className="grid min-w-0 gap-0.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] sm:gap-4">
+      {details.filter(([, value]) => value).map(([label, value]) => <div key={label} className="grid min-w-0 gap-0.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] sm:gap-4">
         <dt className="font-semibold text-slate-900">{t(label)}</dt>
-        <dd className={value ? "min-w-0 break-words text-slate-700" : "min-w-0 break-words text-amber-800"}>{value || t("À renseigner avant publication")}</dd>
+        <dd className="min-w-0 break-words text-slate-700"><bdi>{value}</bdi></dd>
       </div>)}
       <div><dt className="font-semibold text-slate-900">{t("Email")}</dt><dd><a className="break-all text-orange-700 underline underline-offset-4" dir="ltr" href={`mailto:${COMPANY.email}`}>{COMPANY.email}</a></dd></div>
       <div><dt className="font-semibold text-slate-900">{t("Téléphone / WhatsApp")}</dt><dd><a className="text-orange-700 underline underline-offset-4" dir="ltr" href={`tel:${COMPANY.phone}`}>{COMPANY.phone}</a></dd></div>
     </dl>
+    <a className="mt-4 inline-flex min-h-11 items-center font-semibold text-orange-700 underline" href="https://find-and-update.company-information.service.gov.uk/company/17635065" target="_blank" rel="noopener noreferrer">Companies House ↗</a>
   </div>;
 }
 
@@ -1632,7 +1605,6 @@ export default function LegalPage() {
   const page = Object.prototype.hasOwnProperty.call(PAGES, slug) ? PAGES[slug] : null;
   if (!page) return <Navigate to="/legal/mentions-legales" replace />;
   const Icon = ICONS[page.icon];
-  const missingIdentity = !COMPANY.legalName || !COMPANY.legalForm || !COMPANY.fullAddress;
 
   return <div lang={language} dir={direction} className="min-h-screen bg-neutral-50 text-slate-900">
     <header className="border-b border-neutral-200 bg-white">
@@ -1663,10 +1635,6 @@ export default function LegalPage() {
         <p className="mt-4 text-sm text-slate-500">{t("Dernière mise à jour :")} <time dateTime={LAST_UPDATE}>{new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${LAST_UPDATE}T12:00:00Z`))}</time></p>
       </header>
 
-      {missingIdentity && <aside role="note" className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-base leading-relaxed text-amber-950" data-testid="legal-incomplete-identity">
-        <strong>{t("Informations légales à compléter.")}</strong>{" "}{t("L’identité juridique de l’exploitant et son adresse postale complète doivent être renseignées. La mention « Dublin, Irlande » indique uniquement la ville et le pays. Les champs incomplets restent signalés ci-dessous.")}
-      </aside>}
-
       <details className="mb-6 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5">
         <summary className="min-h-11 cursor-pointer py-2 text-base font-bold text-slate-900">{t("Sommaire de ce document")}</summary>
         <ol className="mt-3 space-y-1">
@@ -1686,7 +1654,7 @@ export default function LegalPage() {
         <div className="mt-4 grid min-w-0 gap-4 text-base sm:grid-cols-2">
           <div className="flex min-w-0 items-start gap-3"><Mail aria-hidden="true" className="mt-1 h-5 w-5 shrink-0 text-orange-700" /><a dir="ltr" href={`mailto:${COMPANY.email}`} className="min-w-0 break-all text-slate-700 hover:text-orange-700">{COMPANY.email}</a></div>
           <div className="flex min-w-0 items-start gap-3"><Phone aria-hidden="true" className="mt-1 h-5 w-5 shrink-0 text-orange-700" /><a dir="ltr" href={`tel:${COMPANY.phone}`} className="text-slate-700 hover:text-orange-700">{COMPANY.phone}</a></div>
-          <div className="flex min-w-0 items-start gap-3 sm:col-span-2"><MapPin aria-hidden="true" className="mt-1 h-5 w-5 shrink-0 text-orange-700" /><span className="min-w-0 break-words text-slate-700">{COMPANY.fullAddress ? `${COMPANY.fullAddress}, ` : ""}{t(COMPANY.city)}, {t(COMPANY.country)}</span></div>
+          <div className="flex min-w-0 items-start gap-3 sm:col-span-2"><MapPin aria-hidden="true" className="mt-1 h-5 w-5 shrink-0 text-orange-700" /><span className="min-w-0 break-words text-slate-700"><bdi>{COMPANY.fullAddress}</bdi></span></div>
         </div>
         <a href={`https://wa.me/${COMPANY.whatsapp.replace(/\D/g, "")}`} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-12 items-center justify-center rounded-xl bg-orange-600 px-5 py-3 text-base font-semibold text-white hover:bg-orange-700">{t("Contacter le support sur WhatsApp")}</a>
       </Card>

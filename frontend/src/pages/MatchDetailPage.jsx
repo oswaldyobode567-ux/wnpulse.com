@@ -191,6 +191,7 @@ export default function MatchDetailPage() {
   }
   const p = data.prediction || {};
   const locked = p.locked || !p.pick;
+  const showMarketBoard = !locked || (p.locked === false && Array.isArray(p.multi_market?.analysis) && p.multi_market.analysis.length > 0);
   const overview = locked ? {mode:'locked', rows:[]} : matchMarketOverview(p);
   const preview = overview.rows;
   const overviewCopy=({fr:['Analyse du moteur','Analyses enregistrées','Cotes relevées précédemment, non confirmées actuellement.','Aucune nouvelle sélection vérifiée pour cette rencontre.'],en:['Engine analysis','Recorded analyses','Previously observed odds, not currently confirmed.','No new verified selection for this fixture.'],es:['Análisis del motor','Análisis registrados','Cuotas observadas anteriormente, sin confirmación actual.','No hay una nueva selección verificada.'],pt:['Análise do motor','Análises registadas','Odds anteriores, sem confirmação atual.','Nenhuma nova seleção verificada.'],de:['Modellanalyse','Gespeicherte Analysen','Frühere Quoten, derzeit nicht bestätigt.','Keine neue bestätigte Auswahl.'],ar:['تحليل المحرك','تحليلات مسجلة','معاملات سابقة غير مؤكدة حالياً.','لا يوجد اختيار جديد مؤكد.']})[i18n.language] || ['Engine analysis','Recorded analyses','Previously observed odds, not currently confirmed.','No new verified selection for this fixture.'];
@@ -228,7 +229,7 @@ export default function MatchDetailPage() {
         </Card>
         <div className="mb-4"><SportsQuickNav compact active=""/></div>
         <nav aria-label={i18n.t("Navigation de la rencontre")} className="mb-5 flex gap-2 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2" data-testid="match-section-navigation">
-          {[["match-prediction","Pronostic"],...(!locked?[["match-brief","Synthèse"]]:[]),["match-statistics","Statistiques"],...(!locked?[["match-market-board","Marchés"],["match-analysis","Analyse"]]:[])].map(([id,label])=><a key={id} href={`#${id}`} className="shrink-0 rounded-lg px-4 py-3 text-sm font-bold text-slate-700 hover:bg-orange-50 hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">{i18n.t(label)}</a>)}
+          {[["match-prediction","Pronostic"],...(!locked?[["match-brief","Synthèse"]]:[]),["match-statistics","Statistiques"],...(showMarketBoard?[["match-market-board","Marchés"]]:[]),...(!locked?[["match-analysis","Analyse"]]:[])].map(([id,label])=><a key={id} href={`#${id}`} className="shrink-0 rounded-lg px-4 py-3 text-sm font-bold text-slate-700 hover:bg-orange-50 hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">{i18n.t(label)}</a>)}
         </nav>
         {!locked && <section id="match-brief" className="scroll-mt-24 mb-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5" data-testid="match-editorial-brief"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-extrabold text-slate-900">{i18n.t("Synthèse du match")}</h2><span className="text-xs text-slate-500">{i18n.formatPattern(data.commence_time,"DD/MM/YYYY HH:mm")}</span></div><p className="mt-2 text-sm leading-6 text-slate-700">{pickExplanation(i18n,p)}</p>{analysis?.key_factors?.length>0 && <ul className="mt-2 list-disc ps-5 text-sm leading-6 text-slate-700">{analysis.key_factors.slice(0,3).map((factor,index)=><li key={index}>{i18n.tx(factor)}</li>)}</ul>}<div className="mt-3 flex flex-wrap gap-2 text-xs font-bold"><a className="rounded-lg border px-3 py-2 text-orange-700" href="#match-analysis">{i18n.t("Analyse du match")}</a><a className="rounded-lg border px-3 py-2 text-orange-700" href="#match-statistics">{i18n.t("Statistiques")}</a><Link className="rounded-lg border px-3 py-2 text-orange-700" to="/app/explorer?tab=community">{i18n.t("Communauté")}</Link></div></section>}
         <div className="wp-detail-grid"><aside className="wp-detail-pick scroll-mt-24" id="match-prediction">
@@ -342,7 +343,7 @@ export default function MatchDetailPage() {
               {["gemini", "anthropic", "openai"].includes(analysis.source) && <p className="mt-2 text-xs text-slate-500">{i18n.t("Résumé assisté par IA")}</p>}
             </div>)}
         </Card>)}
-        {!locked && <section id="match-market-board" className="scroll-mt-24"><MultiMarketBoard prediction={p} match={data} />{!p.is_live && !p.is_finished && !p.analysis_snapshot?.archived && <ReceivedMarkets match={data} language={i18n.language}/> }</section>}
+        {showMarketBoard && <section id="match-market-board" className="scroll-mt-24"><MultiMarketBoard prediction={p} match={data} />{!locked && !p.is_live && !p.is_finished && !p.analysis_snapshot?.archived && <ReceivedMarkets match={data} language={i18n.language}/> }</section>}
         {isAdmin && !locked && <details className="mb-4"><summary className="cursor-pointer text-xs text-slate-500">Administration · cotes</summary><MarketQuotes match={data} /></details>}
         <MediaCredits match={data} />
         {!locked && <p className="mb-4 text-xs leading-5 text-slate-500">{detailWords.risk}</p>}
