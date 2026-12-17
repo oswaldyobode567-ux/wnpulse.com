@@ -136,6 +136,7 @@ export default function MontantePage() {
   const capitalWords = useMontanteCapitalCopy();
   const [restartConfirmed, setRestartConfirmed] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const restartAt = data?.status === "FAILED" ? date(data.auto_restart_at)?.getTime() : null;
   const controller = useRef(null);
   const actionController = useRef(null);
   const mounted = useRef(false);
@@ -246,6 +247,19 @@ export default function MontantePage() {
       }
     }
   };
+  useEffect(() => {
+    setRestartConfirmed(false);
+  }, [data?.id]);
+
+  useEffect(() => {
+    if (!restartAt) return;
+    // The server owns the restart. This tab only refreshes its read-only view.
+    const timer = window.setTimeout(() => {
+      if (!document.hidden && !controller.current && !actionController.current) load(true);
+    }, Math.max(0, restartAt - Date.now()) + 1500);
+    return () => window.clearTimeout(timer);
+  }, [restartAt, load]);
+
   const history = useMemo(() => list(data?.history), [data]);
   const picks = premium ? list(data?.current_picks) : [];
   const count = Math.max(0, Math.floor(numeric(data?.current_pick_count) ?? picks.length));
@@ -273,6 +287,12 @@ export default function MontantePage() {
           </div>
           <div className="flex flex-col gap-3"><span className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-center text-sm font-semibold">{i18n.tx(stageLabel)}</span><Button variant="outline" onClick={() => load(Boolean(data))} disabled={loading || refreshing || Boolean(busy)} className="border-white/15 bg-white/5 text-white hover:bg-white/10 hover:text-white"><RefreshCw className={cn("me-2 h-4 w-4", refreshing && "animate-spin")} />{i18n.tx(refreshing ? "Actualisation…" : "Actualiser")}</Button></div>
         </div>
+        {restartAt && <p role="status" className="relative mt-4 text-sm font-semibold text-orange-200">
+          {capitalWords.restart}{" "}
+          <time dateTime={data.auto_restart_at}>{new Intl.DateTimeFormat(i18n.locale, {
+            day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit"
+          }).format(restartAt)}</time>
+        </p>}
         {i18n.tx(!loading && data && data.status !== "NONE" && <div className="relative mt-7 grid grid-cols-3 gap-3 border-t border-white/10 pt-5"><HeroStat label={i18n.t("Étape")} value={`${stage} / ${total}`} /><HeroStat label={i18n.t("Étapes gagnées")} value={wins} /><HeroStat label={i18n.t("Matchs publiés")} value={count} /></div>)}
       </section>
       {i18n.tx(error && <div role="alert" className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-rose-800">{i18n.tx(error)}{i18n.tx(data && " Les dernières données chargées restent affichées.")}</p><Button size="sm" variant="outline" disabled={loading || refreshing || Boolean(busy)} onClick={() => load(Boolean(data))}>{i18n.t("R\xE9essayer")}</Button></div>)}
@@ -364,6 +384,9 @@ function useMontanteCapitalCopy() {
   const lang = String(i18n.locale || "fr").split(/[-_]/)[0];
   const w = MONTANTE_CAPITAL_COPY[lang] || MONTANTE_CAPITAL_COPY.fr;
   return {...(MONTANTE_POLICY_COPY[lang] || MONTANTE_POLICY_COPY.fr),title:w[0],initial:w[1],balance:w[2],change:w[3],next:w[4],projected:w[5],note:w[6],
+    restart:({fr:"Retour automatique à l’étape 1 prévu le", en:"Automatic restart at step 1 scheduled for",
+      es:"Reinicio automático en la etapa 1 previsto para el", pt:"Reinício automático na etapa 1 previsto para",
+      de:"Automatischer Neustart bei Schritt 1 am", ar:"موعد العودة التلقائية إلى المرحلة الأولى"})[lang] || "Automatic restart at step 1 scheduled for",
     stake:w[7],profit:w[8],after:w[9],invalid:w[10],report:w[11],load:w[12],empty:w[13],
     settled:w[14],won:w[15],lost:w[16],void:w[17],roi:w[18],pending:w[19],reportNote:w[20],odds:w[21]};
 }

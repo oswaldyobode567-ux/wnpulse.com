@@ -58,7 +58,8 @@ class Regression(unittest.IsolatedAsyncioTestCase):
         service._normalize=lambda m,p:m
         service._qualifies=lambda m:True
         rows=[{'event_id':str(i),'home_team':f'Home {i}','away_team':f'Away {i}',
-            'selection_score':80+i/100,'expected_return':.1,'model_probability':.8,
+            'selection_score':80+i/100,'legacy_selection_score':80+i/100,
+               'verified_bookmakers':['test-book'],'expected_return':.1,'model_probability':.8,
             'legacy_selection_score':80,'start_time':'2026-11-10T12:00:00Z'} for i in range(55)]
         self.assertEqual(len(service.select_daily_picks(rows)),2)
         self.assertEqual(len(service.last_eligible),55)

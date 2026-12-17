@@ -10668,6 +10668,54 @@ async def _montante_save(state: Dict, reset: bool = False, previous: Optional[Di
     return _montante_public(actual)
 
 
+def _montante_restart_at(state: Optional[Dict]) -> Optional[datetime]:
+    """The confirmed loss time survives deployments and repeated score checks."""
+    if not state or state.get("status") != "FAILED" or not state.get("id"):
+        return None
+    history = state.get("history") or []
+    if not history or history[-1].get("status") != "LOSS":
+        return None
+    failed_at = _parse_iso(state.get("failed_at"))
+    return failed_at + timedelta(minutes=10) if failed_at else None
+
+
+def _montante_arm_restart(state: Dict) -> None:
+    due = _montante_restart_at(state)
+    if due is None or not ENABLE_INTERNAL_SCHEDULER:
+        return
+    # The same job is restored by startup and periodic sync if a worker stops.
+    scheduler.add_job(
+        _montante_restart_failed, "date", run_date=max(due, datetime.now(timezone.utc)),
+        args=[state["id"]], id=f"montante_restart_{state['id']}",
+        replace_existing=True, misfire_grace_time=None,
+    )
+
+
+async def _montante_new_cycle(days: int, capital: float, previous: Optional[Dict]) -> Dict:
+    state = copy.copy(montante_selector).create(days=days, initial_bankroll=capital)
+    state["current_picks"] = []
+    state["waiting_reason"] = "Sélection des meilleurs picks du jour..."
+    # Archive first, then replace only if MongoDB still holds the exact prior cycle.
+    state = await _montante_save(state, reset=True, previous=previous)
+    return await _montante_prepare_next_day(state)
+
+
+async def _montante_restart_failed(cycle_id: str) -> None:
+    previous = await _montante_get()
+    due = _montante_restart_at(previous)
+    if due is None or previous["id"] != cycle_id:
+        return
+    if datetime.now(timezone.utc) < due:
+        _montante_arm_restart(previous)
+        return
+    try:
+        await _montante_new_cycle(previous["days"], previous["initial_bankroll"], previous)
+    except HTTPException as exc:
+        if exc.status_code != 409:
+            raise
+        # A manual restart or another worker already replaced the failed cycle.
+
+
 async def _montante_commit_settlement(state: Dict, expected_day: int) -> Dict:
     saved = await db.montantes.find_one_and_update(
         {"_id": MONTANTE_DOC_ID, "id": state.get("id"), "current_day": expected_day, "status": "ACTIVE",
@@ -10675,6 +10723,8 @@ async def _montante_commit_settlement(state: Dict, expected_day: int) -> Dict:
         {"$set": {k: v for k, v in state.items() if k != "_id"}}, return_document=ReturnDocument.AFTER,
     )
     actual = saved or await _montante_get()
+    if saved and saved.get("status") == "FAILED":
+        _montante_arm_restart(saved)
     if actual and actual.get("status") in {"FAILED", "COMPLETED"}:
         await _montante_archive(actual)
     return _montante_public(actual)
@@ -10713,6 +10763,8 @@ async def _montante_view_for_payload(state: Optional[Dict], payload: dict) -> Di
     public["same_selection_for_all"] = True
     public["reinvestment_mode"] = "FULL"
     public["result_sync_interval_minutes"] = MONTANTE_RESULT_SYNC_MINUTES
+    restart_at = _montante_restart_at(state) if ENABLE_INTERNAL_SCHEDULER else None
+    public["auto_restart_at"] = restart_at.isoformat() if restart_at else None
     public["completed_days"] = completed_days
     public["progress"] = 100.0 if public.get("status") == "COMPLETED" else round(
         min(completed_days, total_days) / total_days * 100.0, 1
@@ -11254,6 +11306,9 @@ async def _montante_sync_current_results(*, force_provider: bool = False) -> tup
         before_day = int(state.get("current_day", 1) or 1)
         before_status = str(state.get("status") or "NONE")
 
+        if before_status == "FAILED":
+            _montante_arm_restart(state)
+
         # Toujours consommer d'abord les résultats déjà disponibles en base.
         state = await _montante_reconcile(state)
         if state.get("status") == "ACTIVE" and not state.get("current_picks"):
@@ -11557,12 +11612,7 @@ async def start_montante(
         raise HTTPException(status_code=400, detail="days doit être 10 ou 15")
     if not math.isfinite(initial_bankroll) or initial_bankroll <= 0:
         raise HTTPException(status_code=400, detail="initial_bankroll doit être positif")
-    state = montante_selector.create(days=days, initial_bankroll=initial_bankroll)
-    previous = await _montante_get()
-    state["current_picks"] = []
-    state["waiting_reason"] = "Sélection des meilleurs picks du jour..."
-    state = await _montante_save(state, reset=True, previous=previous)
-    state = await _montante_prepare_next_day(state)
+    state = await _montante_new_cycle(days, initial_bankroll, await _montante_get())
     return await _montante_view_for_payload(state, payload)
 
 
