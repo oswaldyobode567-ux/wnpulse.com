@@ -1,3 +1,4 @@
+import { useLanguage } from "@/components/AppLayout";
 import { useState } from "react";
 import api from "@/lib/api";
 
@@ -31,6 +32,8 @@ const backgrounds = [
 ];
 
 export default function BlogImage({ post, className = "", loading = "lazy", creditOverlay = false }) {
+  const { t, language } = useLanguage();
+  const archive = { fr: "Archives", en: "Archive", es: "Archivo", pt: "Arquivo", de: "Archiv", ar: "الأرشيف" };
   const url = safeBlogUrl(post.cover);
   // Prevent the old shared terrain from resurfacing during a rolling deploy.
   const src = url && !/\/api\/blog\/(?:covers\/|photos\/(?:football|basketball|tennis)\.webp)/.test(new URL(url).pathname) ? url : "";
@@ -39,7 +42,7 @@ export default function BlogImage({ post, className = "", loading = "lazy", cred
     return <>
       <img src={src} alt={post.cover_alt || post.title || ""} className={className} loading={loading} decoding="async" referrerPolicy="no-referrer" onError={() => setFailedSrc(src)} />
       {creditOverlay && post.cover_credit && <span className="absolute bottom-2 left-2 right-2 w-fit rounded-md bg-slate-950/85 px-2 py-1 text-[10px] leading-tight text-white">
-        Archives · {post.cover_credit.author} · {post.cover_credit.license}
+        {archive[language]} · {post.cover_credit.author} · {post.cover_credit.license}
       </span>}
     </>;
   }
@@ -47,7 +50,7 @@ export default function BlogImage({ post, className = "", loading = "lazy", cred
   const variant = [...(post.slug || post.title || "")].reduce((sum, char) => sum + char.codePointAt(0), 0) % backgrounds.length;
   return <div className={`${className} grid place-items-center bg-gradient-to-br ${backgrounds[variant]} text-white`} aria-hidden="true">
     <div className="relative z-[1] flex w-full max-w-md flex-col items-center gap-3 p-4 text-center sm:gap-4">
-      <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-white/80">{post.sport || post.category || "WinPulse"}</span>
+      <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-white/80">{t(post.sport || post.category || "WinPulse")}</span>
       {subjects.length ? <div className="flex items-center justify-center gap-4 sm:gap-8">
         {subjects.map(subject => <Crest key={subject.name} subject={subject} />)}
       </div> : <span className="line-clamp-3 text-sm font-bold leading-snug sm:text-xl">{post.title}</span>}

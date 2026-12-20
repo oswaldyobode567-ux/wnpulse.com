@@ -168,9 +168,16 @@ function PublicLanguageBar() {
   const {
     pathname
   } = useLocation();
-  const {
-    t
-  } = useLanguage();
+  const { t, language } = useLanguage();
+  useEffect(() => {
+    if (pathname === "/blog" || pathname.startsWith("/blog/")) return;
+    const titles = {
+      fr: "Analyses sportives et résultats", en: "Sports analysis and results",
+      es: "Análisis deportivos y resultados", pt: "Análises desportivas e resultados",
+      de: "Sportanalysen und Ergebnisse", ar: "التحليلات والنتائج الرياضية",
+    };
+    document.title = "WinPulse — " + (titles[language] || titles.fr);
+  }, [language, pathname]);
   if (pathname === "/app" || pathname.startsWith("/app/")) return null;
   return <div className="border-b border-neutral-200 bg-white px-4 py-2" data-testid="public-language-bar">
     <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-end gap-3">
