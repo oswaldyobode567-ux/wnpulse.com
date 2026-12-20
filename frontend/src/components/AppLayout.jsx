@@ -118,6 +118,9 @@ export function LanguageProvider({
   const [remoteCatalogue, setRemoteCatalogue] = useState(null);
   const remoteCatalogues = useRef(new Map());
   const t = useCallback((source, values = {}) => {
+    if (source === "Football américain") {
+      return ({ fr: source, en: "American football", es: "Fútbol americano", pt: "Futebol americano", de: "American Football", ar: "كرة القدم الأمريكية" })[language] || source;
+    }
     const messages = remoteCatalogue?.language === language ? remoteCatalogue.messages : null;
     if (typeof source === "string" && Object.prototype.hasOwnProperty.call(messages || {}, source)) {
       return messages[source].replace(/\{\{(\w+)\}\}/g, (placeholder, key) =>

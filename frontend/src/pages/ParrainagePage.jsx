@@ -14,6 +14,15 @@ export default function ParrainagePage() {
     refresh
   } = useAuth();
   const [data, setData] = useState(null);
+  const invitation = ({
+    fr: "Découvre les analyses sportives de WinPulse. Inscris-toi gratuitement avec mon lien.",
+    en: "Explore WinPulse sports analysis. Sign up for free with my link.",
+    es: "Descubre los análisis deportivos de WinPulse. Regístrate gratis con mi enlace.",
+    pt: "Descobre as análises desportivas da WinPulse. Regista-te gratuitamente com a minha ligação.",
+    de: "Entdecke die Sportanalysen von WinPulse. Registriere dich kostenlos über meinen Link.",
+    ar: "اكتشف التحليلات الرياضية في WinPulse. سجّل مجانًا عبر رابطي.",
+  })[i18n.language];
+  const shareBody = encodeURIComponent(invitation + "\n" + (data?.share_url || ""));
   const [loading, setLoading] = useState(true);
   const [claiming, setClaiming] = useState(false);
   const fetchReferral = async () => {
@@ -127,7 +136,7 @@ export default function ParrainagePage() {
             <div className="mt-5">
               {i18n.tx(data.eligible && <Button className="w-full sm:w-auto wp-gradient-warm text-white border-0 hover:opacity-90 font-bold" onClick={claim} disabled={claiming} data-testid="claim-reward-btn">
                   {i18n.tx(claiming ? <Loader2 className="h-4 w-4 animate-spin" /> : <>
-                      <Crown className="h-4 w-4 me-2" /> Réclamer mes 7 jours Pro
+                      <Crown className="h-4 w-4 me-2" /> {({"fr":"Réclamer mes 7 jours Pro","en":"Claim my 7 Pro days","es":"Reclamar mis 7 días Pro","pt":"Resgatar os meus 7 dias Pro","de":"Meine 7 Pro-Tage einlösen","ar":"تفعيل 7 أيام Pro"})[i18n.language] || "Réclamer mes 7 jours Pro"}
                     </>)}
                 </Button>)}
             </div>
@@ -158,9 +167,9 @@ export default function ParrainagePage() {
             </div>
 
             <div className="grid sm:grid-cols-2 gap-3">
-              <a href={data.whatsapp_share} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-2 w-full rounded-lg bg-[#25D366] hover:bg-[#1ebe5c] text-white font-bold py-3 transition-colors" data-testid="share-whatsapp">
+              <a href={"https://wa.me/?text=" + shareBody} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-2 w-full rounded-lg bg-[#25D366] hover:bg-[#1ebe5c] text-white font-bold py-3 transition-colors" data-testid="share-whatsapp">
                 <MessageCircle className="h-4 w-4" />{i18n.t("Partager sur WhatsApp")}</a>
-              <a href={`mailto:?subject=${encodeURIComponent("Découvre WinPulse — IA pronostics sportifs")}&body=${encodeURIComponent(`Salut ! Je viens de découvrir WinPulse, une IA qui décrypte les pronostics sportifs. Inscris-toi gratuitement avec mon code : ${data.share_url}`)}`} className="flex items-center justify-center gap-2 w-full rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 transition-colors" data-testid="share-email">
+              <a href={`mailto:?subject=${encodeURIComponent(i18n.t("Découvre WinPulse — IA pronostics sportifs"))}&body=${shareBody}`} className="flex items-center justify-center gap-2 w-full rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 transition-colors" data-testid="share-email">
                 <Send className="h-4 w-4" />{i18n.t("Envoyer par email")}</a>
             </div>
           </div>
@@ -175,7 +184,7 @@ export default function ParrainagePage() {
           <div className="grid sm:grid-cols-3 gap-4">
             {i18n.tx([{
             icon: Trophy,
-            t: "70%+ de réussite",
+            t: "Historique des pronostics",
             d: "Track record public, vérifiable à tout moment."
           }, {
             icon: Users,
@@ -184,7 +193,7 @@ export default function ParrainagePage() {
           }, {
             icon: CheckCircle2,
             t: "Sans engagement",
-            d: "1 mois, paiement MTN. Pas de carte, pas de piège."
+            d: "Aucun paiement demandé à l’inscription. WinPulse fournit des analyses statistiques et ne garantit aucun gain."
           }].map((b, i) => {
             const I = b.icon;
             return <div key={i} className="flex items-start gap-3">
