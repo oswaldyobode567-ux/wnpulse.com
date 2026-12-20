@@ -14444,6 +14444,82 @@ def _ranked_match_outcome(row, snapshot):
             "status":"won" if wins else "pending" if pending else "lost" if lost else "void","choices":choices}
 
 
+# The match view never changes the frozen ledger, model evaluation or payouts.
+_MATCH_POLICY = "one_verified_winner_per_match_v1"
+_match_archive_cache = {}
+_match_archive_lock = asyncio.Lock()
+
+
+def _match_winner(row, snapshot):
+    if row.get("is_combo") or row.get("result") not in ("lost", "void") or not row.get("reconciled_at"):
+        return None
+    try:
+        outcome = _ranked_match_outcome(row, snapshot)
+        for choice in (outcome or {}).get("choices", []):
+            if choice.get("status") != "won" or not str(choice.get("pick") or "").strip():
+                continue
+            odds = float(choice.get("odds"))
+            if math.isfinite(odds) and odds > 1:
+                return dict(choice, odds=odds)
+    except (ValueError, TypeError, AttributeError, KeyError, OverflowError):
+        return None
+    return None
+
+
+async def _match_view_rows(rows):
+    # Reuse pre-match scores across pages. A corrected score invalidates only its fixture.
+    # Work newest first, publishing a *contiguous* partial history while warming up.
+    candidates = {}
+    for index, row in enumerate(rows):
+        if row.get("result") not in ("lost", "void") or not row.get("reconciled_at") or row.get("is_combo"):
+            continue
+        key = _official_event_key(row)
+        if key:
+            token = tuple(row.get(field) for field in ("commence_time", "reconciled_at", "final_score",
+                         "home_team", "away_team", "result", "signature"))
+            candidates[key] = (index, token)
+    projection = {"market_analysis_snapshot." + field: 1 for field in
+                  ("captured_at", "multi_market.choices", "recommendations")}
+    now = time.monotonic()
+    def missing(key):
+        entry = _match_archive_cache.get(key)
+        return not entry or entry[0] != candidates[key][1] or entry[1] < now
+    todo = [key for key in candidates if missing(key)]
+    if todo:
+        todo.sort(key=lambda key: str(rows[candidates[key][0]].get("commence_time") or ""), reverse=True)
+        async with _match_archive_lock:
+            todo = [key for key in todo if missing(key)]
+            if len(_match_archive_cache) > max(25000, 2 * len(candidates)):
+                for key in list(_match_archive_cache):
+                    if key not in candidates:
+                        _match_archive_cache.pop(key, None)
+            for start in range(0, len(todo), 400):
+                batch = todo[start:start + 400]
+                docs = await asyncio.wait_for(db.official_prediction_registry.find(
+                    {"_id": {"$in": batch}, "market_analysis_snapshot.captured_at": {"$exists": True}},
+                    projection).to_list(length=len(batch)), timeout=6)
+                archives = {d["_id"]: d.get("market_analysis_snapshot") for d in docs}
+                for key in batch:
+                    idx, token = candidates[key]
+                    winner = _match_winner(rows[idx], archives.get(key))
+                    _match_archive_cache[key] = (token, now + 3600, winner)
+                if time.monotonic() - now > 2.5:
+                    break
+    cut = max((str(rows[idx].get("commence_time") or "") for key, (idx, _) in candidates.items()
+               if missing(key)), default=None)
+    projected = list(rows)
+    for key, (idx, token) in candidates.items():
+        entry = _match_archive_cache.get(key)
+        if not entry or entry[0] != token or not entry[2]:
+            continue
+        winner = entry[2]
+        projected[idx] = dict(rows[idx], result="won", pick=winner["pick"], pick_odds=winner["odds"],
+                              market=winner["market"], market_label=None, label=None, confidence=None)
+    if cut is not None:
+        projected = [row for row in projected if str(row.get("commence_time") or "") > cut]
+    return projected, cut is not None
+
+
 @app.get("/api/track-record")
 async def get_track_record_public(
     page: int = 1,
@@ -14452,6 +14528,7 @@ async def get_track_record_public(
     label: str = "all",
     journal_status: str = "all",
     q: str = "",
+    result_mode: str = "official",
 ):
     """Track Record public, filtrable par sport puis par niveau de confiance.
 
@@ -14495,6 +14572,17 @@ async def get_track_record_public(
     transition_source = _OFFICIAL_POLICY
 
     resolved_all = [dict(row, _normalized_sport=_normalize_sport(row)) for row in resolved_all]
+
+    match_view = result_mode == "match"
+    if match_view:
+        try:
+            resolved_all, partial = await asyncio.wait_for(_match_view_rows(resolved_all), timeout=8)
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="Les résultats sont en cours d’actualisation.",
+                                headers={"Retry-After": "5"}) from exc
+        recent_only = recent_only or partial
+        transition_mode = False
+        transition_source = _MATCH_POLICY
 
     available_sports = sorted({
         r.get("_normalized_sport") for r in resolved_all
@@ -14627,6 +14715,12 @@ async def get_track_record_public(
         "all_history": _result_stats(resolved_all),
     }
 
+    if match_view:
+        # A match hit rate cannot be interpreted as a return on a single bet.
+        chart = []
+        for field in ("roi_percent", "profit_units_30d", "balance_now", "base", "stake_xof"):
+            stats.pop(field, None)
+
     # État de conciliation : permet au frontend de signaler immédiatement un
     # Track Record figé sans déclencher de requête fournisseur sur une page publique.
     pending_docs = [r for r in official_all if r.get("result")=="pending"]
@@ -14678,7 +14772,7 @@ async def get_track_record_public(
     }
 
     # Filter the entire journal before pagination. Summary statistics always
-    # reflect the selected sport/level and the immutable first official pick.
+    # reflect the selected sport/level and the requested scoring policy.
     journal_status = str(journal_status or "all").strip().lower()
     journal = view_rows
     if journal_status == "pending":
@@ -14716,7 +14810,7 @@ async def get_track_record_public(
     # Separate match-level outcome from the immutable official-pick statistics.
     match_outcomes = {}
     try:
-        event_keys = [_official_event_key(r) for r in page_items if r.get("result") != "pending"]
+        event_keys = [_official_event_key(r) for r in page_items if not match_view and r.get("result") != "pending"]
         archives = await asyncio.wait_for(db.official_prediction_registry.find(
             {"_id":{"$in":event_keys}}, {"market_analysis_snapshot":1}).to_list(length=len(event_keys)), timeout=3) if event_keys else []
         for archive in archives:
@@ -14744,7 +14838,7 @@ async def get_track_record_public(
             **{field:r.get(field) for side in ("home","away") for field in
                (side+"_logo",side+"_image_candidates",side+"_media")},
             "market": r.get("market"), "market_label": r.get("market_label"),
-            "track_policy": _OFFICIAL_POLICY,
+            "track_policy": _MATCH_POLICY if match_view else _OFFICIAL_POLICY,
             # Date réelle du match, pas date de réconciliation.
             "date": r.get("commence_time") or r.get("created_at"),
             "commence_time": r.get("commence_time"),
@@ -14759,8 +14853,8 @@ async def get_track_record_public(
             "label": r.get("label"),
             "confidence": r.get("confidence"),
             "final_score": r.get("final_score"),
-            "profit_xof": profit_xof,
-            "match_outcome": _ranked_match_outcome(r, match_outcomes.get(_official_event_key(r))),
+            "profit_xof": None if match_view else profit_xof,
+            "match_outcome": None if match_view else _ranked_match_outcome(r, match_outcomes.get(_official_event_key(r))),
         })
 
     return {
@@ -14779,10 +14873,10 @@ async def get_track_record_public(
         "available_labels": ["safe", "value", "risky"],
         "transition_mode": transition_mode,
         "transition_source": transition_source,
-        "note": "Une rencontre, un seul choix officiel : première publication avant le match. Les autres analyses restent archivées séparément, sans sélectionner les gagnants après coup.",
-        "track_policy": _OFFICIAL_POLICY,
+        "note": "Un match gagné dès qu’une proposition d’avant-match est gagnante." if match_view else "Une rencontre, un seul choix officiel : première publication avant le match. Les autres analyses restent archivées séparément, sans sélectionner les gagnants après coup.",
+        "track_policy": _MATCH_POLICY if match_view else _OFFICIAL_POLICY,
         "archive_rows": len(history_all),
-        "history_scope": "recent_official" if recent_only else "full",
+        "history_scope": ("recent_matches" if match_view else "recent_official") if recent_only else "full",
         "official_events": len(official_all),
     }
 

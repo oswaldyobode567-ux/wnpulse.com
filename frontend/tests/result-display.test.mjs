@@ -3,22 +3,25 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import vm from 'node:vm'
 const src=readFileSync(new URL('../src/pages/TrackRecordPage.jsx',import.meta.url),'utf8')
-const show=vm.runInNewContext('('+src.slice(src.indexOf('function resultForDisplay'),src.indexOf('function ResultContext'))+')')
-const winner={status:'won',pick:'Under 2.5',market:'totals',odds:1.55}
-const row=Object.freeze({status:'lost',pick:'A',odds:1.3,reconciled_at:'2026-12-14T21:00Z',match_outcome:{status:'won',choices:[{status:'lost'},winner,{...winner,pick:'B'}]}})
-test('winning pre-match option and price displayed together without changing history',()=>{
- const r=show(row)
- assert.equal(r.pick,winner.pick);assert.equal(r.status,'won');assert.equal(r.odds,1.55)
- assert.equal(row.status,'lost');assert.equal(r.confidence,null)
- assert.ok(!src.includes('outcome.won}/{outcome.total'))
+test('one result from the server reaches desktop, mobile, selection and sharing',()=>{
+  assert.match(src,/result_mode:"match"/)
+  assert.match(src,/one_verified_winner_per_match_v1/)
+  assert.doesNotMatch(src,/match_outcome|outcome.won|winningAlternative|outside-record/)
+  assert.equal(src.match(/i18n.bet\(row.pick\)/g).length,2)
+  assert.equal(src.match(/displayNumber\(i18n, row.odds, 2\)/g).length,2)
+  assert.equal(src.match(/<AdminShareActions item=\{row\}/g).length,2)
+  assert.equal(src.match(/<ResultBadge status=\{row.status\}/g).length,2)
+  assert.ok(src.includes('[] : visible} kind="results"'))
 })
-test('unsettled, already won, unavailable, invalid and combined results are preserved',()=>{
- for(const patch of [{status:'pending'},{status:'won'},{is_combo:true},{reconciled_at:null},{match_outcome:null},{match_outcome:{status:'won',choices:[{...winner,odds:null}]}},{match_outcome:{status:'lost',choices:[]}}]){
-   const original={...row,...patch}
-   assert.equal(show(original),original)
- }
+test('same-filter refresh preserves prior rows, changing filters never reuses unrelated rows',()=>{
+  const state=vm.runInNewContext('(snapshot,requestKey,fetching,error)=>{'+src.slice(src.indexOf('const data = snapshot?.key'),src.indexOf('const lastKey = useRef'))+'return [data,loading]}')
+  const s={key:"football",value:{results:[{pick:"Alpha"}]}}
+  assert.equal(state(s,'football',true,'')[0],s.value)
+  assert.equal(state(s,'football',true,'')[1],false)
+  assert.equal(state(s,'basketball',true,'')[0],null)
+  assert.equal(state(s,'basketball',true,'')[1],true)
+  assert.equal(state(null,'basketball',false,'failure')[1],false)
 })
-
 test('journal precedes on-demand admin diagnostics',()=>{
  const journal=src.indexOf('id="track-journal"')
  const admin=src.indexOf('{isAdmin && <section')
@@ -29,10 +32,12 @@ test('journal precedes on-demand admin diagnostics',()=>{
  assert.ok(src.includes('const isAdmin = Boolean(user?.is_admin)'))
  assert.ok(src.includes('isAdmin ? <RiskBadge label={row.label} /> : null'))
 })
-test('public summary uses official stats and identifies retrospective alternatives',()=>{
+test('public summary labels the match-level success criterion in every language',()=>{
+ const labels=vm.runInNewContext('('+src.slice(src.indexOf('const SUMMARY_COPY = ')+21,src.indexOf('};',src.indexOf('const SUMMARY_COPY'))+1)+')')
+ assert.equal(Object.keys(labels).length,6)
+ assert.ok(Object.values(labels).every(v=>v.length===6 && v.every(Boolean)))
  assert.ok(src.includes('stats.win_rate'))
  assert.ok(src.includes('[["won", stats.wins], ["lost", stats.losses], ["void", stats.voids]]'))
- assert.ok(src.includes('premier choix publié avant le match'))
- assert.ok(src.includes('Alternative gagnante · hors bilan officiel'))
+ assert.ok(src.includes('une victoire si au moins un pronostic'))
  assert.ok(!src.includes('aria-hidden="true" className="grid h-20'))
 })

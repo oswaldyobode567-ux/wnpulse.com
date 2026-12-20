@@ -1,0 +1,111 @@
+"""Run production journal code against isolated archives without external services."""
+import ast, asyncio, copy, hashlib, json, math, re, statistics, sys, time, types, unicodedata, unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Dict, List, Optional
+from unittest.mock import patch, AsyncMock
+
+ROOT = Path(__file__).resolve().parents[1]
+def subset(path, names, context):
+    nodes = [n for n in ast.parse((ROOT/path).read_text()).body
+             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in names]
+    assert len(nodes) == len(names)
+    for n in nodes:
+        n.decorator_list = []
+    exec(compile(ast.Module(body=nodes,type_ignores=[]),path,"exec"),context)
+
+class Registry:
+    def __init__(self):
+        self.items = {}
+        self.reads = 0
+
+    def find(self, query, projection):
+        self.reads += 1
+        async def fetch(length):
+            return [{"_id":k, "market_analysis_snapshot":self.items[k]} for k in query["_id"]["$in"] if k in self.items]
+        return types.SimpleNamespace(to_list=fetch)
+
+class Journal(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        engine = types.ModuleType("prediction_engine")
+        subset("prediction_engine.py", {"_hybrid_number","_absolute_win_probability"},engine.__dict__)
+        cls.engine = engine
+        cls.scope = dict(globals(), _OFFICIAL_POLICY="official", _MATCH_POLICY="one_verified_winner_per_match_v1",
+                         TRACK_RECORD_STAKE_XOF=100, TRACK_RECORD_BASE_BANKROLL=10000)
+        subset("server.py", {"_parse_iso","_normalize_sport","_evaluate_pick_result","_official_event_key",
+              "_ranked_match_outcome","_match_winner","_match_view_rows","get_track_record_public",
+              "_track_read_optional"}, cls.scope)
+
+    def setUp(self):
+        self.reg = Registry()
+        self.rows = []
+        meta = types.SimpleNamespace(find_one=AsyncMock(return_value={}))
+        db = types.SimpleNamespace(official_prediction_registry=self.reg,system_meta=meta,scores_cache=meta)
+        async def badges(db,rows): return rows
+        self.ctx = self.scope
+        self.ctx.update(db=db, _match_archive_cache={}, _match_archive_lock=asyncio.Lock(),
+                        _get_track_rows=AsyncMock(return_value=(self.rows,self.rows,False)),enrich_match_badges=badges)
+        modules = patch.dict(sys.modules, {"prediction_engine":self.engine})
+        modules.start()
+        self.addCleanup(modules.stop)
+
+    def add(self, wins, **extra):
+        i = str(len(self.rows))
+        row = dict(match_id=i, signature=i, sport_key="soccer_france",home_team="Alpha",away_team="Beta",
+                   commence_time="2026-01-02T10:00:00+00:00",reconciled_at="2026-01-02T12:15:00+00:00",
+                   final_score="3-1",pick="Beta",market="h2h",pick_odds=1.4,result="lost",label="safe")
+        row.update(extra)
+        self.rows.append(row)
+        base = dict(quote_status="fresh",best_bookmaker="Test",num_books=2,estimated_win_probability=60)
+        choices = [dict(base,market="totals",pick="Over 2.5",pick_point=2.5,pick_odds=1.65),
+                   dict(base,market="h2h",pick="Alpha",pick_odds=2.1),
+                   dict(base,market="btts",pick="Yes",pick_odds=1.8)]
+        key = self.ctx["_official_event_key"](row)
+        self.reg.items[key] = dict(captured_at="2026-01-02T09:00:00+00:00",recommendations=choices[:wins])
+        return row
+
+    async def journal(self, **kw):
+        return await self.ctx["get_track_record_public"](result_mode="match", **kw)
+
+    async def test_one_two_three(self):
+        for wins in [1,2,3]:
+            row=self.add(wins)
+            grades=self.ctx["_ranked_match_outcome"](row,self.reg.items[self.ctx["_official_event_key"](row)])
+            self.assertEqual(grades["won"],wins)
+        frozen=copy.deepcopy(self.rows)
+        body=await self.journal()
+        self.assertEqual(body["stats"]["wins"],3)
+        self.assertEqual(body["stats"]["win_rate_precise"],100)
+        self.assertNotIn("roi_percent",body["stats"])
+        self.assertEqual(len(body["results"]),3)
+        for r in body["results"]:
+            self.assertEqual((r["pick"],r["odds"],r["status"]),("Over 2.5",1.65,"won"))
+            self.assertIsNone(r["profit_xof"])
+        self.assertEqual(self.rows,frozen)
+        self.assertEqual((await self.ctx["get_track_record_public"]())["stats"]["losses"],3)
+
+    async def test_pagination_filters_cache_and_score_correction(self):
+        for _ in range(25): self.add(1)
+        self.add(0)
+        a=await self.journal(page=2,journal_status="won",sport="football",q="Over")
+        self.assertEqual((len(a["results"]),a["total_results"],a["stats"]["wins"]),(5,25,25))
+        self.assertEqual((await self.journal(journal_status="lost"))["total_results"],1)
+        self.assertEqual(self.reg.reads,1)
+        self.rows[0]["final_score"]="0-1"
+        self.assertEqual((await self.journal())["stats"]["wins"],24)
+        self.assertEqual(self.reg.reads,2)
+
+    async def test_absent_late_and_unverifiable(self):
+        self.add(1)
+        self.reg.items.clear()
+        late=self.add(2)
+        self.reg.items[self.ctx["_official_event_key"](late)]["captured_at"]=late["commence_time"]
+        self.add(1,reconciled_at=None)
+        self.add(2,is_combo=True)
+        self.add(1,result="void",final_score="1-1")
+        self.add(3,result="won",pick="Alpha")
+        a=await self.journal()
+        self.assertEqual([a["stats"][k] for k in ("wins","losses","voids")],[1,4,1])
+        self.assertEqual(a["results"][0]["pick"],"Alpha")
+        self.assertEqual(a["results"][0]["odds"],1.4)
