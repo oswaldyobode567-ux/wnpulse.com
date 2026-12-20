@@ -3066,6 +3066,19 @@ def _independent_football_markets(match, result, stats_map):
         _market_evidence(row, report, report.get('model'), match)
         if recent: row.update(evidence_level='limited' if limited else 'partial', evidence_team_games=min(recent['home_games'],recent['away_games']))
         theoretical.append(row)
+    # Apply the same existing evidence gates to both sources on line markets.
+    for row in markets:
+        if row.get('market') not in ('spreads', 'team_totals'):
+            continue
+        if limited or (recent and recent.get('cross_competition')) or (row.get('evidence_team_games') or 0) < 6:
+            row.update(analysis_only=True, selection_available=False)
+        elif not _recent_form_eligible(row):
+            row.update(analysis_only=True, selection_available=False)
+    qualified = {(r['market'], r['pick_raw'], r.get('pick_point'), r.get('team'))
+                 for r in markets if r['selection_available']}
+    for row in theoretical:
+        if row['market'] in ('spreads','team_totals') and (row['market'],row['pick_raw'],row.get('pick_point'),row.get('team')) not in qualified:
+            row.update(analysis_only=True, selection_available=False)
     quoted_fresh = [m for m in markets if m['selection_available']]
     if recent:
         # Publish only supported, sufficiently evidenced recent-form candidates.
@@ -3083,6 +3096,11 @@ def _independent_football_markets(match, result, stats_map):
         'performance_improvement_proven':False, 'choices':diverse, 'analysis':theoretical,
         'quoted_families':len(diverse), 'estimated_families':len({x['market'] for x in theoretical}),
         'correlated_selections':True, 'quote_collection':match.get('multi_market_quote_status')}
+    # Match outcomes and handicaps share a single score distribution.
+    if not limited and not (recent and recent.get('cross_competition')):
+        result['multi_market']['outcomes_1x2'] = [
+            round(100*_score_market_mass(grid, 'h2h', name, None, None, home, away)['win'], 2)
+            for name in (home, 'Draw', away)]
     if recent:
         result['multi_market'].update(limited_sample=limited, status='recent_form_pilot', trained_at=now.isoformat(),
             recent_evidence=recent, model_fixtures=recent['home_games']+recent['away_games'],

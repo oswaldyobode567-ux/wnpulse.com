@@ -279,7 +279,7 @@ export default function TrackRecordPage() {
     {data?.history_scope === "recent_matches" && <p role="status" className="mb-2 text-sm font-medium text-amber-800">{copy[5]}</p>}
     <section className="wr-enter mb-4 rounded-2xl border border-slate-200 bg-white p-3 sm:p-5" aria-labelledby="track-heading">
       <h1 id="track-heading" className="font-heading text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{copy[0]}</h1>
-      <p className="mt-1 text-xs text-slate-500" data-testid="match-track-policy">{copy[1]}</p>
+      <p className="mt-1 text-xs text-slate-500" data-testid="match-track-policy">{copy[1]} {data?.match_start && <span className="block mt-1">{{fr:"Depuis le",en:"Since",es:"Desde",pt:"Desde",de:"Seit",ar:"منذ"}[i18n.language]} {i18n.formatPattern(data.match_start,"DD/MM/YYYY HH:mm")}</span>}</p>
       <dl className="mt-4 grid grid-cols-2 gap-y-3 sm:grid-cols-4" aria-label={copy[1]} data-testid="kpis">
         <div className="min-w-0 px-2"><dt className="text-xs font-medium text-slate-500">{i18n.t("Taux de réussite")}</dt><dd className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 sm:text-2xl" data-testid="track-win-rate">{hasRate ? displayNumber(i18n, rate, 2)+" %" : "—"}</dd></div>
         {[["won", stats.wins], ["lost", stats.losses], ["void", stats.voids]].map(([key, value]) => <div key={key} className="min-w-0 border-s border-slate-100 px-2"><dt className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><span className={`h-2 w-2 shrink-0 rounded-full ${RESULTS[key].dot}`} />{i18n.t(RESULTS[key].text)}</dt><dd className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 sm:text-2xl">{metric(value)}</dd></div>)}

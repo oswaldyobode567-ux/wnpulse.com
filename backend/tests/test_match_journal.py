@@ -45,7 +45,8 @@ class Journal(unittest.IsolatedAsyncioTestCase):
         async def badges(db,rows): return rows
         self.ctx = self.scope
         self.ctx.update(db=db, _match_archive_cache={}, _match_archive_lock=asyncio.Lock(),
-                        _get_track_rows=AsyncMock(return_value=(self.rows,self.rows,False)),enrich_match_badges=badges)
+                        _forward_track_rows=AsyncMock(return_value=(self.rows,self.rows,False)),
+                        _MATCH_START=datetime(2026,12,20,11,17,30,tzinfo=timezone.utc), _get_track_rows=AsyncMock(return_value=(self.rows,self.rows,False)),enrich_match_badges=badges)
         modules = patch.dict(sys.modules, {"prediction_engine":self.engine})
         modules.start()
         self.addCleanup(modules.stop)
@@ -53,7 +54,7 @@ class Journal(unittest.IsolatedAsyncioTestCase):
     def add(self, wins, **extra):
         i = str(len(self.rows))
         row = dict(match_id=i, signature=i, sport_key="soccer_france",home_team="Alpha",away_team="Beta",
-                   commence_time="2026-01-02T10:00:00+00:00",reconciled_at="2026-01-02T12:15:00+00:00",
+                   commence_time="2026-12-21T10:00:00+00:00",reconciled_at="2026-12-21T12:15:00+00:00",
                    final_score="3-1",pick="Beta",market="h2h",pick_odds=1.4,result="lost",label="safe")
         row.update(extra)
         self.rows.append(row)
@@ -62,7 +63,7 @@ class Journal(unittest.IsolatedAsyncioTestCase):
                    dict(base,market="h2h",pick="Alpha",pick_odds=2.1),
                    dict(base,market="btts",pick="Yes",pick_odds=1.8)]
         key = self.ctx["_official_event_key"](row)
-        self.reg.items[key] = dict(captured_at="2026-01-02T09:00:00+00:00",recommendations=choices[:wins])
+        self.reg.items[key] = dict(captured_at="2026-12-21T09:00:00+00:00",recommendations=choices[:wins])
         return row
 
     async def journal(self, **kw):
@@ -109,3 +110,15 @@ class Journal(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([a["stats"][k] for k in ("wins","losses","voids")],[1,4,1])
         self.assertEqual(a["results"][0]["pick"],"Alpha")
         self.assertEqual(a["results"][0]["odds"],1.4)
+
+    async def test_forward_boundary(self):
+        scope=dict(self.ctx, _TRACK_HISTORY_PROJECTION={}, _official_history_rows=lambda rows:rows)
+        subset("server.py", {"_forward_track_rows"}, scope)
+        rows=[{"commence_time":date} for date in ["2026-12-20T11:17:29Z","2026-12-20T11:17:30Z",None]]
+        def find(query, projection):
+            self.assertEqual(query["commence_time"]["$gte"], "2026-12-20T11:17:30+00:00")
+            return types.SimpleNamespace(to_list=AsyncMock(return_value=rows))
+        scope["db"].predictions_history=types.SimpleNamespace(find=find)
+        self.assertEqual((await scope["_forward_track_rows"]())[1], [rows[1]])
+        await self.journal()
+        self.ctx["_get_track_rows"].assert_not_awaited()

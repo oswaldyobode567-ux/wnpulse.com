@@ -14446,6 +14446,17 @@ def _ranked_match_outcome(row, snapshot):
 
 # The match view never changes the frozen ledger, model evaluation or payouts.
 _MATCH_POLICY = "one_verified_winner_per_match_v1"
+_MATCH_START = datetime(2026, 12, 20, 11, 17, 30, tzinfo=timezone.utc)
+
+async def _forward_track_rows():
+    # Bound the read before loading any market snapshots. Keep the official ledger independent.
+    query = {"commence_time": {"$gte": _MATCH_START.isoformat()},
+             "result": {"$in": ["won", "lost", "void", "pending"]}}
+    cursor = db.predictions_history.find(query, _TRACK_HISTORY_PROJECTION)
+    rows = await asyncio.wait_for(cursor.to_list(length=None), timeout=8)
+    official = await asyncio.to_thread(_official_history_rows, rows)
+    return rows, [row for row in official if (dt := _parse_iso(row.get("commence_time"))) and dt >= _MATCH_START], False
+
 _match_archive_cache = {}
 _match_archive_lock = asyncio.Lock()
 
@@ -14493,8 +14504,8 @@ async def _match_view_rows(rows):
                 for key in list(_match_archive_cache):
                     if key not in candidates:
                         _match_archive_cache.pop(key, None)
-            for start in range(0, len(todo), 400):
-                batch = todo[start:start + 400]
+            for start in range(0, len(todo), 64):
+                batch = todo[start:start + 64]
                 docs = await asyncio.wait_for(db.official_prediction_registry.find(
                     {"_id": {"$in": batch}, "market_analysis_snapshot.captured_at": {"$exists": True}},
                     projection).to_list(length=len(batch)), timeout=6)
@@ -14562,7 +14573,7 @@ async def get_track_record_public(
 
     # Resolve the first prematch official pick before filtering results.
     # Alternative archives remain intact for auditing and model evaluation.
-    history_all, official_all, recent_only = await _get_track_rows()
+    history_all, official_all, recent_only = await (_forward_track_rows() if result_mode == "match" else _get_track_rows())
     resolved_all = [r for r in official_all if r.get("result") in resolved_statuses]
     official_graded_count = sum(
         1 for r in resolved_all
@@ -14875,6 +14886,7 @@ async def get_track_record_public(
         "transition_source": transition_source,
         "note": "Un match gagné dès qu’une proposition d’avant-match est gagnante." if match_view else "Une rencontre, un seul choix officiel : première publication avant le match. Les autres analyses restent archivées séparément, sans sélectionner les gagnants après coup.",
         "track_policy": _MATCH_POLICY if match_view else _OFFICIAL_POLICY,
+        "match_start": _MATCH_START.isoformat() if match_view else None,
         "archive_rows": len(history_all),
         "history_scope": ("recent_matches" if match_view else "recent_official") if recent_only else "full",
         "official_events": len(official_all),

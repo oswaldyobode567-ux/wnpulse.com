@@ -192,6 +192,20 @@ export default function MatchDetailPage() {
   const p = data.prediction || {};
   const locked = p.locked || !p.pick;
   const showMarketBoard = !locked || (p.locked === false && Array.isArray(p.multi_market?.analysis) && p.multi_market.analysis.length > 0);
+  const model = p.multi_market;
+  const outcomes = model?.outcomes_1x2;
+  const beforeKickoff = Date.parse(data.commence_time) > Date.now();
+  const showOutcomes = beforeKickoff && !locked && Array.isArray(outcomes) && outcomes.length === 3 &&
+    outcomes.every(n => Number.isFinite(n) && n >= 0 && n <= 100) &&
+    Math.abs(outcomes.reduce((a,b)=>a+b,0)-100) < 0.02;
+  const lead = ({
+    fr:["Avant-match","Match nul","Chances estimées sur le temps réglementaire"],
+    en:["Match preview","Draw","Estimated chances in regulation time"],
+    de:["Vorschau","Unentschieden","Geschätzte Chancen in der regulären Spielzeit"],
+    es:["Previa","Empate","Probabilidades estimadas en el tiempo reglamentario"],
+    pt:["Pré-jogo","Empate","Probabilidades estimadas no tempo regulamentar"],
+    ar:["قبل المباراة","تعادل","الاحتمالات المقدرة في الوقت الأصلي"]
+  })[i18n.language] || ["Match preview","Draw","Estimated chances in regulation time"];
   const overview = locked ? {mode:'locked', rows:[]} : matchMarketOverview(p);
   const preview = overview.rows;
   const overviewCopy=({fr:['Analyse du moteur','Analyses enregistrées','Cotes relevées précédemment, non confirmées actuellement.','Aucune nouvelle sélection vérifiée pour cette rencontre.'],en:['Engine analysis','Recorded analyses','Previously observed odds, not currently confirmed.','No new verified selection for this fixture.'],es:['Análisis del motor','Análisis registrados','Cuotas observadas anteriormente, sin confirmación actual.','No hay una nueva selección verificada.'],pt:['Análise do motor','Análises registadas','Odds anteriores, sem confirmação atual.','Nenhuma nova seleção verificada.'],de:['Modellanalyse','Gespeicherte Analysen','Frühere Quoten, derzeit nicht bestätigt.','Keine neue bestätigte Auswahl.'],ar:['تحليل المحرك','تحليلات مسجلة','معاملات سابقة غير مؤكدة حالياً.','لا يوجد اختيار جديد مؤكد.']})[i18n.language] || ['Engine analysis','Recorded analyses','Previously observed odds, not currently confirmed.','No new verified selection for this fixture.'];
@@ -231,7 +245,19 @@ export default function MatchDetailPage() {
         <nav aria-label={i18n.t("Navigation de la rencontre")} className="mb-5 flex gap-2 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2" data-testid="match-section-navigation">
           {[["match-prediction","Pronostic"],...(!locked?[["match-brief","Synthèse"]]:[]),["match-statistics","Statistiques"],...(showMarketBoard?[["match-market-board","Marchés"]]:[]),...(!locked?[["match-analysis","Analyse"]]:[])].map(([id,label])=><a key={id} href={`#${id}`} className="shrink-0 rounded-lg px-4 py-3 text-sm font-bold text-slate-700 hover:bg-orange-50 hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">{i18n.t(label)}</a>)}
         </nav>
-        {!locked && <section id="match-brief" className="scroll-mt-24 mb-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5" data-testid="match-editorial-brief"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-extrabold text-slate-900">{i18n.t("Synthèse du match")}</h2><span className="text-xs text-slate-500">{i18n.formatPattern(data.commence_time,"DD/MM/YYYY HH:mm")}</span></div><p className="mt-2 text-sm leading-6 text-slate-700">{pickExplanation(i18n,p)}</p>{analysis?.key_factors?.length>0 && <ul className="mt-2 list-disc ps-5 text-sm leading-6 text-slate-700">{analysis.key_factors.slice(0,3).map((factor,index)=><li key={index}>{i18n.tx(factor)}</li>)}</ul>}<div className="mt-3 flex flex-wrap gap-2 text-xs font-bold"><a className="rounded-lg border px-3 py-2 text-orange-700" href="#match-analysis">{i18n.t("Analyse du match")}</a><a className="rounded-lg border px-3 py-2 text-orange-700" href="#match-statistics">{i18n.t("Statistiques")}</a><Link className="rounded-lg border px-3 py-2 text-orange-700" to="/app/explorer?tab=community">{i18n.t("Communauté")}</Link></div></section>}
+        {!locked && <section id="match-brief" className="scroll-mt-24 mb-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5" data-testid="match-editorial-brief"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-extrabold text-slate-900">{showOutcomes ? lead[0] : i18n.t("Synthèse du match")}</h2><span className="text-xs text-slate-500">{i18n.formatPattern(data.commence_time,"DD/MM/YYYY HH:mm")}</span></div><p className="mt-2 text-sm leading-6 text-slate-700">{showOutcomes && i18n.language==="fr" ?
+          <>{Math.abs(outcomes[0]-outcomes[2]) < 5
+            ? `La rencontre entre ${data.home_team} et ${data.away_team} s’annonce serrée. Moins de cinq points de probabilité séparent les deux équipes.`
+            : `${outcomes[0]>outcomes[2] ? data.home_team : data.away_team} a davantage de chances de s’imposer que ${outcomes[0]>outcomes[2] ? data.away_team : data.home_team} selon le modèle.`}
+          {Number.isFinite(model.expected_home_goals) && Number.isFinite(model.expected_away_goals) &&
+            ` Le modèle prévoit en moyenne ${model.expected_home_goals.toLocaleString("fr-FR")} buts pour ${data.home_team} et ${model.expected_away_goals.toLocaleString("fr-FR")} pour ${data.away_team}.`}</>
+          : pickExplanation(i18n,p)}</p>{analysis?.key_factors?.length>0 && <ul className="mt-2 list-disc ps-5 text-sm leading-6 text-slate-700">{analysis.key_factors.slice(0,3).map((factor,index)=><li key={index}>{i18n.tx(factor)}</li>)}</ul>}
+          {showOutcomes && <div className="mt-3 border-t pt-3" data-testid="match-outcomes">
+            <p className="text-xs text-slate-600">{lead[2]}</p>
+            <div className="mt-2 grid grid-cols-3 gap-2 text-center">{[data.home_team,lead[1],data.away_team].map((name,i)=>
+              <div key={i} className="min-w-0 break-words text-xs"><bdi>{name}</bdi><strong className="block text-base tabular-nums">{outcomes[i].toLocaleString(i18n.language,{maximumFractionDigits:1})} %</strong></div>)}</div>
+          </div>}
+          <div className="mt-3 flex flex-wrap gap-2 text-xs font-bold"><a className="rounded-lg border px-3 py-2 text-orange-700" href="#match-analysis">{i18n.t("Analyse du match")}</a><a className="rounded-lg border px-3 py-2 text-orange-700" href="#match-statistics">{i18n.t("Statistiques")}</a><Link className="rounded-lg border px-3 py-2 text-orange-700" to="/app/explorer?tab=community">{i18n.t("Communauté")}</Link></div></section>}
         <div className="wp-detail-grid"><aside className="wp-detail-pick scroll-mt-24" id="match-prediction">
 
         {!locked && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary" data-overview-mode={overview.mode}>

@@ -68,3 +68,33 @@ class RecentFormTests(unittest.TestCase):
             self.assertIsNone(engine._verified_recent_score_grid(self.match,{},self.now))
             stats['history_home']=stats['history_home'][:4]
             self.assertIsNone(engine._verified_recent_score_grid(match,{},self.now))
+
+    def test_outcomes_and_team_lines(self):
+        with patch.object(engine,'lookup_real_stats',return_value=self.stats()):
+            model=engine._independent_football_markets(self.match,{'pick':'unchanged'}, {})['multi_market']
+        self.assertAlmostEqual(sum(model['outcomes_1x2']),100,delta=.02)
+        grid=[(2,0,.3),(0,1,.5),(1,1,.2)]
+        def mass(key,raw,line,team=None):
+            return engine._score_market_mass(grid,key,raw,line,team,'A','B')
+        self.assertAlmostEqual(mass('spreads','A',-1.5)['win'],.3)
+        self.assertAlmostEqual(mass('spreads','B',1.5)['win'],.7)
+        self.assertAlmostEqual(mass('team_totals','Over',.5,'B')['win'],.7)
+        self.assertAlmostEqual(mass('team_totals','Over',1,'A')['push'],.2)
+        self.assertIsNone(mass('spreads','A',.25))
+
+    def test_exhaustive_score_contracts(self):
+        for h in range(9):
+            for a in range(9):
+                grid=[(h,a,1.)]
+                def settle(market,raw,line,team=None):
+                    r=engine._score_market_mass(grid,market,raw,line,team,'A','B')
+                    self.assertEqual(sum(r.values()),1)
+                    return max(r,key=r.get)
+                for side,scored,against in [('A',h,a),('B',a,h)]:
+                    for line in (-1.5,-.5,0,.5,1.5):
+                        margin=scored+line-against
+                        self.assertEqual(settle('spreads',side,line),'win' if margin>0 else 'loss' if margin<0 else 'push')
+                    for line in (.5,1,1.5,2.5):
+                        for direction in ('Over','Under'):
+                            expected='push' if scored==line else 'win' if (scored>line)==(direction=='Over') else 'loss'
+                            self.assertEqual(settle('team_totals',direction,line,side),expected)
