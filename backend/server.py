@@ -13641,6 +13641,16 @@ async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_
         _annotate_alternative_results(prediction,confirmed_result)
     manifest = await _discovery_manifest(snapshot) if not paid else {}
     prediction = _discovery_prediction(prediction,manifest,paid=paid)
+    if paid and not archived_entry and not prediction.get("locked") and prediction.get("multi_market"):
+        try:
+            from ranking_evaluation import multisport_trial
+            trial = multisport_trial(match, prediction, datetime.now(timezone.utc))
+            if trial:
+                prediction["line_comparison"] = {
+                    "examined":trial["compared_lines"], "captured_at":trial["captured_at"],
+                    "ranked":trial["ranked"][:12], "experimental":True}
+        except Exception as exc:
+            logging.getLogger("winpulse.stats").warning("Market comparison skipped (%s)", type(exc).__name__)
     outer = match if paid or not prediction.get("locked") else _discovery_metadata(match)
     return _merge_match_prediction(outer,prediction)
 

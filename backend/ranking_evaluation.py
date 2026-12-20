@@ -277,3 +277,86 @@ async def premier_league_archive_report(db, start, end):
         },
         "automatic_promotion": False,
     }
+
+
+def multisport_trial(match, prediction, now):
+    """Experimental comparison only. Compare like-for-like lines, never fill empty ranks."""
+    from prediction_engine import (_fresh_football_quotes, _quoted_market_candidates,
+                                   _canonical_market_key, _SUPPORTED_QUOTED_MARKETS, _filtered_bookmakers)
+    kickoff = _hybrid_dt(match.get("commence_time"))
+    if not kickoff or now >= kickoff or not match.get("id") or any(
+            x.get(k) for x in (match, prediction) for k in ("is_live", "is_finished")):
+        return None
+    home, away = match.get("home_team"), match.get("away_team")
+    if not home or not away or home == away:
+        return None
+    sport = str(match.get("sport_key") or "")
+    model = prediction.get("multi_market") or {}
+    if model.get("limited_sample") or (model.get("recent_evidence") or {}).get("cross_competition"):
+        return None
+    families = {"soccer": "football", "basketball": "basketball", "icehockey": "hockey",
+                "americanfootball": "american_football", "baseball": "baseball", "tennis": "tennis"}
+    family = families.get(sport.split("_")[0])
+    if not family or model.get("metric_family", family) != family:
+        return None
+    allowed = {"h2h", "spreads", "totals", "team_totals"}
+    sources = {"observed_score_scenarios_pilot"}
+    if family == "football":
+        allowed |= {"draw_no_bet", "double_chance", "btts"}
+        sources = {"recent_form_pilot", "dixon_coles_pilot"}
+    elif family == "tennis":
+        allowed, sources = {"h2h"}, {"observed_tennis_form_pilot"}
+    elif family == "american_football":
+        allowed.remove("h2h")
+    books = _fresh_football_quotes({**match, "bookmakers": _filtered_bookmakers(match)}, now)
+    # Enforce the trial's shorter freshness window for every contributing price.
+    for b in books:
+        for m in b["markets"]:
+            def recent(o):
+                at = _hybrid_dt(o.get("_quote_updated_at", m.get("last_update") or b.get("last_update")))
+                return at and 0 <= (now-at).total_seconds() <= MAX_QUOTE_AGE
+            m["outcomes"] = [o for o in m["outcomes"] if recent(o)]
+    received = {_canonical_market_key(m["key"]) for b in match.get("bookmakers", [])
+                for m in b.get("markets", []) if m.get("key")}
+    def contract(r):
+        return r.get("market"), r.get("pick_raw"), r.get("pick_point"), r.get("team")
+    # Football 1X2 requires the draw in each operator's complete market.
+    if family == "football":
+        for b in books:
+            b["markets"] = [m for m in b["markets"] if m.get("key") != "h2h" or
+                {o.get("name") for o in m["outcomes"]} == {home,away,"Draw"}]
+    prices = {contract(q):q for market in sorted(received & allowed & set(_SUPPORTED_QUOTED_MARKETS))
+              for q in _quoted_market_candidates(market, books, home, away, sport_key=sport)}
+    ranked, checked, conflict = {}, {}, set()
+    for r in (model.get("analysis") or []) + (prediction.get("markets") or []) + (model.get("choices") or []):
+        key = contract(r)
+        q = prices.get(key)
+        if not q or r.get("synthetic") or r.get("probability_source") not in sources:
+            continue
+        if (_number(r.get("evidence_team_games")) or 0) < 6:
+            continue
+        probs = _probabilities(r)
+        if not probs or probs[1] >= 100:
+            continue
+        if key in checked and checked[key] != probs:
+            conflict.add(key)
+        checked[key] = probs
+        win,push = probs
+        # Compare conditional probabilities only on equivalent refund rules.
+        implied = q["model_probability"]
+        if abs(100*win/(100-push) - implied) > 20:
+            continue
+        candidate = dict(q, estimated_win_probability=win, push_probability=push,
+                         probability_source=r["probability_source"], probability_basis="unconditional")
+        frozen = select_candidate([candidate], match, now)
+        if frozen:
+            frozen["market_probability"] = round(implied*(100-push)/100, 2)
+            ranked[key] = frozen
+    ordered = sorted((v for k,v in ranked.items() if k not in conflict),
+                     key=lambda v:(-v["estimated_win_probability"],-v["num_books"],str(contract(v))))
+    return {"match_id":match["id"], "sport_key":sport, "captured_at":now.isoformat(),
+            "commence_time":kickoff.isoformat(), "received":sorted(received),
+            "unsupported":sorted(received-allowed), "quoted_lines":len(prices),
+            "compared_lines":len(checked), "conflicting_lines":len(conflict),
+            "ranked":ordered, "selection":ordered[0] if ordered else None,
+            "evaluation_only":True}

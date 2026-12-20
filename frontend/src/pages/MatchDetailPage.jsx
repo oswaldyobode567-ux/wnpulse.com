@@ -194,7 +194,7 @@ export default function MatchDetailPage() {
   const showMarketBoard = !locked || (p.locked === false && Array.isArray(p.multi_market?.analysis) && p.multi_market.analysis.length > 0);
   const model = p.multi_market;
   const outcomes = model?.outcomes_1x2;
-  const beforeKickoff = Date.parse(data.commence_time) > Date.now();
+  const beforeKickoff = !data.is_live && !data.is_finished && Date.parse(data.commence_time) > Date.now();
   const showOutcomes = beforeKickoff && !locked && Array.isArray(outcomes) && outcomes.length === 3 &&
     outcomes.every(n => Number.isFinite(n) && n >= 0 && n <= 100) &&
     Math.abs(outcomes.reduce((a,b)=>a+b,0)-100) < 0.02;
@@ -258,6 +258,7 @@ export default function MatchDetailPage() {
               <div key={i} className="min-w-0 break-words text-xs"><bdi>{name}</bdi><strong className="block text-base tabular-nums">{outcomes[i].toLocaleString(i18n.language,{maximumFractionDigits:1})} %</strong></div>)}</div>
           </div>}
           <div className="mt-3 flex flex-wrap gap-2 text-xs font-bold"><a className="rounded-lg border px-3 py-2 text-orange-700" href="#match-analysis">{i18n.t("Analyse du match")}</a><a className="rounded-lg border px-3 py-2 text-orange-700" href="#match-statistics">{i18n.t("Statistiques")}</a><Link className="rounded-lg border px-3 py-2 text-orange-700" to="/app/explorer?tab=community">{i18n.t("Communauté")}</Link></div></section>}
+        {beforeKickoff && !locked && p.line_comparison && <LineComparison report={p.line_comparison} i18n={i18n}/>}
         <div className="wp-detail-grid"><aside className="wp-detail-pick scroll-mt-24" id="match-prediction">
 
         {!locked && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary" data-overview-mode={overview.mode}>
@@ -883,5 +884,38 @@ function ModelPrices({match,language}) {
     <h2 className="font-bold">{title}</h2><p className="mb-2 text-xs text-slate-600">{warning}</p>
     {top.map(render)}
     {!!others.length && <details><summary className="cursor-pointer text-sm font-bold">{more} ({others.length})</summary><div className="max-h-80 overflow-auto">{others.map(render)}</div></details>}
+  </section>;
+}
+
+
+const comparisonText = {
+  fr:["Comparaison des cotes","Estimations expérimentales · paris individuels","Aucune offre ne remplit les critères.","Modèle","Marché hors marge","Cote","offres comparées","Voir les autres offres"],
+  en:["Odds comparison","Experimental estimates · single bets","No offer meets the criteria.","Model","Market without margin","Odds","offers compared","More offers"],
+  es:["Comparación de cuotas","Estimaciones experimentales · apuestas individuales","Ninguna oferta cumple los criterios.","Modelo","Mercado sin margen","Cuota","ofertas comparadas","Más ofertas"],
+  pt:["Comparação de odds","Estimativas experimentais · apostas simples","Nenhuma oferta cumpre os critérios.","Modelo","Mercado sem margem","Odd","ofertas comparadas","Mais ofertas"],
+  de:["Quotenvergleich","Experimentelle Schätzungen · Einzelwetten","Kein Angebot erfüllt die Kriterien.","Modell","Markt ohne Marge","Quote","verglichene Angebote","Weitere Angebote"],
+  ar:["مقارنة الأسعار","تقديرات تجريبية · رهانات فردية","لا يوجد عرض يستوفي المعايير.","النموذج","السوق دون هامش","السعر","عروض تمت مقارنتها","المزيد"]
+};
+
+function LineComparison({report,i18n}) {
+  const w=comparisonText[i18n.language] || comparisonText.en;
+  const rows=report.ranked.filter(r=>Date.now()-Date.parse(r.quote_updated_at)<=5400000);
+  const number=v=>v.toLocaleString(i18n.language,{maximumFractionDigits:2});
+  const line=(r,i)=><div key={i} className="border-t border-slate-200 py-3">
+    <div className="flex flex-wrap items-baseline justify-between gap-2">
+      <strong className="break-words text-sm text-slate-900">{i18n.bet(r.pick)}</strong>
+      <span className="text-xs text-slate-500">{r.best_bookmaker} · {i18n.formatPattern(r.quote_updated_at,"DD/MM HH:mm")}</span>
+    </div>
+    <dl className="mt-2 grid grid-cols-3 gap-2 text-center">
+      {[[w[3],number(r.estimated_win_probability)+" %"],[w[4],number(r.market_probability)+" %"],[w[5],number(r.pick_odds)]].map(([label,value])=>
+        <div key={label}><dt className="text-xs text-slate-600">{label}</dt><dd className="font-bold tabular-nums text-slate-900">{value}</dd></div>)}
+    </dl>
+  </div>;
+  return <section className="mb-5 border-y border-slate-200 bg-white px-4 py-3" data-testid="line-comparison">
+    <h2 className="font-bold text-slate-900">{w[0]}</h2>
+    <p className="mb-3 text-xs leading-5 text-slate-600">{w[1]} · {report.examined} {w[6]}</p>
+    {!rows.length && <p className="text-sm text-slate-700">{w[2]}</p>}
+    {rows.slice(0,3).map(line)}
+    {rows.length>3 && <details><summary className="cursor-pointer py-2 text-sm font-bold text-orange-700">{w[7]} ({rows.length-3})</summary>{rows.slice(3).map(line)}</details>}
   </section>;
 }

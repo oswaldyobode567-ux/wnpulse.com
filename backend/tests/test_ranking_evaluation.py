@@ -107,3 +107,75 @@ class RankingEvaluationTests(unittest.TestCase):
             self.assertEqual(outcome["baseline"]["result"], "won")
             self.assertIsNone(outcome["challenger"])
             self.assertIsNone(ns["_model_comparison_outcome"](record, {**score, "completed": False}))
+
+class MultisportTrialTests(unittest.TestCase):
+    def setUp(self):
+        modules=patch.dict(sys.modules, {"prediction_engine":prediction_engine})
+        modules.start()
+        self.addCleanup(modules.stop)
+        from ranking_evaluation import multisport_trial
+        self.now=datetime.now(timezone.utc)
+        self.match=dict(id="demo",sport_key="basketball_test",home_team="Alpha",away_team="Beta",
+                        commence_time=(self.now+timedelta(hours=1)).isoformat())
+        markets=[{"key":"spreads","outcomes":[dict(name="Alpha",point=1.5,price=1.6),dict(name="Beta",point=-1.5,price=2.3)]},
+                 {"key":"totals","outcomes":[dict(name="Over",point=195.5,price=1.6),dict(name="Under",point=195.5,price=2.3)]},
+                 {"key":"h2h","outcomes":[dict(name="Alpha",price=1.6),dict(name="Beta",price=2.3)]}]
+        self.match["bookmakers"]=[dict(key=str(i),last_update=self.now.isoformat(),markets=markets) for i in range(3)]
+        self.first=dict(market="spreads",pick_raw="Alpha",pick_point=1.5,estimated_win_probability=69,
+                        push_probability=0,evidence_team_games=12,probability_source="observed_score_scenarios_pilot")
+        self.second=dict(self.first,market="totals",pick_raw="Over",pick_point=195.5,estimated_win_probability=73)
+        self.run_trial=lambda *rows:multisport_trial(self.match,{"multi_market":{"analysis":list(rows)}},self.now)
+
+    def test_compare_and_decline(self):
+        self.assertEqual(self.run_trial(self.first,self.second)["selection"]["market"],"totals")
+        for value in (45,99):
+            self.assertIsNone(self.run_trial(dict(self.first,estimated_win_probability=value))["selection"])
+        self.assertIsNone(self.run_trial(self.first,dict(self.first,estimated_win_probability=74))["selection"])
+        self.assertIsNone(self.run_trial(dict(self.first,pick_point=-1.5))["selection"])
+        self.match["bookmakers"][0]["last_update"]=(self.now-timedelta(hours=2)).isoformat()
+        self.assertIsNone(self.run_trial(self.first)["selection"])
+
+    def test_tennis_does_not_infer_games_from_sets(self):
+        self.match["sport_key"]="tennis_atp"
+        row=dict(self.first,probability_source="observed_tennis_form_pilot")
+        trial=self.run_trial(row,dict(row,market="h2h",pick_point=None))
+        self.assertEqual([r["market"] for r in trial["ranked"]],["h2h"])
+        self.assertEqual(trial["unsupported"],["spreads","totals"])
+
+    def test_football_large_loss_and_kickoff(self):
+        self.match["sport_key"]="soccer_test"
+        row=dict(self.first,probability_source="recent_form_pilot")
+        trial=self.run_trial(row)
+        self.assertEqual(prediction_engine.settle_comparison_candidate(trial["selection"],0,4,"Alpha","Beta")["result"],"lost")
+        self.match["commence_time"]=self.now.isoformat()
+        self.assertIsNone(self.run_trial(row))
+
+    def test_duplicates_and_stale_quotes(self):
+        books=self.match["bookmakers"]
+        books[2]["key"]=books[1]["key"]
+        self.assertIsNone(self.run_trial(self.first)["selection"])
+        books[2]["key"]="new"
+        books[2]["last_update"]=(self.now-timedelta(minutes=91)).isoformat()
+        self.assertIsNone(self.run_trial(self.first)["selection"])
+        books[2]["last_update"]=(self.now-timedelta(minutes=89)).isoformat()
+        self.assertEqual(self.run_trial(self.first)["selection"]["num_books"],3)
+
+    def test_seven_football_markets(self):
+        self.match["sport_key"]="soccer_test"
+        markets=self.match["bookmakers"][0]["markets"]
+        markets[2]["outcomes"].append(dict(name="Draw",price=5.0))
+        for key,names in [("double_chance",["1X","X2","12"]),("btts",["Yes","No"]),
+                          ("draw_no_bet",["Alpha","Beta"]),("team_totals",["Over","Under"])]:
+            extra={"point":1.5,"description":"Alpha"} if key=="team_totals" else {}
+            markets.append(dict(key=key,outcomes=[dict(name=n,price=1.6 if i==0 else 2.3,**extra)
+                                                  for i,n in enumerate(names)]))
+        rows=[]
+        for m in markets:
+            o=m["outcomes"][0]
+            rows.append(dict(self.first,market=m["key"],pick_raw=o["name"],pick_point=o.get("point"),
+                             team=o.get("description"),probability_source="recent_form_pilot",
+                             push_probability=5 if m["key"]=="draw_no_bet" else 0))
+        trial=self.run_trial(*rows)
+        self.assertEqual(trial["compared_lines"],7)
+        self.assertEqual({r["market"] for r in trial["ranked"]},{m["key"] for m in markets})
+        self.assertIsNone(self.run_trial(dict(rows[-1],team="Beta"))["selection"])
