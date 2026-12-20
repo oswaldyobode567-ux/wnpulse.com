@@ -1,3 +1,4 @@
+import { localizeReport } from "@/lib/localizeReport";
 import { useLanguage } from "@/components/AppLayout";
 /**
  * BlogPage — SEO-optimized blog index for WinPulse.
@@ -16,7 +17,8 @@ import { Activity, Calendar, Clock, ArrowRight, Sparkles, BookOpen } from "lucid
 
 
 export default function BlogPage() {
-  const { t, locale, formatNumber } = useLanguage();
+  const context = useLanguage();
+  const { t, locale, formatNumber } = context;
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -55,9 +57,9 @@ export default function BlogPage() {
   }, [retry]);
   const normalize = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const isNews = p => Boolean(p.kind === "news_link" || p.auto_generated || ["Actualités", "Mercato", "Déclarations"].includes(p.category));
-  const sectionPosts = posts.filter(p => edition === "tous" || (edition === "actualites" ? isNews(p) : !isNews(p)));
+  const sectionPosts = posts.map(p => localizeReport(p, context)).filter(p => edition === "tous" || (edition === "actualites" ? isNews(p) : !isNews(p)));
   const categories = ["Tous", ...new Set(sectionPosts.map(p => p.sport || p.category || "Guides"))];
-  const filtered = sectionPosts.filter(p => (category === "Tous" || (p.sport || p.category || "Guides") === category) && normalize([p.title,p.excerpt,p.sport,p.category,p.source_name,...(Array.isArray(p.tags)?p.tags:[])].join(" ")).includes(normalize(query)));
+  const filtered = sectionPosts.filter(p => (category === "Tous" || (p.sport || p.category || "Guides") === category) && normalize([p.title,p.excerpt,p.sport,p.category,t(p.sport || p.category || "Guides"),p.source_name,...(Array.isArray(p.tags)?p.tags:[])].join(" ")).includes(normalize(query)));
   const featured = filtered[0];
   const rest = filtered.slice(1);
   return (

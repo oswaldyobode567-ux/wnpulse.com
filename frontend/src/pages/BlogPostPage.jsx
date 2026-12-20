@@ -1,3 +1,4 @@
+import { localizeReport } from "@/lib/localizeReport";
 import { useLanguage } from "@/components/AppLayout";
 /**
  * BlogPostPage — individual article with SEO meta tags, JSON-LD structured data, and share buttons.
@@ -165,7 +166,8 @@ function renderMarkdown(md) {
 }
 
 export default function BlogPostPage() {
-  const { t, locale, formatNumber } = useLanguage();
+  const context = useLanguage();
+  const { t, locale, formatNumber } = context;
   const { slug } = useParams();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
@@ -183,7 +185,7 @@ export default function BlogPostPage() {
     return () => { active = false; };
   }, [slug, retry]);
 
-  const post = data?.post;
+  const post = localizeReport(data?.post, context);
   const canonical = `https://www.wnpulse.com/blog/${encodeURIComponent(slug)}`;
   const pressLink = isPressLink(post);
   const image = safeBlogUrl(post?.cover);
@@ -203,7 +205,7 @@ export default function BlogPostPage() {
     },
     "mainEntityOfPage": { "@type": "WebPage", "@id": canonical },
     "articleSection": post.tags?.[0] || "Paris sportifs",
-    "inLanguage": "fr",
+    "inLanguage": post.kind === "daily_report" ? context.language : "fr",
   } : null;
 
   useBlogSeo({
@@ -324,7 +326,7 @@ export default function BlogPostPage() {
           <div className="mt-14">
             <h3 className="font-heading text-xl font-extrabold text-slate-900 mb-5">{t("Articles liés")}</h3>
             <div className="grid sm:grid-cols-3 gap-4">
-              {data.related.map((r) => (
+              {data.related.map(r => localizeReport(r, context)).map((r) => (
                 <Link key={r.slug} to={`/blog/${r.slug}`} className="group">
                   <Card className="h-full overflow-hidden hover:shadow-lg transition-shadow">
                     <div className="aspect-[16/10] bg-slate-100 overflow-hidden">
