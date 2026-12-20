@@ -248,7 +248,7 @@ export default function ProfilePage() {
                   <h2 className="font-heading text-2xl font-extrabold text-slate-900">{i18n.tx(access.label)}</h2>
                   {i18n.tx(subscriptionLoading && <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-500"><Loader2 className="h-3.5 w-3.5 animate-spin" />{i18n.t("V\xE9rification de votre abonnement\u2026")}</p>)}
                   {i18n.tx(access.kind === "admin" && <p className="mt-2 text-sm text-slate-600">{i18n.t("Les fonctionnalit\xE9s Pro sont accessibles avec vos droits administrateur.")}</p>)}
-                  {i18n.tx(access.kind === "pro" && <p className="mt-2 text-sm text-slate-600">{i18n.tx(access.expiry ? <>Accès valable jusqu’au <strong>{i18n.tx(formatDate(i18n, access.expiry))}</strong>.</> : "Date d’expiration non renseignée.")}</p>)}
+                  {i18n.tx(access.kind === "pro" && <p className="mt-2 text-sm text-slate-600">{i18n.tx(access.expiry ? <>{({"fr":"Accès valable jusqu’au","en":"Access valid until","es":"Acceso válido hasta el","pt":"Acesso válido até","de":"Zugang gültig bis","ar":"الوصول متاح حتى"})[i18n.language] || "Accès valable jusqu’au"} <strong>{i18n.tx(formatDate(i18n, access.expiry))}</strong>.</> : "Date d’expiration non renseignée.")}</p>)}
                   {i18n.tx(access.daysLeft !== null && <Badge className="mt-2 border-orange-200 bg-orange-50 text-orange-700">{i18n.rich("{{v0}} jour{{v1}} restant{{v2}}", {
                     v0: i18n.tx(access.daysLeft),
                     v1: i18n.tx(access.daysLeft > 1 ? "s" : ""),

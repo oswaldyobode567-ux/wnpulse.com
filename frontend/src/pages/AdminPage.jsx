@@ -52,12 +52,159 @@ function useAdminData(path, enabled = true) {
   return { data: current?.data, loading: enabled && !current, error: Boolean(current?.error), reload };
 }
 
+const ADMIN_TEXT = {
+  "Panneau admin": ["Admin panel", "Panel de administración", "Painel de administração", "Verwaltung", "لوحة الإدارة"],
+  "Validation paiements · utilisateurs · contacts WhatsApp": ["Payment approvals · users · WhatsApp contacts", "Validación de pagos · usuarios · contactos de WhatsApp", "Validação de pagamentos · utilizadores · contactos WhatsApp", "Zahlungsfreigaben · Nutzer · WhatsApp-Kontakte", "التحقق من المدفوعات · المستخدمون · جهات اتصال واتساب"],
+  "Pilotage": ["Overview", "Resumen", "Visão geral", "Übersicht", "نظرة عامة"],
+  "Parcours visiteurs": ["Visitor journey", "Recorrido de visitantes", "Percurso dos visitantes", "Besucherverlauf", "مسار الزوار"],
+  "Comparatif des pronostics": ["Prediction comparison", "Comparación de pronósticos", "Comparação de prognósticos", "Tippvergleich", "مقارنة التوقعات"],
+  "Paiements": ["Payments", "Pagos", "Pagamentos", "Zahlungen", "المدفوعات"],
+  "Utilisateurs": ["Users", "Usuarios", "Utilizadores", "Nutzer", "المستخدمون"],
+  "Contacts WhatsApp": ["WhatsApp contacts", "Contactos de WhatsApp", "Contactos WhatsApp", "WhatsApp-Kontakte", "جهات اتصال واتساب"],
+  "Envoi emails": ["Send emails", "Enviar correos", "Enviar e-mails", "E-Mail-Versand", "إرسال البريد الإلكتروني"],
+  "Suiveur 7h": ["7 am update", "Informe de las 7 h", "Resumo das 7h", "7-Uhr-Bericht", "تقرير السابعة صباحًا"],
+  "Demandes d’abonnement": ["Subscription requests", "Solicitudes de suscripción", "Pedidos de assinatura", "Abo-Anfragen", "طلبات الاشتراك"],
+  "Confirmés": ["Confirmed", "Confirmados", "Confirmados", "Bestätigt", "المؤكدة"],
+  "Rejetés": ["Rejected", "Rechazados", "Rejeitados", "Abgelehnt", "المرفوضة"],
+  "Chiffres clés indisponibles.": ["Key figures unavailable.", "Indicadores no disponibles.", "Indicadores indisponíveis.", "Kennzahlen nicht verfügbar.", "المؤشرات غير متاحة."],
+  "Paiements en attente": ["Pending payments", "Pagos pendientes", "Pagamentos pendentes", "Offene Zahlungen", "مدفوعات معلّقة"],
+  "Paiements validés": ["Approved payments", "Pagos validados", "Pagamentos validados", "Bestätigte Zahlungen", "مدفوعات معتمدة"],
+  "Matchs en cache": ["Cached matches", "Partidos en caché", "Jogos em cache", "Spiele im Cache", "المباريات المخزّنة مؤقتًا"],
+  "Paiements indisponibles.": ["Payments unavailable.", "Pagos no disponibles.", "Pagamentos indisponíveis.", "Zahlungen nicht verfügbar.", "المدفوعات غير متاحة."],
+  "Utilisateurs indisponibles.": ["Users unavailable.", "Usuarios no disponibles.", "Utilizadores indisponíveis.", "Nutzer nicht verfügbar.", "المستخدمون غير متاحين."],
+  "Aucun paiement": ["No payments", "No hay pagos", "Sem pagamentos", "Keine Zahlungen", "لا توجد مدفوعات"],
+  "Aperçu WhatsApp indisponible.": ["WhatsApp preview unavailable.", "Vista previa de WhatsApp no disponible.", "Pré-visualização do WhatsApp indisponível.", "WhatsApp-Vorschau nicht verfügbar.", "معاينة واتساب غير متاحة."],
+  "Date locale": ["Local date", "Fecha local", "Data local", "Lokales Datum", "التاريخ المحلي"],
+  "Abonnés actifs": ["Active subscribers", "Suscriptores activos", "Assinantes ativos", "Aktive Abonnenten", "المشتركون النشطون"],
+  "Cote du jour": ["Today’s odds", "Cuota del día", "Cota do dia", "Tagesquote", "معامل اليوم"],
+  "Picks": ["Picks", "Selecciones", "Seleções", "Tipps", "الاختيارات"],
+  "Envoyer les picks du jour aux abonnés": ["Email today’s picks to subscribers", "Enviar las selecciones de hoy a los suscriptores", "Enviar as seleções de hoje aos assinantes", "Heutige Tipps an Abonnenten senden", "إرسال اختيارات اليوم للمشتركين"],
+  "Type de combiné": ["Accumulator type", "Tipo de combinada", "Tipo de múltipla", "Kombiart", "نوع الرهان المركّب"],
+  "Sécurité (3 picks)": ["Cautious (3 picks)", "Prudente (3 selecciones)", "Prudente (3 seleções)", "Vorsichtig (3 Tipps)", "حذر (3 اختيارات)"],
+  "Équilibre (4 picks)": ["Balanced (4 picks)", "Equilibrada (4 selecciones)", "Equilibrada (4 seleções)", "Ausgewogen (4 Tipps)", "متوازن (4 اختيارات)"],
+  "Jackpot (5 picks)": ["Jackpot (5 picks)", "Jackpot (5 selecciones)", "Jackpot (5 seleções)", "Jackpot (5 Tipps)", "الجائزة الكبرى (5 اختيارات)"],
+  "Pari de la semaine — Vendredi": ["Weekly pick — Friday", "Apuesta semanal — viernes", "Aposta semanal — sexta-feira", "Wochentipp — Freitag", "اختيار الأسبوع — الجمعة"],
+  "Suiveur automatique — 7h Bénin": ["Automatic update — 7 am in Benin", "Informe automático — 7 h de Benín", "Resumo automático — 7h no Benim", "Automatischer Bericht — 7 Uhr in Benin", "تقرير تلقائي — السابعة صباحًا بتوقيت بنين"],
+  "Message WhatsApp à blaster": ["WhatsApp broadcast message", "Mensaje de difusión de WhatsApp", "Mensagem de difusão no WhatsApp", "WhatsApp-Rundnachricht", "رسالة بث واتساب"],
+  "Numéros des inscrits, autorisations de contact et invitations à ta communauté.": ["Registered numbers, contact permissions and community invitations.", "Números registrados, permisos de contacto e invitaciones a la comunidad.", "Números registados, permissões de contacto e convites para a comunidade.", "Registrierte Nummern, Einwilligungen und Einladungen zur Community.", "أرقام المسجّلين وأذونات التواصل ودعوات المجتمع."],
+  "Tous les contacts": ["All contacts", "Todos los contactos", "Todos os contactos", "Alle Kontakte", "كل جهات الاتصال"],
+  "Tous les inscrits": ["All registered users", "Todos los registrados", "Todos os inscritos", "Alle registrierten Nutzer", "كل المسجّلين"],
+  "Contact autorisé": ["Contact allowed", "Contacto autorizado", "Contacto autorizado", "Kontakt erlaubt", "التواصل مسموح"],
+  "Contact non autorisé": ["Contact not allowed", "Contacto no autorizado", "Contacto não autorizado", "Kontakt nicht erlaubt", "التواصل غير مسموح"],
+  "Numéro absent ou invalide": ["Missing or invalid number", "Número ausente o no válido", "Número ausente ou inválido", "Nummer fehlt oder ist ungültig", "رقم مفقود أو غير صالح"],
+  "Rechercher": ["Search", "Buscar", "Pesquisar", "Suchen", "بحث"],
+  "Utilisateur": ["User", "Usuario", "Utilizador", "Nutzer", "المستخدم"],
+  "Autorisation": ["Permission", "Permiso", "Permissão", "Einwilligung", "الإذن"],
+  "Actions": ["Actions", "Acciones", "Ações", "Aktionen", "الإجراءات"],
+  "Contacter / inviter": ["Contact / invite", "Contactar / invitar", "Contactar / convidar", "Kontaktieren / einladen", "تواصل أو دعوة"],
+  "Aucun inscrit ne correspond à ces critères.": ["No users match these filters.", "Ningún usuario cumple estos criterios.", "Nenhum utilizador corresponde aos critérios.", "Keine passenden Nutzer gefunden.", "لا يطابق أي مستخدم هذه المعايير."],
+  "Liste de contacts": ["Contact list", "Lista de contactos", "Lista de contactos", "Kontaktliste", "قائمة جهات الاتصال"],
+  "Nom, email ou numéro": ["Name, email or number", "Nombre, correo o número", "Nome, e-mail ou número", "Name, E-Mail oder Nummer", "الاسم أو البريد أو الرقم"],
+  "Non renseigné": ["Not provided", "Sin indicar", "Não indicado", "Nicht angegeben", "غير مسجّل"],
+  "Aucune autorisation active": ["No active consent", "Sin autorización activa", "Sem autorização ativa", "Keine aktive Einwilligung", "لا يوجد إذن سارٍ"],
+  "Sans nom": ["No name", "Sin nombre", "Sem nome", "Ohne Namen", "بلا اسم"],
+  "Chargement des contacts…": ["Loading contacts…", "Cargando contactos…", "A carregar contactos…", "Kontakte werden geladen…", "جارٍ تحميل جهات الاتصال…"],
+  "Exporter les contacts autorisés": ["Export opted-in contacts", "Exportar contactos autorizados", "Exportar contactos autorizados", "Kontakte mit Einwilligung exportieren", "تصدير جهات الاتصال المصرّح بها"],
+  "Message à préparer dans WhatsApp": ["Draft WhatsApp message", "Borrador de WhatsApp", "Rascunho do WhatsApp", "WhatsApp-Entwurf", "مسودة رسالة واتساب"],
+  "Message WhatsApp à préparer": ["WhatsApp draft", "Borrador de WhatsApp", "Rascunho do WhatsApp", "WhatsApp-Entwurf", "مسودة واتساب"],
+  "Contact WhatsApp autorisé": ["WhatsApp contact allowed", "Contacto por WhatsApp autorizado", "Contacto WhatsApp autorizado", "WhatsApp-Kontakt erlaubt", "التواصل عبر واتساب مسموح"],
+  "Contact WhatsApp non autorisé ou absent": ["WhatsApp contact not allowed or unavailable", "WhatsApp no autorizado o no disponible", "WhatsApp não autorizado ou indisponível", "WhatsApp-Kontakt nicht erlaubt oder nicht verfügbar", "التواصل عبر واتساب غير مسموح أو غير متاح"],
+  "Virement attendu": ["Awaiting transfer", "Esperando transferencia", "A aguardar transferência", "Überweisung ausstehend", "بانتظار التحويل"],
+  "Paiement déclaré à vérifier sur le compte bancaire": ["Reported payment awaiting bank account verification", "Pago declarado pendiente de verificar en la cuenta bancaria", "Pagamento comunicado por verificar na conta bancária", "Gemeldete Zahlung auf dem Bankkonto prüfen", "دفعة مُبلّغ عنها تتطلب التحقق في الحساب المصرفي"],
+  "Envoyer aux abonnés Pro/Elite": ["Send to Pro/Elite subscribers", "Enviar a suscriptores Pro/Elite", "Enviar aos assinantes Pro/Elite", "An Pro/Elite-Abonnenten senden", "إرسال لمشتركي Pro/Elite"],
+  "Test email (à moi)": ["Send test email to myself", "Enviarme un correo de prueba", "Enviar-me um e-mail de teste", "Testmail an mich senden", "إرسال رسالة اختبار لي"],
+  "Envoyer le pari de la semaine aux Free": ["Send the weekly pick to free users", "Enviar la apuesta semanal a usuarios gratuitos", "Enviar a aposta semanal aos utilizadores gratuitos", "Wochentipp an Free-Nutzer senden", "إرسال اختيار الأسبوع للمستخدمين المجانيين"],
+  "Aperçu (sans envoi)": ["Preview without sending", "Vista previa sin enviar", "Pré-visualizar sem enviar", "Vorschau ohne Versand", "معاينة دون إرسال"],
+  "Envoyer maintenant aux abonnés": ["Send to subscribers now", "Enviar ahora a los suscriptores", "Enviar agora aos assinantes", "Jetzt an Abonnenten senden", "إرسال الآن للمشتركين"],
+  "Rafraîchir": ["Refresh", "Actualizar", "Atualizar", "Aktualisieren", "تحديث"],
+  "Ouvrir WhatsApp": ["Open WhatsApp", "Abrir WhatsApp", "Abrir WhatsApp", "WhatsApp öffnen", "فتح واتساب"],
+  "Inscrit le": ["Registered on", "Registrado el", "Registado em", "Registriert am", "تاريخ التسجيل"],
+  "Accord le": ["Consent given on", "Aceptado el", "Consentimento em", "Zugestimmt am", "تاريخ الموافقة"],
+  "Retirée le": ["Withdrawn on", "Retirado el", "Retirado em", "Widerrufen am", "تاريخ السحب"],
+  "Transactions": ["Transactions", "Transacciones", "Transações", "Transaktionen", "المعاملات"],
+  "Tentatives": ["Attempts", "Intentos", "Tentativas", "Versuche", "المحاولات"],
+  "Dossiers": ["Cases", "Expedientes", "Processos", "Vorgänge", "الملفات"],
+  "Numéro copié.": ["Number copied.", "Número copiado.", "Número copiado.", "Nummer kopiert.", "تم نسخ الرقم."],
+  "La copie automatique est indisponible. Sélectionne et copie le numéro affiché.": ["Automatic copying is unavailable. Select and copy the displayed number.", "Copia automática no disponible. Selecciona y copia el número.", "Cópia automática indisponível. Seleciona e copia o número.", "Automatisches Kopieren nicht verfügbar. Markiere und kopiere die Nummer.", "النسخ التلقائي غير متاح. حدّد الرقم وانسخه."],
+  "Clients ayant une demande de paiement en attente, regroupés par compte. Les autorisations de contact sont les mêmes que dans la liste générale.": ["Pending payments grouped by account. The same contact permissions apply as in the main list.", "Pagos pendientes agrupados por cuenta. Se aplican los permisos de la lista general.", "Pagamentos pendentes por conta. Aplicam-se as permissões da lista geral.", "Offene Zahlungen je Konto. Es gelten dieselben Einwilligungen wie in der Gesamtliste.", "المدفوعات المعلقة حسب الحساب. تسري أذونات القائمة العامة نفسها."],
+  "Le bouton ouvre une conversation avec un brouillon. Tu décides de l’envoyer. Une invitation laisse la personne choisir de rejoindre le groupe.": ["The button opens a draft. You decide whether to send it. Recipients choose whether to join the group.", "El botón abre un borrador. Tú decides si enviarlo. La persona decide si se une al grupo.", "O botão abre um rascunho. Tu decides se o envias. A pessoa decide se entra no grupo.", "Der Button öffnet einen Entwurf. Du entscheidest über den Versand. Eingeladene entscheiden selbst über den Beitritt.", "يفتح الزر مسودة وتقرّر أنت إرسالها. يختار المدعو ما إذا كان سينضم للمجموعة."],
+  "L’export suit la recherche et l’onglet sélectionné. Il inclut uniquement les numéros ayant une autorisation active. Les anciens comptes sans numéro restent accessibles.": ["The export uses your search and selected tab. Only numbers with active consent are included. Accounts without a number remain accessible.", "Se exportan solo números autorizados según la búsqueda y la pestaña activa. Las cuentas sin número siguen accesibles.", "A exportação usa a pesquisa e o separador ativo. Só inclui números com autorização em vigor. As contas sem número continuam acessíveis.", "Der Export berücksichtigt Suche und Tab. Nur Nummern mit aktiver Einwilligung werden exportiert. Konten ohne Nummer bleiben zugänglich.", "يعتمد التصدير على البحث والتبويب ويشمل الأرقام ذات الإذن الساري فقط. تظل الحسابات بلا رقم متاحة."],
+  "Le classement sélectif à l’essai": ["Selective ranking test", "Prueba de clasificación selectiva", "Teste de classificação seletiva", "Test der selektiven Rangfolge", "اختبار الترتيب الانتقائي"],
+  "Chargement de la comparaison…": ["Loading comparison…", "Cargando comparación…", "A carregar comparação…", "Vergleich wird geladen…", "جارٍ تحميل المقارنة…"],
+  "Le rapport est temporairement indisponible.": ["Report temporarily unavailable.", "Informe no disponible temporalmente.", "Relatório temporariamente indisponível.", "Bericht vorübergehend nicht verfügbar.", "التقرير غير متاح مؤقتًا."],
+  "Le rapport est limité aux 10 000 observations les plus récentes.": ["Report limited to the latest 10,000 observations.", "Informe limitado a las últimas 10 000 observaciones.", "Relatório limitado às últimas 10 000 observações.", "Bericht auf die letzten 10.000 Beobachtungen beschränkt.", "التقرير يقتصر على آخر 10000 مشاهدة."],
+  "Par championnat · mêmes matchs joués": ["By league · same matches", "Por liga · mismos partidos", "Por liga · mesmos jogos", "Nach Liga · gleiche Spiele", "حسب الدوري · المباريات نفسها"],
+  "Autre test : modèle de scores indépendant": ["Independent score model test", "Prueba del modelo de marcadores independiente", "Teste do modelo de resultados independente", "Test des unabhängigen Ergebnismodells", "اختبار نموذج النتائج المستقل"],
+  "Test du classement par cote et probabilité": ["Odds and probability ranking test", "Prueba de clasificación por cuota y probabilidad", "Teste de classificação por cota e probabilidade", "Rangfolge nach Quote und Wahrscheinlichkeit im Test", "اختبار الترتيب حسب المعامل والاحتمال"],
+  "Qualité des données football": ["Football data quality", "Calidad de los datos de fútbol", "Qualidade dos dados de futebol", "Qualität der Fußballdaten", "جودة بيانات كرة القدم"],
+  "Matchs à venir · données du cache, aucun appel fournisseur supplémentaire.": ["Upcoming matches · cached data with no extra provider requests.", "Próximos partidos · datos en caché sin consultas adicionales.", "Próximos jogos · dados em cache sem pedidos adicionais.", "Kommende Spiele · Daten aus dem Cache ohne zusätzliche Anfragen.", "المباريات المقبلة · بيانات مخزّنة مؤقتًا دون طلبات إضافية."],
+  "Le catalogue est en cours de préparation. Réactualisez après son chargement.": ["Catalogue loading. Refresh when ready.", "Catálogo en preparación. Actualiza tras la carga.", "Catálogo em preparação. Atualiza após o carregamento.", "Katalog wird vorbereitet. Nach dem Laden aktualisieren.", "الكتالوج قيد الإعداد. حدّث بعد التحميل."],
+  "Consommation des fournisseurs": ["Provider usage", "Uso de proveedores", "Utilização dos fornecedores", "Anbieternutzung", "استهلاك المزوّدين"],
+  "Compteurs indisponibles.": ["Counters unavailable.", "Contadores no disponibles.", "Contadores indisponíveis.", "Zähler nicht verfügbar.", "العدادات غير متاحة."],
+  "Marchés de football par championnat": ["Football markets by league", "Mercados de fútbol por liga", "Mercados de futebol por liga", "Fußballmärkte nach Liga", "أسواق كرة القدم حسب الدوري"],
+  "Catalogue courant. Les totaux regroupent tous les seuils de buts.": ["Current catalogue. Totals include all goal lines.", "Catálogo actual. Los totales incluyen todas las líneas de goles.", "Catálogo atual. Os totais incluem todas as linhas de golos.", "Aktueller Katalog. Summen umfassen alle Torlinien.", "الكتالوج الحالي. تشمل المجاميع جميع حدود الأهداف."],
+  "Diagnostic indisponible.": ["Diagnostics unavailable.", "Diagnóstico no disponible.", "Diagnóstico indisponível.", "Diagnose nicht verfügbar.", "التشخيص غير متاح."],
+  "Aucun match couvert dans le catalogue courant.": ["No matches covered in the current catalogue.", "Ningún partido cubierto en el catálogo actual.", "Sem jogos cobertos no catálogo atual.", "Keine erfassten Spiele im aktuellen Katalog.", "لا توجد مباريات مشمولة في الكتالوج الحالي."],
+  "De la première visite à Pro": ["From first visit to Pro", "De la primera visita a Pro", "Da primeira visita ao Pro", "Vom ersten Besuch bis Pro", "من أول زيارة إلى Pro"],
+  "Mesures indisponibles pour le moment.": ["Metrics currently unavailable.", "Métricas no disponibles.", "Métricas indisponíveis.", "Messwerte derzeit nicht verfügbar.", "القياسات غير متاحة حاليًا."],
+  "Aucune visite mesurée sur cette période.": ["No visits measured in this period.", "Sin visitas medidas en este periodo.", "Sem visitas medidas neste período.", "Keine erfassten Besuche in diesem Zeitraum.", "لم تسجل زيارات خلال الفترة."],
+  "Origine": ["Source", "Origen", "Origem", "Herkunft", "المصدر"],
+  "Le rapport a atteint sa limite de données.": ["Report data limit reached.", "Se alcanzó el límite de datos del informe.", "Limite de dados do relatório atingido.", "Datenlimit des Berichts erreicht.", "بلغ التقرير الحد الأقصى للبيانات."],
+  "Visites": ["Visits", "Visitas", "Visitas", "Besuche", "الزيارات"],
+  "Aperçu vu": ["Preview viewed", "Vista previa consultada", "Prévia vista", "Vorschau angesehen", "عرض المعاينة"],
+  "Inscription terminée": ["Signup completed", "Registro completado", "Registo concluído", "Registrierung abgeschlossen", "اكتمال التسجيل"],
+  "Retour J+1 à J+7": ["Returned on days 1–7", "Regreso en días 1–7", "Regresso nos dias 1–7", "Rückkehr an Tag 1–7", "العودة خلال الأيام 1–7"],
+  "Clic Telegram": ["Telegram click", "Clic en Telegram", "Clique no Telegram", "Telegram-Klick", "نقرة تيليغرام"],
+  "Offre Pro": ["Pro plan", "Plan Pro", "Plano Pro", "Pro-Angebot", "عرض Pro"],
+  "Paiement demandé": ["Payment requested", "Pago solicitado", "Pagamento solicitado", "Zahlung angefordert", "طلب الدفع"],
+  "Paiement confirmé": ["Payment confirmed", "Pago confirmado", "Pagamento confirmado", "Zahlung bestätigt", "تأكيد الدفع"],
+  "Championnat": ["League", "Liga", "Liga", "Liga", "الدوري"],
+  "Matchs": ["Matches", "Partidos", "Jogos", "Spiele", "المباريات"],
+  "Historique complet": ["Full history", "Historial completo", "Histórico completo", "Vollständiger Verlauf", "السجل الكامل"],
+  "Calcul indépendant": ["Independent calculation", "Cálculo independiente", "Cálculo independente", "Unabhängige Berechnung", "حساب مستقل"],
+  "Cote fraîche": ["Recent odds", "Cuota reciente", "Cota recente", "Aktuelle Quote", "معامل حديث"],
+  "Sans sélection": ["No pick", "Sin selección", "Sem seleção", "Ohne Tipp", "دون اختيار"],
+  "Cote reçue": ["Odds received", "Cuota recibida", "Cota recebida", "Quote erhalten", "معامل مستلم"],
+  "Analysé": ["Analysed", "Analizado", "Analisado", "Analysiert", "تم تحليله"],
+  "Retenu": ["Selected", "Seleccionado", "Selecionado", "Ausgewählt", "تم اختياره"],
+  "Comparaison": ["Comparison", "Comparación", "Comparação", "Vergleich", "المقارنة"],
+  "Réussite": ["Win rate", "Aciertos", "Taxa de acerto", "Trefferquote", "نسبة النجاح"],
+  "Rendement": ["Return", "Rentabilidad", "Rendimento", "Rendite", "العائد"],
+  "Unités nettes / 100 matchs": ["Net units / 100 matches", "Unidades netas / 100 partidos", "Unidades líquidas / 100 jogos", "Nettoeinheiten / 100 Spiele", "صافي الوحدات لكل 100 مباراة"],
+  "Réussite publiée": ["Published win rate", "Aciertos publicados", "Taxa publicada", "Veröffentlichte Trefferquote", "نسبة النجاح المنشورة"],
+  "Réussite sélective": ["Selective win rate", "Aciertos selectivos", "Taxa seletiva", "Selektive Trefferquote", "نسبة النجاح الانتقائية"],
+  "Rendement publié": ["Published return", "Rentabilidad publicada", "Rendimento publicado", "Veröffentlichte Rendite", "العائد المنشور"],
+  "Rendement sélectif": ["Selective return", "Rentabilidad selectiva", "Rendimento seletivo", "Selektive Rendite", "العائد الانتقائي"],
+  "Pronostic publié": ["Published pick", "Pronóstico publicado", "Prognóstico publicado", "Veröffentlichter Tipp", "التوقع المنشور"],
+  "Classement sélectif": ["Selective ranking", "Clasificación selectiva", "Classificação seletiva", "Selektive Rangfolge", "الترتيب الانتقائي"],
+  "Publié · mêmes matchs joués": ["Published · same matches", "Publicado · mismos partidos", "Publicado · mesmos jogos", "Veröffentlicht · gleiche Spiele", "المنشور · المباريات نفسها"],
+  "Sélectif · mêmes matchs joués": ["Selective · same matches", "Selectivo · mismos partidos", "Seletivo · mesmos jogos", "Selektiv · gleiche Spiele", "الانتقائي · المباريات نفسها"],
+  "Matchs suivis": ["Tracked matches", "Partidos seguidos", "Jogos seguidos", "Verfolgte Spiele", "المباريات المتابعة"],
+  "Résultats confirmés": ["Confirmed results", "Resultados confirmados", "Resultados confirmados", "Bestätigte Ergebnisse", "النتائج المؤكدة"],
+  "Matchs écartés par le test": ["Matches excluded by test", "Partidos excluidos de la prueba", "Jogos excluídos do teste", "Im Test ausgeschlossene Spiele", "المباريات المستبعدة من الاختبار"],
+  "Envoie un email HTML aux abonnés Pro & Elite avec le combiné du jour de ton choix.": ["Send today’s chosen accumulator to Pro and Elite subscribers by email.", "Envía la combinada elegida a suscriptores Pro y Elite por correo.", "Envia a múltipla escolhida por e-mail aos assinantes Pro e Elite.", "Sende die ausgewählte Tageskombi per E-Mail an Pro- und Elite-Abonnenten.", "إرسال الرهان المركّب المختار بالبريد لمشتركي Pro وElite."],
+  "Envoie aux utilisateurs Free un teaser hebdomadaire montrant le 1er pick gratuit + les autres floutés. Levier de conversion idéal le vendredi.": ["Send Free users a weekly preview with one visible pick and the rest blurred.", "Envía a los usuarios Free una vista semanal con un pronóstico visible y los demás difuminados.", "Envia aos utilizadores Free uma prévia semanal com uma seleção visível e as restantes desfocadas.", "Sende Free-Nutzern eine Wochenvorschau mit einem sichtbaren Tipp und den übrigen unscharf.", "إرسال معاينة أسبوعية لمستخدمي Free تظهر اختيارًا واحدًا وتخفي البقية."],
+  "Chaque matin à 7h00 (UTC+1), un email avec le combiné Équilibre du jour est envoyé automatiquement à tous les abonnés Pro/Elite ayant activé l'option. En parallèle, on prépare ici le message WhatsApp à blaster manuellement sur ton numéro support.": ["At 07:00 UTC+1, eligible Pro and Elite subscribers who opted in receive the balanced accumulator by email. The WhatsApp draft is sent manually.", "A las 7 h UTC+1 los suscriptores Pro y Elite que aceptaron reciben la combinada equilibrada por correo. El borrador de WhatsApp se envía manualmente.", "Às 7h UTC+1 os assinantes Pro e Elite que aceitaram recebem a múltipla equilibrada por e-mail. O envio no WhatsApp é manual.", "Um 7 Uhr UTC+1 erhalten angemeldete Pro- und Elite-Abonnenten die ausgewogene Kombi per E-Mail. Die WhatsApp-Nachricht wird manuell versendet.", "يتلقى مشتركو Pro وElite الذين وافقوا الرهان المتوازن بالبريد عند السابعة بالتوقيت UTC+1. تُرسل مسودة واتساب يدويًا."],
+  "💡 Astuce : crée une liste de diffusion WhatsApp avec les personnes ayant accepté les messages. Consulte l’onglet Contacts WhatsApp pour vérifier leurs autorisations et préparer une invitation à ta communauté.": ["Only include contacts who opted in. Check their permission in WhatsApp contacts before preparing an invitation.", "Incluye solo contactos que hayan aceptado. Verifica los permisos en Contactos de WhatsApp antes de preparar una invitación.", "Inclui apenas contactos que aceitaram. Verifica a autorização nos contactos WhatsApp antes de preparar o convite.", "Nutze nur Kontakte mit Einwilligung. Prüfe die Freigabe vor einer Einladung unter WhatsApp-Kontakte.", "أضف فقط جهات الاتصال التي وافقت وتحقق من الإذن قبل إعداد الدعوة."],
+  "Football · 30 derniers jours. Les deux choix sont enregistrés avant le coup d’envoi. Le site continue à publier ses pronostics habituels pendant la comparaison.": ["Football · last 30 days. Both picks are recorded before kickoff. The usual predictions remain in publication during the test.", "Fútbol · últimos 30 días. Ambos pronósticos se registran antes del inicio. Se siguen publicando los habituales.", "Futebol · últimos 30 dias. Ambas as seleções são registadas antes do início. Os prognósticos habituais continuam a ser publicados.", "Fußball · letzte 30 Tage. Beide Tipps werden vor Anpfiff erfasst. Während des Tests erscheinen die üblichen Tipps.", "كرة القدم · آخر 30 يومًا. يُسجَّل الاختياران قبل البداية ويستمر نشر التوقعات المعتادة."],
+  "Rendement simulé à une unité par sélection aux cotes enregistrées. Les remboursements ne comptent pas comme des victoires. Le résultat par 100 matchs inclut les matchs écartés, avec un résultat net de zéro pour ces matchs.": ["Simulated returns use one unit per pick at recorded odds. Refunds are excluded from wins. The result per 100 matches counts skipped matches as zero.", "Rendimiento simulado con una unidad por selección a las cuotas registradas. Los reembolsos no son aciertos. Los partidos descartados cuentan como cero en el resultado por 100 partidos.", "Rendimento simulado com uma unidade por seleção às cotas registadas. Reembolsos não são vitórias. Os jogos excluídos valem zero no resultado por 100 jogos.", "Simulierte Rendite mit einer Einheit pro Tipp zur erfassten Quote. Erstattungen zählen nicht als Siege. Ausgelassene Spiele zählen pro 100 Spiele mit null.", "العائد المحاكى بوحدة لكل اختيار بالمعامل المسجّل. المبالغ المستردة لا تُحسب فوزًا. تُسجّل المباريات المستبعدة بصفر لكل 100 مباراة."],
+  "30 jours · visites ayant accepté la mesure. Un clic Telegram n’indique pas que le visiteur a rejoint le canal.": ["30 days · visits with consent to measurement. A Telegram click does not confirm channel membership.", "30 días · visitas con consentimiento. Un clic en Telegram no confirma la adhesión al canal.", "30 dias · visitas com consentimento. Um clique no Telegram não confirma adesão ao canal.", "30 Tage · Besuche mit Einwilligung. Ein Telegram-Klick bestätigt keinen Kanalbeitritt.", "30 يومًا · الزيارات التي وافقت على القياس. النقر على تيليغرام لا يؤكد الانضمام."],
+  "Les étapes sont comptées une fois par visite. Le retour est mesuré sur le même navigateur, entre 24 heures et 7 jours après l’inscription. Les colonnes ne sont pas des étapes obligatoires. Les paiements de test et les paiements annulés ne comptent pas comme confirmés.": ["Each step counts once per visit. Returns are measured in the same browser 24 hours to 7 days after signup. Steps are optional. Test and cancelled payments are excluded from confirmed payments.", "Cada paso cuenta una vez por visita. El regreso se mide en el mismo navegador entre 24 horas y 7 días tras el registro. Los pasos son opcionales. Se excluyen pagos de prueba y cancelados.", "Cada etapa conta uma vez por visita. O regresso é medido no mesmo navegador entre 24 horas e 7 dias após o registo. As etapas são opcionais. Pagamentos de teste e cancelados não contam.", "Jeder Schritt zählt einmal pro Besuch. Die Rückkehr wird im selben Browser 24 Stunden bis 7 Tage nach Anmeldung gemessen. Die Schritte sind freiwillig. Testzahlungen und Stornos zählen nicht.", "تُحسب كل مرحلة مرة لكل زيارة وتُقاس العودة في المتصفح نفسه بين 24 ساعة و7 أيام من التسجيل. المراحل اختيارية ولا تشمل التأكيدات مدفوعات الاختبار والملغاة."]
+};
+
+function useAdminText() {
+  const page = usePageLanguage();
+  const index = ["en", "es", "pt", "de", "ar"].indexOf(page.language);
+  return source => ADMIN_TEXT[source]?.[index] ?? page.t(source);
+}
+
 function AdminLoadState({ resource, label }) {
-  if (resource.loading) return <p className="p-4 text-sm text-slate-500" role="status">Chargement…</p>;
+  const ui = useAdminText();
+  if (resource.loading) return <p className="p-4 text-sm text-slate-500" role="status">{ui("Chargement…")}</p>;
   if (!resource.error) return null;
   return <div className="flex flex-wrap items-center gap-3 p-4 text-sm text-slate-600" role="alert">
     {label}
-    <Button variant="outline" size="sm" onClick={resource.reload}>Réessayer</Button>
+    <Button variant="outline" size="sm" onClick={resource.reload}>{ui("Réessayer")}</Button>
   </div>;
 }
 
@@ -76,6 +223,7 @@ function groupPaymentRequests(payments, statusFilter) {
 const PAYMENT_SUPPORT_MESSAGE = "Bonjour, ici le support WinPulse. Nous souhaitons vérifier si tu as rencontré une difficulté lors de ta récente tentative de paiement. As-tu besoin d’aide ? Si tu ne souhaites plus être contacté, il suffit de nous le signaler.";
 
 export default function AdminPage() {
+  const ui = useAdminText();
   const [activeTab, setActiveTab] = useState("quality");
   const [statusFilter, setStatusFilter] = useState("pending");
   const [comboTier, setComboTier] = useState("balanced");
@@ -199,24 +347,24 @@ export default function AdminPage() {
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="font-heading text-3xl font-extrabold text-slate-900">Panneau admin</h1>
-            <p className="text-sm text-slate-500">Validation paiements · utilisateurs · contacts WhatsApp</p>
+            <h1 className="font-heading text-3xl font-extrabold text-slate-900">{ui("Panneau admin")}</h1>
+            <p className="text-sm text-slate-500">{ui("Validation paiements · utilisateurs · contacts WhatsApp")}</p>
           </div>
         </div>
 
         {/* Stats KPI */}
-        {statsRequest.error ? <AdminLoadState resource={statsRequest} label="Chiffres clés indisponibles." /> : !stats ? (
+        {statsRequest.error ? <AdminLoadState resource={statsRequest} label={ui("Chiffres clés indisponibles.")} /> : !stats ? (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
             {[1,2,3,4].map(i => <Skeleton key={i} className="h-24" />)}
           </div>
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8" data-testid="admin-stats">
-            <Kpi icon={Users} label="Utilisateurs" value={safeNumber(stats.total_users)} sub={`${safeNumber(stats.paid_users)} payants · ${safeNumber(stats.free_users)} gratuits`} accent="orange" />
-            <Kpi icon={Clock} label="Paiements en attente" value={safeNumber(stats.pending_payments)} accent="amber" />
-            <Kpi icon={CheckCircle2} label="Paiements validés" value={safeNumber(stats.approved_payments)} accent="emerald" />
+            <Kpi icon={Users} label={ui("Utilisateurs")} value={safeNumber(stats.total_users)} sub={`${safeNumber(stats.paid_users)} Pro · ${safeNumber(stats.free_users)} Free`} accent="orange" />
+            <Kpi icon={Clock} label={ui("Paiements en attente")} value={safeNumber(stats.pending_payments)} accent="amber" />
+            <Kpi icon={CheckCircle2} label={ui("Paiements validés")} value={safeNumber(stats.approved_payments)} accent="emerald" />
             <Kpi
               icon={Wallet}
-              label="Matchs en cache"
+              label={ui("Matchs en cache")}
               value={safeNumber(stats.matches_in_cache)}
               accent="rose"
               mono
@@ -226,16 +374,16 @@ export default function AdminPage() {
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
           <TabsList className="h-auto flex flex-wrap justify-start gap-1 bg-neutral-100">
-            <TabsTrigger value="quality" data-testid="tab-quality"><ShieldCheck className="mr-1.5 h-3.5 w-3.5" />Pilotage</TabsTrigger>
-            <TabsTrigger value="journey" data-testid="tab-journey">Parcours visiteurs</TabsTrigger>
-            <TabsTrigger value="ranking" data-testid="tab-ranking">Comparatif des pronostics</TabsTrigger>
+            <TabsTrigger value="quality" data-testid="tab-quality"><ShieldCheck className="mr-1.5 h-3.5 w-3.5" />{ui("Pilotage")}</TabsTrigger>
+            <TabsTrigger value="journey" data-testid="tab-journey">{ui("Parcours visiteurs")}</TabsTrigger>
+            <TabsTrigger value="ranking" data-testid="tab-ranking">{ui("Comparatif des pronostics")}</TabsTrigger>
             <TabsTrigger value="enrichment" data-testid="tab-enrichment"><EnrichmentTabLabel /></TabsTrigger>
-            <TabsTrigger value="payments" data-testid="tab-payments">Paiements</TabsTrigger>
-            <TabsTrigger value="users" data-testid="tab-users">Utilisateurs</TabsTrigger>
-            <TabsTrigger value="whatsapp-contacts" data-testid="tab-whatsapp-contacts"><MessageCircle className="mr-1.5 h-3.5 w-3.5" />Contacts WhatsApp</TabsTrigger>
-            <TabsTrigger value="broadcast" data-testid="tab-broadcast">Envoi emails</TabsTrigger>
+            <TabsTrigger value="payments" data-testid="tab-payments">{ui("Paiements")}</TabsTrigger>
+            <TabsTrigger value="users" data-testid="tab-users">{ui("Utilisateurs")}</TabsTrigger>
+            <TabsTrigger value="whatsapp-contacts" data-testid="tab-whatsapp-contacts"><MessageCircle className="mr-1.5 h-3.5 w-3.5" />{ui("Contacts WhatsApp")}</TabsTrigger>
+            <TabsTrigger value="broadcast" data-testid="tab-broadcast">{ui("Envoi emails")}</TabsTrigger>
             <TabsTrigger value="auto-follower" data-testid="tab-auto-follower">
-              <Sunrise className="h-3.5 w-3.5 mr-1.5" />Suiveur 7h
+              <Sunrise className="h-3.5 w-3.5 mr-1.5" />{ui("Suiveur 7h")}
             </TabsTrigger>
           </TabsList>
 
@@ -249,29 +397,29 @@ export default function AdminPage() {
           <TabsContent value="payments">
             <Card className="bg-white border-neutral-200">
               <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between gap-4">
-                <h2 className="font-heading font-bold text-slate-900">Demandes d’abonnement</h2>
+                <h2 className="font-heading font-bold text-slate-900">{ui("Demandes d’abonnement")}</h2>
                 <Select value={statusFilter} onValueChange={setStatusFilter}>
                   <SelectTrigger className="w-40" data-testid="payment-status-filter">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="pending">En attente</SelectItem>
-                    <SelectItem value="approved">Confirmés</SelectItem>
-                    <SelectItem value="rejected">Rejetés</SelectItem>
+                    <SelectItem value="pending">{ui("En attente")}</SelectItem>
+                    <SelectItem value="approved">{ui("Confirmés")}</SelectItem>
+                    <SelectItem value="rejected">{ui("Rejetés")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
-              {statusFilter === "pending" && !paymentsRequest.loading && !paymentsRequest.error && <div className="space-y-3 border-b border-neutral-200 bg-slate-50 px-5 py-4"><p className="text-sm font-semibold">{paymentGroups.length} dossier(s) · {payments.length} tentative(s) · {paymentGroups.filter(g=>canContact(g.contact)).length} contact(s) autorisé(s)</p><label className="block text-xs font-semibold text-slate-600">Message WhatsApp à préparer<textarea value={paymentContactMessage} onChange={e=>setPaymentContactMessage(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm" rows={3} /></label></div>}
+              {statusFilter === "pending" && !paymentsRequest.loading && !paymentsRequest.error && <div className="space-y-3 border-b border-neutral-200 bg-slate-50 px-5 py-4"><p className="text-sm font-semibold">{paymentGroups.length} {ui("Dossiers")} · {payments.length} {ui("Tentatives")} · {paymentGroups.filter(g=>canContact(g.contact)).length} {ui("Contact autorisé")}</p><label className="block text-xs font-semibold text-slate-600">{ui("Message WhatsApp à préparer")}<textarea value={paymentContactMessage} onChange={e=>setPaymentContactMessage(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm" rows={3} /></label></div>}
               <div className="divide-y divide-neutral-100">
-                {paymentsRequest.loading || paymentsRequest.error ? <AdminLoadState resource={paymentsRequest} label="Paiements indisponibles." /> : payments.length === 0 ? (
-                  <div className="px-5 py-12 text-center text-slate-500">Aucun paiement {statusFilter ? `(${statusFilter})` : ""}.</div>
+                {paymentsRequest.loading || paymentsRequest.error ? <AdminLoadState resource={paymentsRequest} label={ui("Paiements indisponibles.")} /> : payments.length === 0 ? (
+                  <div className="px-5 py-12 text-center text-slate-500">{ui("Aucun paiement")}</div>
                 ) : paymentGroups.map(group => (
                   <section key={group.key} data-testid="payment-contact-group" className="px-3 py-2">
                     {statusFilter === "pending" && <div className="flex flex-wrap items-center justify-between gap-2 px-2 pt-2">
-                      <div className="min-w-0"><p className="break-all text-sm font-bold text-slate-900">{group.rows[0]?.user_email || "Utilisateur"}</p><p className="text-xs text-slate-500">{group.rows.length} tentative(s) · {canContact(group.contact) ? "Contact WhatsApp autorisé" : "Contact WhatsApp non autorisé ou absent"}</p></div>
-                      {canContact(group.contact) && paymentContactMessage.trim() && <a data-testid="payment-whatsapp-contact" href={whatsappLink(group.contact,paymentContactMessage.trim())} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-700"><MessageCircle className="h-4 w-4"/> WhatsApp</a>}
+                      <div className="min-w-0"><p className="break-all text-sm font-bold text-slate-900">{group.rows[0]?.user_email || ui("Utilisateur")}</p><p className="text-xs text-slate-500">{group.rows.length} {ui("Tentatives")} · {canContact(group.contact) ? ui("Contact WhatsApp autorisé") : ui("Contact WhatsApp non autorisé ou absent")}</p></div>
+                      {canContact(group.contact) && paymentContactMessage.trim() && <a data-testid="payment-whatsapp-contact" href={whatsappLink(group.contact,paymentContactMessage.trim())} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-700"><MessageCircle className="h-4 w-4"/> {ui("WhatsApp")}</a>}
                     </div>}
-                    <details open={group.rows.length === 1 || statusFilter !== "pending" ? true : undefined}><summary className="cursor-pointer px-2 py-2 text-xs text-slate-600">Voir les {group.rows.length} transaction(s)</summary>
+                    <details open={group.rows.length === 1 || statusFilter !== "pending" ? true : undefined}><summary className="cursor-pointer px-2 py-2 text-xs text-slate-600">{ui("Transactions")} · {group.rows.length}</summary>
                     {group.rows.map((p) => (
                   <div key={p.reference || p.id} className="px-5 py-4 flex items-center justify-between gap-4" data-testid={`payment-row-${p.reference}`}>
                     <div className="min-w-0 flex-1">
@@ -283,7 +431,7 @@ export default function AdminPage() {
                         {p.user_email} · {p.created_at ? dayjs(p.created_at).format("DD MMM HH:mm") : "—"}
                       </div>
                     </div>
-                    {p.payment_provider === "manual_wero" && <div className="text-xs text-slate-600"><p>Wero · {p.customer_declared_at ? "Paiement déclaré à vérifier sur le compte bancaire" : "Virement attendu"}</p><p>{p.payer_name} · {p.payer_phone}</p></div>}
+                    {p.payment_provider === "manual_wero" && <div className="text-xs text-slate-600"><p>Wero · {p.customer_declared_at ? ui("Paiement déclaré à vérifier sur le compte bancaire") : ui("Virement attendu")}</p><p>{p.payer_name} · {p.payer_phone}</p></div>}
                     <div className="font-bold text-slate-900 font-mono">
                       {p.currency === "EUR" ? new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(Number(p.amount_minor || 0) / 100) : `${formatFcfa(p.amount_fcfa, p.amount_xof, p.amount)} FCFA`}
                     </div>
@@ -326,13 +474,13 @@ export default function AdminPage() {
                 <h2 className="font-heading font-bold text-slate-900">Utilisateurs{usersRequest.data ? ` (${users.length})` : ""}</h2>
               </div>
               <div className="divide-y divide-neutral-100 max-h-[600px] overflow-y-auto scrollbar-thin">
-                <AdminLoadState resource={usersRequest} label="Utilisateurs indisponibles." />
+                <AdminLoadState resource={usersRequest} label={ui("Utilisateurs indisponibles.")} />
                 {users.map((u) => (
                   <div key={u.id} className="px-5 py-3 flex items-center justify-between gap-4" data-testid={`user-row-${u.id}`}>
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold text-sm text-slate-900 truncate">{u.name} {u.is_admin && <Badge className="ml-1 bg-orange-100 text-orange-700">admin</Badge>}</div>
                       <div className="text-xs text-slate-500 truncate">{u.email}</div>
-                      <div className="mt-1 text-xs text-slate-500">WhatsApp : <span className="font-mono">{u.whatsapp_number || "Non renseigné"}</span> · {canContact(u) ? "Contact autorisé" : "Contact non autorisé"}</div>
+                      <div className="mt-1 text-xs text-slate-500">WhatsApp : <span className="font-mono">{u.whatsapp_number || ui("Non renseigné")}</span> · {canContact(u) ? ui("Contact autorisé") : ui("Contact non autorisé")}</div>
                     </div>
                     <Badge variant="outline" className="font-semibold">{(u.subscription || "free").toUpperCase()}</Badge>
                     <div className="text-xs text-slate-400 hidden sm:block">{u.created_at ? dayjs(u.created_at).format("DD MMM YYYY") : "—"}</div>
@@ -350,22 +498,22 @@ export default function AdminPage() {
             <Card className="bg-white border-neutral-200 p-6">
               <div className="flex items-center gap-2 mb-4">
                 <Mail className="h-5 w-5 text-orange-600" />
-                <h2 className="font-heading font-bold text-slate-900">Envoyer les picks du jour aux abonnés</h2>
+                <h2 className="font-heading font-bold text-slate-900">{ui("Envoyer les picks du jour aux abonnés")}</h2>
               </div>
               <p className="text-sm text-slate-600 mb-6">
-                Envoie un email HTML aux abonnés <strong>Pro & Elite</strong> avec le combiné du jour de ton choix.
+                  {ui("Envoie un email HTML aux abonnés Pro & Elite avec le combiné du jour de ton choix.")}
               </p>
               <div className="flex flex-wrap items-end gap-3">
                 <div>
-                  <label className="text-xs uppercase tracking-wider text-slate-600 font-bold mb-1.5 block">Type de combiné</label>
+                  <label className="text-xs uppercase tracking-wider text-slate-600 font-bold mb-1.5 block">{ui("Type de combiné")}</label>
                   <Select value={comboTier} onValueChange={setComboTier}>
                     <SelectTrigger className="w-48" data-testid="broadcast-combo-select">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="safe">Sécurité (3 picks)</SelectItem>
-                      <SelectItem value="balanced">Équilibre (4 picks)</SelectItem>
-                      <SelectItem value="jackpot">Jackpot (5 picks)</SelectItem>
+                      <SelectItem value="safe">{ui("Sécurité (3 picks)")}</SelectItem>
+                      <SelectItem value="balanced">{ui("Équilibre (4 picks)")}</SelectItem>
+                      <SelectItem value="jackpot">{ui("Jackpot (5 picks)")}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -376,7 +524,7 @@ export default function AdminPage() {
                   data-testid="broadcast-btn"
                 >
                   {broadcasting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
-                  Envoyer aux abonnés Pro/Elite
+                  {ui("Envoyer aux abonnés Pro/Elite")}
                 </Button>
                 <Button
                   onClick={testEmail}
@@ -384,17 +532,17 @@ export default function AdminPage() {
                   disabled={broadcasting}
                   data-testid="test-email-btn"
                 >
-                  Test email (à moi)
+                  {ui("Test email (à moi)")}
                 </Button>
               </div>
 
               <div className="mt-8 pt-6 border-t border-neutral-200">
                 <div className="flex items-center gap-2 mb-2">
                   <Mail className="h-5 w-5 text-emerald-600" />
-                  <h3 className="font-heading font-bold text-slate-900">Pari de la semaine — Vendredi</h3>
+                  <h3 className="font-heading font-bold text-slate-900">{ui("Pari de la semaine — Vendredi")}</h3>
                 </div>
                 <p className="text-sm text-slate-600 mb-4">
-                  Envoie aux utilisateurs <strong>Free</strong> un teaser hebdomadaire montrant le 1er pick gratuit + les autres floutés. Levier de conversion idéal le vendredi.
+                  {ui("Envoie aux utilisateurs Free un teaser hebdomadaire montrant le 1er pick gratuit + les autres floutés. Levier de conversion idéal le vendredi.")}
                 </p>
                 <Button
                   onClick={broadcastFreeTeaser}
@@ -403,7 +551,7 @@ export default function AdminPage() {
                   data-testid="broadcast-weekly-teaser-btn"
                 >
                   {broadcasting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
-                  Envoyer le pari de la semaine aux Free
+                  {ui("Envoyer le pari de la semaine aux Free")}
                 </Button>
               </div>
             </Card>
@@ -413,17 +561,17 @@ export default function AdminPage() {
             <Card className="bg-white border-neutral-200 p-6" data-testid="auto-follower-panel">
               <div className="flex items-center gap-2 mb-2">
                 <Sunrise className="h-5 w-5 text-orange-600" />
-                <h2 className="font-heading font-bold text-slate-900">Suiveur automatique — 7h Bénin</h2>
+                <h2 className="font-heading font-bold text-slate-900">{ui("Suiveur automatique — 7h Bénin")}</h2>
               </div>
               <p className="text-sm text-slate-600 mb-6">
-                Chaque matin à <strong>7h00 (UTC+1)</strong>, un email avec le combiné Équilibre du jour est envoyé automatiquement à tous les abonnés <strong>Pro/Elite</strong> ayant activé l'option. En parallèle, on prépare ici le message <strong>WhatsApp</strong> à blaster manuellement sur ton numéro support.
+                  {ui("Chaque matin à 7h00 (UTC+1), un email avec le combiné Équilibre du jour est envoyé automatiquement à tous les abonnés Pro/Elite ayant activé l'option. En parallèle, on prépare ici le message WhatsApp à blaster manuellement sur ton numéro support.")}
               </p>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-                <MiniStat label="Date locale" value={blast?.date || "—"} />
-                <MiniStat label="Abonnés actifs" value={blast?.active_subscribers ?? "—"} accent="emerald" />
-                <MiniStat label="Cote du jour" value={blast?.combo_total_odds || "—"} mono />
-                <MiniStat label="Picks" value={blast?.legs_count || 0} />
+                <MiniStat label={ui("Date locale")} value={blast?.date || "—"} />
+                <MiniStat label={ui("Abonnés actifs")} value={blast?.active_subscribers ?? "—"} accent="emerald" />
+                <MiniStat label={ui("Cote du jour")} value={blast?.combo_total_odds || "—"} mono />
+                <MiniStat label={ui("Picks")} value={blast?.legs_count || 0} />
               </div>
 
               <div className="flex flex-wrap gap-2 mb-6">
@@ -434,7 +582,7 @@ export default function AdminPage() {
                   data-testid="auto-follower-preview-btn"
                 >
                   {autoFollowerRunning ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                  Aperçu (sans envoi)
+                  {ui("Aperçu (sans envoi)")}
                 </Button>
                 <Button
                   onClick={() => runAutoFollower(false)}
@@ -443,7 +591,7 @@ export default function AdminPage() {
                   data-testid="auto-follower-run-btn"
                 >
                   {autoFollowerRunning ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
-                  Envoyer maintenant aux abonnés
+                  {ui("Envoyer maintenant aux abonnés")}
                 </Button>
                 <Button
                   onClick={loadBlast}
@@ -451,7 +599,7 @@ export default function AdminPage() {
                   size="sm"
                   data-testid="auto-follower-refresh-btn"
                 >
-                  Rafraîchir
+                  {ui("Rafraîchir")}
                 </Button>
               </div>
 
@@ -459,7 +607,7 @@ export default function AdminPage() {
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-2">
                     <MessageCircle className="h-4 w-4 text-emerald-700" />
-                    <span className="font-heading font-bold text-emerald-900 text-sm">Message WhatsApp à blaster</span>
+                    <span className="font-heading font-bold text-emerald-900 text-sm">{ui("Message WhatsApp à blaster")}</span>
                   </div>
                   <div className="flex gap-2">
                     <Button
@@ -469,12 +617,12 @@ export default function AdminPage() {
                       disabled={!blast?.blast_text}
                       data-testid="auto-follower-copy-btn"
                     >
-                      <Copy className="h-3.5 w-3.5 mr-1" /> Copier
+                      <Copy className="h-3.5 w-3.5 mr-1" /> {ui("Copier")}
                     </Button>
                     {whatsappBlastUrl ? (
                       <a href={whatsappBlastUrl} target="_blank" rel="noopener noreferrer">
                         <Button size="sm" className="bg-[#25D366] hover:bg-[#1ebe5c] text-white" data-testid="auto-follower-whatsapp-btn">
-                          <MessageCircle className="h-3.5 w-3.5 mr-1" /> Ouvrir WhatsApp
+                          <MessageCircle className="h-3.5 w-3.5 mr-1" /> {ui("Ouvrir WhatsApp")}
                         </Button>
                       </a>
                     ) : (
@@ -484,17 +632,17 @@ export default function AdminPage() {
                         disabled
                         data-testid="auto-follower-whatsapp-btn"
                       >
-                        <MessageCircle className="h-3.5 w-3.5 mr-1" /> Ouvrir WhatsApp
+                        <MessageCircle className="h-3.5 w-3.5 mr-1" /> {ui("Ouvrir WhatsApp")}
                       </Button>
                     )}
                   </div>
                 </div>
-                <AdminLoadState resource={blastRequest} label="Aperçu WhatsApp indisponible." />
+                <AdminLoadState resource={blastRequest} label={ui("Aperçu WhatsApp indisponible.")} />
                 {!blastRequest.loading && !blastRequest.error && <pre className="whitespace-pre-wrap text-xs text-slate-800 font-mono bg-white/70 border border-emerald-200 rounded-lg p-3 max-h-72 overflow-y-auto" data-testid="auto-follower-blast-text">
 {blast?.blast_text || "Aperçu non encore généré. Clique sur \"Aperçu\" pour préparer le message du jour."}
                 </pre>}
                 <p className="text-[11px] text-emerald-800/80 mt-2">
-                  💡 Astuce : crée une <strong>liste de diffusion WhatsApp</strong> avec les personnes ayant accepté les messages. Consulte l’onglet Contacts WhatsApp pour vérifier leurs autorisations et préparer une invitation à ta communauté.
+                  {ui("💡 Astuce : crée une liste de diffusion WhatsApp avec les personnes ayant accepté les messages. Consulte l’onglet Contacts WhatsApp pour vérifier leurs autorisations et préparer une invitation à ta communauté.")}
                 </p>
               </div>
             </Card>
@@ -552,6 +700,7 @@ function dateLabel(value) {
 }
 
 function AdminWhatsAppContacts() {
+  const ui = useAdminText();
   const { user } = useAuth();
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
@@ -634,71 +783,71 @@ function AdminWhatsAppContacts() {
     <Card className="space-y-5 border-neutral-200 p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><MessageCircle className="h-5 w-5 text-emerald-600" />Contacts WhatsApp</h2>
-          <p className="mt-1 text-sm text-slate-500">Numéros des inscrits, autorisations de contact et invitations à ta communauté.</p>
+          <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><MessageCircle className="h-5 w-5 text-emerald-600" />{ui("Contacts WhatsApp")}</h2>
+          <p className="mt-1 text-sm text-slate-500">{ui("Numéros des inscrits, autorisations de contact et invitations à ta communauté.")}</p>
         </div>
-        <Button type="button" variant="outline" disabled={loading} onClick={() => setRevision(value => value + 1)}><RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />Actualiser</Button>
+        <Button type="button" variant="outline" disabled={loading} onClick={() => setRevision(value => value + 1)}><RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />{ui("Actualiser")}</Button>
       </div>
 
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Liste de contacts">
-        <Button type="button" variant={!pendingOnly?"default":"outline"} aria-pressed={!pendingOnly} onClick={()=>{setPendingOnly(false);setPage(1);setFilter("all");}}>Tous les contacts</Button>
-        <Button type="button" data-testid="whatsapp-pending-payments-tab" variant={pendingOnly?"default":"outline"} aria-pressed={pendingOnly} onClick={()=>{setPendingOnly(true);setPage(1);setFilter("authorized");setMessage(PAYMENT_SUPPORT_MESSAGE);}}>Paiements en attente</Button>
+      <div className="flex flex-wrap gap-2" role="group" aria-label={ui("Liste de contacts")}>
+        <Button type="button" variant={!pendingOnly?"default":"outline"} aria-pressed={!pendingOnly} onClick={()=>{setPendingOnly(false);setPage(1);setFilter("all");}}>{ui("Tous les contacts")}</Button>
+        <Button type="button" data-testid="whatsapp-pending-payments-tab" variant={pendingOnly?"default":"outline"} aria-pressed={pendingOnly} onClick={()=>{setPendingOnly(true);setPage(1);setFilter("authorized");setMessage(PAYMENT_SUPPORT_MESSAGE);}}>{ui("Paiements en attente")}</Button>
       </div>
-      {pendingOnly && <p className="text-sm text-slate-600">Clients ayant une demande de paiement en attente, regroupés par compte. Les autorisations de contact sont les mêmes que dans la liste générale.</p>}
+      {pendingOnly && <p className="text-sm text-slate-600">{ui("Clients ayant une demande de paiement en attente, regroupés par compte. Les autorisations de contact sont les mêmes que dans la liste générale.")}</p>}
       <form onSubmit={event => { event.preventDefault(); setSearch(searchInput.trim()); setPage(1); setRevision(value => value + 1); }} className="flex flex-wrap items-end gap-3">
-        <label className="min-w-0 flex-1 text-xs font-semibold text-slate-600">Rechercher
-          <Input className="mt-1 min-w-48" value={searchInput} onChange={event => setSearchInput(event.target.value)} maxLength={120} placeholder="Nom, email ou numéro" />
+        <label className="min-w-0 flex-1 text-xs font-semibold text-slate-600">{ui("Rechercher")}
+          <Input className="mt-1 min-w-48" value={searchInput} onChange={event => setSearchInput(event.target.value)} maxLength={120} placeholder={ui("Nom, email ou numéro")} />
         </label>
-        <label className="text-xs font-semibold text-slate-600">Autorisation
+        <label className="text-xs font-semibold text-slate-600">{ui("Autorisation")}
           <select className="mt-1 block h-10 rounded-md border border-slate-200 bg-white px-3 text-sm" value={filter} onChange={event => { setFilter(event.target.value); setPage(1); }}>
-            <option value="all">Tous les inscrits</option>
-            <option value="authorized">Contact autorisé</option>
-            <option value="not_authorized">Contact non autorisé</option>
-            <option value="missing">Numéro absent ou invalide</option>
+            <option value="all">{ui("Tous les inscrits")}</option>
+            <option value="authorized">{ui("Contact autorisé")}</option>
+            <option value="not_authorized">{ui("Contact non autorisé")}</option>
+            <option value="missing">{ui("Numéro absent ou invalide")}</option>
           </select>
         </label>
-        <Button type="submit">Rechercher</Button>
+        <Button type="submit">{ui("Rechercher")}</Button>
       </form>
 
       <div className="rounded-lg bg-slate-50 p-3">
-        <label className="block text-xs font-semibold text-slate-600">Message à préparer dans WhatsApp
+        <label className="block text-xs font-semibold text-slate-600">{ui("Message à préparer dans WhatsApp")}
           <textarea rows={3} maxLength={2000} className="mt-2 w-full rounded-md border border-slate-200 bg-white p-2 text-sm font-normal text-slate-700" value={message} onChange={event => setMessage(event.target.value)} />
         </label>
-        <p className="mt-1 text-xs text-slate-500">Le bouton ouvre une conversation avec un brouillon. Tu décides de l’envoyer. Une invitation laisse la personne choisir de rejoindre le groupe.</p>
+        <p className="mt-1 text-xs text-slate-500">{ui("Le bouton ouvre une conversation avec un brouillon. Tu décides de l’envoyer. Une invitation laisse la personne choisir de rejoindre le groupe.")}</p>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">{data ? `${data.total} inscrit${data.total > 1 ? "s" : ""} correspondant au filtre` : "Chargement des contacts…"}</p>
-        <Button type="button" variant="outline" onClick={exportContacts} disabled={loading || exporting || !data}><Download className="mr-2 h-4 w-4" />{exporting ? "Export…" : "Exporter les contacts autorisés"}</Button>
+        <p className="text-sm text-slate-600">{data ? `${ui("Utilisateurs")} · ${data.total}` : ui("Chargement des contacts…")}</p>
+        <Button type="button" variant="outline" onClick={exportContacts} disabled={loading || exporting || !data}><Download className="mr-2 h-4 w-4" />{exporting ? "Export…" : ui("Exporter les contacts autorisés")}</Button>
       </div>
-      <p className="text-xs text-slate-500">L’export suit la recherche et l’onglet sélectionné. Il inclut uniquement les numéros ayant une autorisation active. Les anciens comptes sans numéro restent accessibles.</p>
+      <p className="text-xs text-slate-500">{ui("L’export suit la recherche et l’onglet sélectionné. Il inclut uniquement les numéros ayant une autorisation active. Les anciens comptes sans numéro restent accessibles.")}</p>
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-      {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
-      {loading ? <p role="status" className="py-5 text-center text-sm text-slate-500">Chargement…</p> : data && (
+      {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{ui(notice)}</p>}
+      {loading ? <p role="status" className="py-5 text-center text-sm text-slate-500">{ui("Chargement…")}</p> : data && (
         <>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[650px] text-left text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">Utilisateur</th><th className="p-3">WhatsApp</th><th className="p-3">Autorisation</th><th className="p-3">Actions</th></tr></thead>
+              <thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">{ui("Utilisateur")}</th><th className="p-3">{ui("WhatsApp")}</th><th className="p-3">{ui("Autorisation")}</th><th className="p-3">{ui("Actions")}</th></tr></thead>
               <tbody>{data.items.map(contact => {
                 const allowed = canContact(contact);
                 const link = whatsappLink(contact, message.trim());
                 return <tr key={contact.id} className="border-b border-slate-100 align-top">
-                  <td className="p-3"><div className="font-semibold text-slate-800">{contact.name || "Sans nom"}</div><div className="break-all text-xs text-slate-500">{contact.email}</div><div className="mt-1 text-xs text-slate-500">{contact.subscription || "free"} · Inscrit le {dateLabel(contact.created_at)}</div></td>
-                  <td className="whitespace-nowrap p-3 font-mono text-xs">{contact.whatsapp_number || "Non renseigné"}</td>
-                  <td className="p-3"><span className={`inline-block rounded-full px-2 py-1 text-xs font-semibold ${allowed ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{allowed ? "Contact autorisé" : "Contact non autorisé"}</span><div className="mt-1 text-xs text-slate-500">{allowed ? `Accord le ${dateLabel(contact.whatsapp_opt_in_at)}` : contact.whatsapp_opt_out_at ? `Retirée le ${dateLabel(contact.whatsapp_opt_out_at)}` : "Aucune autorisation active"}</div></td>
+                  <td className="p-3"><div className="font-semibold text-slate-800">{contact.name || ui("Sans nom")}</div><div className="break-all text-xs text-slate-500">{contact.email}</div><div className="mt-1 text-xs text-slate-500">{contact.subscription || "free"} · {ui("Inscrit le")} {dateLabel(contact.created_at)}</div></td>
+                  <td className="whitespace-nowrap p-3 font-mono text-xs">{contact.whatsapp_number || ui("Non renseigné")}</td>
+                  <td className="p-3"><span className={`inline-block rounded-full px-2 py-1 text-xs font-semibold ${allowed ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{allowed ? ui("Contact autorisé") : ui("Contact non autorisé")}</span><div className="mt-1 text-xs text-slate-500">{allowed ? `${ui("Accord le")} ${dateLabel(contact.whatsapp_opt_in_at)}` : contact.whatsapp_opt_out_at ? `${ui("Retirée le")} ${dateLabel(contact.whatsapp_opt_out_at)}` : ui("Aucune autorisation active")}</div></td>
                   <td className="p-3"><div className="flex flex-wrap gap-2">
-                    {contact.whatsapp_number && <Button type="button" variant="outline" size="sm" aria-label={`Copier le numéro de ${contact.name || contact.email}`} onClick={() => copyNumber(contact.whatsapp_number)}><Copy className="mr-1 h-3.5 w-3.5" />Copier</Button>}
-                    {link && message.trim() && <a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"><MessageCircle className="h-3.5 w-3.5" />Contacter / inviter</a>}
+                    {contact.whatsapp_number && <Button type="button" variant="outline" size="sm" aria-label={`${ui("Copier")} · ${contact.name || contact.email}`} onClick={() => copyNumber(contact.whatsapp_number)}><Copy className="mr-1 h-3.5 w-3.5" />{ui("Copier")}</Button>}
+                    {link && message.trim() && <a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"><MessageCircle className="h-3.5 w-3.5" />{ui("Contacter / inviter")}</a>}
                   </div></td>
                 </tr>;
               })}</tbody>
             </table>
-            {data.items.length === 0 && <p className="py-6 text-center text-sm text-slate-500">Aucun inscrit ne correspond à ces critères.</p>}
+            {data.items.length === 0 && <p className="py-6 text-center text-sm text-slate-500">{ui("Aucun inscrit ne correspond à ces critères.")}</p>}
           </div>
           <div className="flex items-center justify-between gap-3">
-            <Button type="button" variant="outline" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>Précédent</Button>
+            <Button type="button" variant="outline" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>{ui("Précédent")}</Button>
             <span className="text-xs text-slate-500">Page {data.page} / {data.total_pages}</span>
-            <Button type="button" variant="outline" disabled={page >= data.total_pages} onClick={() => setPage(value => value + 1)}>Suivant</Button>
+            <Button type="button" variant="outline" disabled={page >= data.total_pages} onClick={() => setPage(value => value + 1)}>{ui("Suivant")}</Button>
           </div>
         </>
       )}
@@ -1001,6 +1150,7 @@ function VisualAssetsPanel(){
 
 
 function RankingEvaluationPanel() {
+  const ui = useAdminText();
   const [report, setReport] = useState(null);
   const [previous, setPrevious] = useState(null);
   const [priceRanking, setPriceRanking] = useState(null);
@@ -1037,16 +1187,16 @@ function RankingEvaluationPanel() {
   ] : [];
   return <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-7" data-testid="ranking-evaluation">
     <div className="flex flex-wrap items-start justify-between gap-4">
-      <div><h2 className="text-xl font-bold text-slate-900">Le classement sélectif à l’essai</h2>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Football · 30 derniers jours. Les deux choix sont enregistrés avant le coup d’envoi. Le site continue à publier ses pronostics habituels pendant la comparaison.</p></div>
-      <Button variant="outline" disabled={loading} onClick={() => setRevision(n => n+1)}>Actualiser</Button>
+      <div><h2 className="text-xl font-bold text-slate-900">{ui("Le classement sélectif à l’essai")}</h2>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{ui("Football · 30 derniers jours. Les deux choix sont enregistrés avant le coup d’envoi. Le site continue à publier ses pronostics habituels pendant la comparaison.")}</p></div>
+      <Button variant="outline" disabled={loading} onClick={() => setRevision(n => n+1)}>{ui("Actualiser")}</Button>
     </div>
-    {loading ? <p role="status" className="mt-5 text-sm text-slate-600">Chargement de la comparaison…</p>
-      : !report ? <p role="alert" className="mt-5 text-sm text-slate-600">Le rapport est temporairement indisponible.</p>
+    {loading ? <p role="status" className="mt-5 text-sm text-slate-600">{ui("Chargement de la comparaison…")}</p>
+      : !report ? <p role="alert" className="mt-5 text-sm text-slate-600">{ui("Le rapport est temporairement indisponible.")}</p>
       : <>
         <div className="mt-5 grid gap-3 sm:grid-cols-3">
           {[["Matchs suivis", report.observed], ["Résultats confirmés", report.resolved], ["Matchs écartés par le test", report.passed]].map(([label, value]) =>
-            <div key={label} className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><p className="text-sm text-slate-600">{label}</p><strong className="mt-1 block text-2xl text-slate-900">{number(value)}</strong></div>)}
+            <div key={label} className="rounded-2xl border border-slate-200 bg-slate-50 p-4"><p className="text-sm text-slate-600">{ui(label)}</p><strong className="mt-1 block text-2xl text-slate-900">{number(value)}</strong></div>)}
         </div>
         <p className="mt-4 text-sm leading-6 text-slate-600">Couverture sur les résultats confirmés : <strong>{percent(report.coverage)}</strong> · {number(report.different_choices)} choix différents. {report.paired < report.min_review_pairs ? `Premier examen après ${report.min_review_pairs} matchs comparables ; l’échantillon est encore insuffisant.` : "Échantillon disponible pour examen ; aucun changement automatique."}</p>
         {report.paired_roi_interval && <p className="mt-3 text-sm text-slate-600">
@@ -1054,31 +1204,31 @@ function RankingEvaluationPanel() {
           <strong> {number(report.paired_roi_interval.low)} à {number(report.paired_roi_interval.high)} points</strong>
           {" "}sur {number(report.paired_roi_interval.days)} jours. Si l’intervalle recouvre zéro, l’avantage reste incertain.
         </p>}
-        {report.truncated && <p className="mt-3 text-sm text-amber-800">Le rapport est limité aux 10 000 observations les plus récentes.</p>}
+        {report.truncated && <p className="mt-3 text-sm text-amber-800">{ui("Le rapport est limité aux 10 000 observations les plus récentes.")}</p>}
         <div className="mt-5 overflow-x-auto">
           <table className="min-w-[39rem] w-full text-left text-sm">
-            <thead className="text-slate-500"><tr>{["Comparaison", "Sélections", "Réussite", "Rendement", "Unités nettes / 100 matchs"].map(label => <th key={label} scope="col" className="border-b p-3">{label}</th>)}</tr></thead>
-            <tbody>{rows.map(([label, data]) => <tr key={label}><th scope="row" className="border-b p-3 text-slate-900">{label}</th>{cells(data).map((value, i) => <td key={i} className="border-b p-3 tabular-nums">{value}</td>)}</tr>)}</tbody>
+            <thead className="text-slate-500"><tr>{["Comparaison", "Sélections", "Réussite", "Rendement", "Unités nettes / 100 matchs"].map(label => <th key={label} scope="col" className="border-b p-3">{ui(label)}</th>)}</tr></thead>
+            <tbody>{rows.map(([label, data]) => <tr key={label}><th scope="row" className="border-b p-3 text-slate-900">{ui(label)}</th>{cells(data).map((value, i) => <td key={i} className="border-b p-3 tabular-nums">{value}</td>)}</tr>)}</tbody>
           </table>
         </div>
         {!!report.by_competition?.length && <div className="mt-5 overflow-x-auto">
           <table className="min-w-[35rem] w-full text-left text-sm">
-            <caption className="mb-2 text-start font-bold text-slate-900">Par championnat · mêmes matchs joués</caption>
-            <thead><tr>{["Championnat", "Matchs", "Réussite publiée", "Réussite sélective", "Rendement publié", "Rendement sélectif"].map(label => <th key={label} scope="col" className="border-b p-3">{label}</th>)}</tr></thead>
+            <caption className="mb-2 text-start font-bold text-slate-900">{ui("Par championnat · mêmes matchs joués")}</caption>
+            <thead><tr>{["Championnat", "Matchs", "Réussite publiée", "Réussite sélective", "Rendement publié", "Rendement sélectif"].map(label => <th key={label} scope="col" className="border-b p-3">{ui(label)}</th>)}</tr></thead>
             <tbody>{report.by_competition.map(row => <tr key={row.competition}>
               <th scope="row" className="border-b p-3">{row.competition.replace(/^soccer_/, "").replaceAll("_", " ")}</th>
               {[number(row.paired), percent(row.baseline.win_rate), percent(row.challenger.win_rate), percent(row.baseline.roi), percent(row.challenger.roi)].map((value, index) => <td key={index} className="border-b p-3 tabular-nums">{value}</td>)}
             </tr>)}</tbody>
           </table>
         </div>}
-        <p className="mt-4 text-xs leading-6 text-slate-500">Rendement simulé à une unité par sélection aux cotes enregistrées. Les remboursements ne comptent pas comme des victoires. Le résultat par 100 matchs inclut les matchs écartés, avec un résultat net de zéro pour ces matchs.</p>
+        <p className="mt-4 text-xs leading-6 text-slate-500">{ui("Rendement simulé à une unité par sélection aux cotes enregistrées. Les remboursements ne comptent pas comme des victoires. Le résultat par 100 matchs inclut les matchs écartés, avec un résultat net de zéro pour ces matchs.")}</p>
       </>}
     {!loading && previous && <div className="mt-6 border-t pt-5 text-sm leading-6 text-slate-600">
-      <h3 className="font-bold text-slate-900">Autre test : modèle de scores indépendant</h3>
+      <h3 className="font-bold text-slate-900">{ui("Autre test : modèle de scores indépendant")}</h3>
       <p>{number(previous.resolved_pairs)} matchs évalués · rendement simulé du modèle de référence : {percent(previous.arms?.baseline?.roi_percent)} · modèle de scores : {percent(previous.arms?.challenger?.roi_percent)}.</p>
     </div>}
     {!loading && priceRanking && <section className="mt-6 border-t pt-5 text-sm leading-6 text-slate-600">
-      <h3 className="font-bold text-slate-900">Test du classement par cote et probabilité</h3>
+      <h3 className="font-bold text-slate-900">{ui("Test du classement par cote et probabilité")}</h3>
       <p>{number(priceRanking.observed)} matchs suivis · {number(priceRanking.paired)} matchs comparables.</p>
       {priceRanking.paired > 0 && <p>Rendement simulé sur les mêmes matchs · pronostic publié {percent(priceRanking.same_event_arms?.baseline?.roi)} · pilote {percent(priceRanking.same_event_arms?.challenger?.roi)}.</p>}
     </section>}
@@ -1087,32 +1237,33 @@ function RankingEvaluationPanel() {
 }
 
 function FootballMarketCoverage({ report }) {
+  const ui = useAdminText();
   const competitions=report?.competitions ?? null;
   const totals=report?.totals || {};
   const marketNames = { h2h: "Résultat du match", totals: "Total de buts", btts: "Les deux équipes marquent", double_chance: "Double chance", draw_no_bet: "Remboursé si nul", spreads: "Handicap", team_totals: "Buts par équipe", h2h_h1: "Résultat mi-temps", totals_h1: "Buts 1re mi-temps", totals_h2: "Buts 2e mi-temps" };
   const groups = Object.entries(competitions || {});
   return <section className="mt-6 border-t pt-5" data-testid="football-market-coverage">
-    <h3 className="font-bold text-slate-900">Qualité des données football</h3>
-    <p className="mt-1 text-sm text-slate-600">Matchs à venir · données du cache, aucun appel fournisseur supplémentaire.</p>
-    {report?.status==="warming" && <p className="mt-3 text-sm text-amber-800">Le catalogue est en cours de préparation. Réactualisez après son chargement.</p>}{report?.status==="ready" && <><div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">{[["Matchs",totals.matches],["Historiques suffisants",totals.history_ready],["Historique gratuit utilisé",totals.free_history_used],["Calcul indépendant disponible",totals.independent_estimate],["Sans cote fraîche",totals.missing_fresh_quote],["Historiques insuffisants",totals.missing_history],["Sans pronostic",totals.no_pick]].map(([label,value])=><div key={label} className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-600">{label}</p><strong className="text-xl tabular-nums">{value ?? "—"}</strong></div>)}</div>
-    <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[36rem] text-left text-sm"><thead><tr>{["Championnat","Matchs","Historique complet","Calcul indépendant","Cote fraîche","Sans sélection"].map(x=><th key={x} className="border-b p-2">{x}</th>)}</tr></thead><tbody>{groups.map(([league,row])=><tr key={league}><th className="border-b p-2 font-medium">{league.replace(/^soccer_/,"").replaceAll("_"," ")}</th>{["matches","history_ready","independent_estimate","fresh_quote","no_pick"].map(k=><td key={k} className="border-b p-2 tabular-nums">{row[k] ?? "—"}</td>)}</tr>)}</tbody></table></div>
-    <h4 className="mt-5 font-bold">Consommation des fournisseurs</h4>
-    {report.providers ? <div className="mt-2 grid gap-2 sm:grid-cols-3">{report.providers.map(p=><div key={p.name} className="rounded-xl border p-3 text-sm"><strong>{p.name}</strong><p>Utilisé : {p.used ?? "Non mesuré"}</p>{p.local_limit != null && <p>Plafond local : {p.local_limit} / jour</p>}{p.remaining != null && <p>Crédits restants : {p.remaining}</p>}{p.categories && Object.entries(p.categories).map(([name,value])=><p key={name}>{name} : {value}</p>)}</div>)}</div> : <p className="mt-2 text-sm text-slate-500">Compteurs indisponibles.</p>}
+    <h3 className="font-bold text-slate-900">{ui("Qualité des données football")}</h3>
+    <p className="mt-1 text-sm text-slate-600">{ui("Matchs à venir · données du cache, aucun appel fournisseur supplémentaire.")}</p>
+    {report?.status==="warming" && <p className="mt-3 text-sm text-amber-800">{ui("Le catalogue est en cours de préparation. Réactualisez après son chargement.")}</p>}{report?.status==="ready" && <><div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">{[["Matchs",totals.matches],["Historiques suffisants",totals.history_ready],["Historique gratuit utilisé",totals.free_history_used],["Calcul indépendant disponible",totals.independent_estimate],["Sans cote fraîche",totals.missing_fresh_quote],["Historiques insuffisants",totals.missing_history],["Sans pronostic",totals.no_pick]].map(([label,value])=><div key={label} className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-600">{ui(label)}</p><strong className="text-xl tabular-nums">{value ?? "—"}</strong></div>)}</div>
+    <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[36rem] text-left text-sm"><thead><tr>{["Championnat","Matchs","Historique complet","Calcul indépendant","Cote fraîche","Sans sélection"].map(x=><th key={x} className="border-b p-2">{ui(x)}</th>)}</tr></thead><tbody>{groups.map(([league,row])=><tr key={league}><th className="border-b p-2 font-medium">{league.replace(/^soccer_/,"").replaceAll("_"," ")}</th>{["matches","history_ready","independent_estimate","fresh_quote","no_pick"].map(k=><td key={k} className="border-b p-2 tabular-nums">{row[k] ?? "—"}</td>)}</tr>)}</tbody></table></div>
+    <h4 className="mt-5 font-bold">{ui("Consommation des fournisseurs")}</h4>
+    {report.providers ? <div className="mt-2 grid gap-2 sm:grid-cols-3">{report.providers.map(p=><div key={p.name} className="rounded-xl border p-3 text-sm"><strong>{p.name}</strong><p>Utilisé : {p.used ?? "Non mesuré"}</p>{p.local_limit != null && <p>Plafond local : {p.local_limit} / jour</p>}{p.remaining != null && <p>Crédits restants : {p.remaining}</p>}{p.categories && Object.entries(p.categories).map(([name,value])=><p key={name}>{name} : {value}</p>)}</div>)}</div> : <p className="mt-2 text-sm text-slate-500">{ui("Compteurs indisponibles.")}</p>}
     {report.provider_status?.length>0 && <ul className="mt-3 space-y-1 text-xs text-slate-600">{report.provider_status.map(p=><li key={p._id}>{p._id.replace("source:","")} · {p.status || "Dernier cycle"} {p.checked_at ? " · "+new Date(p.checked_at).toLocaleString("fr-FR") : ""}{p.backoff_until ? " · Reprise après "+new Date(p.backoff_until).toLocaleString("fr-FR") : ""}</li>)}</ul>}
     <p className="mt-3 text-xs text-slate-500">Cache cotes : {report.source_cache_updated_at ? new Date(report.source_cache_updated_at).toLocaleString("fr-FR") : "Non renseigné"} · Âge du rapport : {report.cache_age_seconds ?? "—"} s · L’historique complet désigne un échantillon suffisant, pas toutes les statistiques du match.</p></>}
-    <h3 className="mt-6 font-bold text-slate-900">Marchés de football par championnat</h3>
-    <p className="mt-1 text-sm text-slate-600">Catalogue courant. Les totaux regroupent tous les seuils de buts.</p>
-    {competitions === null ? <p role="status" className="mt-3 text-sm text-slate-600">Diagnostic indisponible.</p>
-      : groups.length === 0 ? <p className="mt-3 text-sm text-slate-600">Aucun match couvert dans le catalogue courant.</p>
+    <h3 className="mt-6 font-bold text-slate-900">{ui("Marchés de football par championnat")}</h3>
+    <p className="mt-1 text-sm text-slate-600">{ui("Catalogue courant. Les totaux regroupent tous les seuils de buts.")}</p>
+    {competitions === null ? <p role="status" className="mt-3 text-sm text-slate-600">{ui("Diagnostic indisponible.")}</p>
+      : groups.length === 0 ? <p className="mt-3 text-sm text-slate-600">{ui("Aucun match couvert dans le catalogue courant.")}</p>
       : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[36rem] text-left text-sm">
         <thead><tr>{["Championnat", "Marché", "Cote reçue", "Analysé", "Retenu"].map(label =>
-          <th key={label} scope="col" className="border-b p-2">{label}</th>)}</tr></thead>
+          <th key={label} scope="col" className="border-b p-2">{ui(label)}</th>)}</tr></thead>
         {groups.map(([competition, group]) => <tbody key={competition}>{Object.entries(marketNames).map(([market, label], index) =>
           <tr key={competition + market}>
             {index === 0 && <th scope="rowgroup" rowSpan={Object.keys(marketNames).length} className="border-b p-2 align-top">
               {competition.replace(/^soccer_/, "").replaceAll("_", " ")} · {group.matches} matchs
             </th>}
-            <th scope="row" className="border-b p-2 font-medium">{label}</th>
+            <th scope="row" className="border-b p-2 font-medium">{ui(label)}</th>
             {["received", "analyzed", "selected"].map(stage => <td key={stage} className="border-b p-2 tabular-nums">
               {group.markets?.[market]?.[stage] ?? "—"}
             </td>)}
@@ -1122,6 +1273,7 @@ function FootballMarketCoverage({ report }) {
 }
 
 function JourneyReport() {
+  const ui = useAdminText();
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
@@ -1140,20 +1292,20 @@ function JourneyReport() {
   const rows = report ? [["Total", report.totals], ...Object.entries(report.sources || {}).map(([key, values]) => [titles[key] || key, values])] : [];
   return <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-7" data-testid="journey-report">
     <div className="flex flex-wrap items-start justify-between gap-4">
-      <div><h2 className="text-xl font-bold text-slate-900">De la première visite à Pro</h2>
-        <p className="mt-2 max-w-xl text-sm leading-6 text-slate-600">30 jours · visites ayant accepté la mesure. Un clic Telegram n’indique pas que le visiteur a rejoint le canal.</p></div>
-      <Button variant="outline" disabled={loading} onClick={() => setRefresh(v => v + 1)}>Actualiser</Button>
+      <div><h2 className="text-xl font-bold text-slate-900">{ui("De la première visite à Pro")}</h2>
+        <p className="mt-2 max-w-xl text-sm leading-6 text-slate-600">{ui("30 jours · visites ayant accepté la mesure. Un clic Telegram n’indique pas que le visiteur a rejoint le canal.")}</p></div>
+      <Button variant="outline" disabled={loading} onClick={() => setRefresh(v => v + 1)}>{ui("Actualiser")}</Button>
     </div>
-    {loading ? <p role="status" className="mt-5 text-sm text-slate-600">Chargement…</p> : !report ? <p role="alert" className="mt-5 text-sm">Mesures indisponibles pour le moment.</p>
+    {loading ? <p role="status" className="mt-5 text-sm text-slate-600">{ui("Chargement…")}</p> : !report ? <p role="alert" className="mt-5 text-sm">{ui("Mesures indisponibles pour le moment.")}</p>
       : <>
-        {!report.totals?.visits && <p className="mt-5 text-sm text-slate-600">Aucune visite mesurée sur cette période.</p>}
+        {!report.totals?.visits && <p className="mt-5 text-sm text-slate-600">{ui("Aucune visite mesurée sur cette période.")}</p>}
         <div className="mt-5 overflow-x-auto"><table className="min-w-[42rem] w-full text-left text-sm">
-          <thead><tr><th scope="col" className="border-b p-3">Origine</th>{cols.map(([key, label]) => <th key={key} scope="col" className="border-b p-3">{label}</th>)}</tr></thead>
-          <tbody>{rows.map(([label, values]) => <tr key={label}><th scope="row" className="border-b p-3">{label}</th>{cols.map(([key]) => <td key={key} className="border-b p-3 tabular-nums">{format(values?.[key])}</td>)}</tr>)}</tbody>
+          <thead><tr><th scope="col" className="border-b p-3">{ui("Origine")}</th>{cols.map(([key, label]) => <th key={key} scope="col" className="border-b p-3">{ui(label)}</th>)}</tr></thead>
+          <tbody>{rows.map(([label, values]) => <tr key={label}><th scope="row" className="border-b p-3">{ui(label)}</th>{cols.map(([key]) => <td key={key} className="border-b p-3 tabular-nums">{format(values?.[key])}</td>)}</tr>)}</tbody>
         </table></div>
-        <p className="mt-4 text-xs leading-6 text-slate-600">Les étapes sont comptées une fois par visite. Le retour est mesuré sur le même navigateur, entre 24 heures et 7 jours après l’inscription. Les colonnes ne sont pas des étapes obligatoires. Les paiements de test et les paiements annulés ne comptent pas comme confirmés.</p>
+        <p className="mt-4 text-xs leading-6 text-slate-600">{ui("Les étapes sont comptées une fois par visite. Le retour est mesuré sur le même navigateur, entre 24 heures et 7 jours après l’inscription. Les colonnes ne sont pas des étapes obligatoires. Les paiements de test et les paiements annulés ne comptent pas comme confirmés.")}</p>
         <p className="mt-2 break-all text-sm text-slate-600">Lien à partager dans le canal : <code>https://wnpulse.com/?via=telegram</code></p>
-        {report.truncated && <p className="mt-2 text-sm text-amber-800">Le rapport a atteint sa limite de données.</p>}
+        {report.truncated && <p className="mt-2 text-sm text-amber-800">{ui("Le rapport a atteint sa limite de données.")}</p>}
       </>}
   </section>;
 }
