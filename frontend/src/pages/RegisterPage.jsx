@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import api from "@/lib/api";
+import { useAuth } from "@/contexts/AuthContext";
+import SocialSignIn from "@/components/SocialSignIn";
 import { useLanguage } from "@/components/AppLayout";
 
 const ADULT_MESSAGES = {
@@ -60,10 +61,10 @@ const ADULT_MESSAGES = {
   }
 };
 
-// Submit the full registration payload directly; reload so AuthContext reads the new session.
 export default function RegisterPage() {
   const { t: globalTranslate, language } = useLanguage();
   const t = (key) => ADULT_MESSAGES[language]?.[key] || globalTranslate(key);
+  const { registerWithWhatsapp } = useAuth();
   const [params] = useSearchParams();
   const intent = proIntent(params);
   const initialReferral = (params.get("ref") || "").trim().toUpperCase();
@@ -91,34 +92,21 @@ export default function RegisterPage() {
       setError("Renseigne ton nom.");
       return;
     }
-    if (!normalizedNumber) {
-      setError("Ton numéro WhatsApp est obligatoire pour créer ton compte.");
-      return;
-    }
-    if (!/^\+[1-9]\d{7,14}$/.test(normalizedNumber)) {
+    if (whatsapp.trim() && !/^\+[1-9]\d{7,14}$/.test(normalizedNumber)) {
       setError("Renseigne ton numéro avec + et l’indicatif du pays, par exemple +2250700000000.");
       return;
     }
     setLoading(true);
     try {
-      const { data } = await api.post("/auth/register", {
+      await registerWithWhatsapp({
         email: email.trim(),
         password,
         full_name: fullName.trim(),
         referral_code: referralCode.trim() || null,
-        whatsapp_number: normalizedNumber,
+        whatsapp_number: normalizedNumber || null,
         whatsapp_marketing_opt_in: whatsappOptIn,
         age_confirmed: ageConfirmed,
       });
-      if (!data?.access_token || !data?.user) throw new Error("L’inscription n’a pas abouti. Réessaie dans un instant.");
-      try {
-        localStorage.setItem("pronostix_token", data.access_token);
-        localStorage.setItem("pronostix_user", JSON.stringify(data.user));
-      } catch {
-        // The account already exists: do not invite the user to create it again.
-        setError("Compte créé. Connecte-toi pour continuer.");
-        return;
-      }
       window.location.replace(destinationAfterAuth(params));
     } catch (err) {
       const detail = err?.response?.data?.detail;
@@ -170,26 +158,28 @@ export default function RegisterPage() {
             <form onSubmit={submit} className="space-y-4" aria-busy={loading}>
               <div><Label htmlFor="name">{t("Nom")}</Label><Input id="name" name="name" dir="auto" value={fullName} onChange={(e) => setFullName(e.target.value)} required maxLength={120} autoComplete="name" placeholder={t("Ton nom complet")} className="mt-1 h-11" data-testid="register-name-input" /></div>
               <div><Label htmlFor="email">{t("Email")}</Label><Input id="email" name="email" type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" placeholder={t("vous@email.com")} dir="ltr" className="mt-1 h-11 text-start" data-testid="register-email-input" /></div>
-              <div>
-                <Label htmlFor="whatsapp">{t("Numéro WhatsApp")} <span className="ms-1 text-xs font-normal text-orange-700">{t("(obligatoire)")}</span></Label>
-                <Input id="whatsapp" name="whatsapp" type="tel" inputMode="tel" autoComplete="tel" required maxLength={40} value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="+225 07 00 00 00 00" aria-describedby="whatsapp-help" dir="ltr" className="mt-1 h-11 text-start" data-testid="register-whatsapp-input" />
-                <p id="whatsapp-help" className="mt-1.5 text-xs text-slate-500">{t("Ajoute + et l’indicatif de ton pays : +33 France, +353 Irlande, +225 Côte d’Ivoire, +229 Bénin, +223 Mali.")}</p>
-              </div>
               <div><Label htmlFor="password">{t("Mot de passe")}</Label><Input id="password" name="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} maxLength={128} autoComplete="new-password" placeholder={t("10 caractères minimum")} className="mt-1 h-11" data-testid="register-password-input" /></div>
-              {!showReferral ? <button type="button" onClick={() => setShowReferral(true)} className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-orange-600"><Gift className="h-3.5 w-3.5" />{t("J’ai un code parrainage")}</button> : <div><Label htmlFor="ref">{t("Code parrainage")} <span className="text-xs font-normal text-slate-500">{t("(optionnel)")}</span></Label><Input id="ref" name="referralCode" value={referralCode} onChange={(e) => setReferralCode(e.target.value.toUpperCase())} placeholder="WP-XXXX" autoComplete="off" dir="ltr" className="mt-1 h-11 font-mono text-start" data-testid="register-referral-input" /></div>}
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <label htmlFor="whatsapp-opt-in" className="flex cursor-pointer items-start gap-3">
+              <details className="rounded-xl border border-slate-200 px-3 py-2">
+                <summary className="cursor-pointer text-sm font-medium">{t("Numéro WhatsApp")} <span className="text-xs text-slate-500">{t("(optionnel)")}</span></summary>
+                <label className="sr-only" htmlFor="whatsapp">{t("Numéro WhatsApp")}</label>
+                <Input id="whatsapp" name="whatsapp" type="tel" inputMode="tel" autoComplete="tel" maxLength={40} value={whatsapp} onChange={(e) => { setWhatsapp(e.target.value); setWhatsappOptIn(false); }} placeholder="+225 07 00 00 00 00" aria-describedby="whatsapp-help" dir="ltr" className="mt-1 h-11 text-start" data-testid="register-whatsapp-input" />
+                <p id="whatsapp-help" className="mt-1.5 text-xs text-slate-500">{t("Ajoute + et l’indicatif de ton pays : +33 France, +353 Irlande, +225 Côte d’Ivoire, +229 Bénin, +223 Mali.")}</p>
+                {whatsapp.trim() && (
+                <label htmlFor="whatsapp-opt-in" className="mt-3 flex cursor-pointer items-start gap-3">
                   <input id="whatsapp-opt-in" name="whatsapp_marketing_opt_in" type="checkbox" checked={whatsappOptIn} onChange={(e) => setWhatsappOptIn(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-orange-600" data-testid="register-whatsapp-opt-in" />
                   <span className="min-w-0 text-xs leading-relaxed text-slate-600">{t("J’accepte de recevoir sur WhatsApp les offres WinPulse et les invitations à ses groupes ou communautés privées, par contact manuel ou automatique. Cette autorisation est facultative et n’est pas nécessaire pour créer mon compte. Je peux la retirer depuis mon profil.")}</span>
                 </label>
-              </div>
+                )}
+              </details>
+              {!showReferral ? <button type="button" onClick={() => setShowReferral(true)} className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-orange-600"><Gift className="h-3.5 w-3.5" />{t("J’ai un code parrainage")}</button> : <div><Label htmlFor="ref">{t("Code parrainage")} <span className="text-xs font-normal text-slate-500">{t("(optionnel)")}</span></Label><Input id="ref" name="referralCode" value={referralCode} onChange={(e) => setReferralCode(e.target.value.toUpperCase())} placeholder="WP-XXXX" autoComplete="off" dir="ltr" className="mt-1 h-11 font-mono text-start" data-testid="register-referral-input" /></div>}
               <label htmlFor="age-confirmed" className="flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border border-orange-200 bg-orange-50 p-3">
                 <input id="age-confirmed" name="age_confirmed" type="checkbox" required checked={ageConfirmed} onChange={(event) => setAgeConfirmed(event.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 accent-orange-600" data-testid="register-age-confirmed" />
                 <span className="text-sm font-semibold leading-6 text-slate-800">{t("Je certifie avoir au moins 18 ans.")}</span>
               </label>
               {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{t(error)}</p>}
-              <Button type="submit" disabled={loading} className="h-auto min-h-12 w-full whitespace-normal border-0 px-3 py-3 text-base font-bold text-white wp-gradient-warm hover:opacity-90" data-testid="register-submit-button">{loading ? <><Loader2 className="me-2 h-4 w-4 shrink-0 animate-spin" />{t("Création du compte…")}</> : t("Créer mon compte gratuit")}</Button>
+              <Button type="submit" disabled={loading} className="h-auto min-h-12 w-full whitespace-normal border-0 px-3 py-3 text-base font-bold text-white wp-gradient-warm hover:opacity-90" data-testid="register-submit-button">{loading ? <><Loader2 className="me-2 h-4 w-4 shrink-0 animate-spin" />{t("Création du compte…")}</> : t("S’inscrire par e-mail")}</Button>
             </form>
+            <SocialSignIn signup ageConfirmed={ageConfirmed} referral={referralCode} disabled={loading} />
             <p className="mt-4 text-center text-xs leading-relaxed text-slate-500">{t("Aucun paiement demandé à l’inscription. WinPulse fournit des analyses statistiques et ne garantit aucun gain.")}</p>
             <aside className="mt-4 rounded-xl border border-sky-200 bg-sky-50 p-4" aria-label={t("Rejoins notre canal Telegram")}>
               <h2 className="text-sm font-bold text-slate-900">{t("Rejoins notre canal Telegram")}</h2>

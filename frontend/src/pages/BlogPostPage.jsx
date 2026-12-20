@@ -1,3 +1,4 @@
+import { useLanguage } from "@/components/AppLayout";
 /**
  * BlogPostPage — individual article with SEO meta tags, JSON-LD structured data, and share buttons.
  * Markdown is rendered with a small built-in parser.
@@ -11,10 +12,7 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Activity, Calendar, Clock, ArrowLeft, ArrowRight, MessageCircle, Share2 } from "lucide-react";
-import dayjs from "dayjs";
-import "dayjs/locale/fr";
 
-dayjs.locale("fr");
 
 
 /** Tiny markdown → JSX renderer (handles h2, h3, lists, bold, links, code, tables, paragraphs, blockquotes). */
@@ -167,6 +165,7 @@ function renderMarkdown(md) {
 }
 
 export default function BlogPostPage() {
+  const { t, locale, formatNumber } = useLanguage();
   const { slug } = useParams();
   const navigate = useNavigate();
   const [data, setData] = useState(null);
@@ -245,9 +244,9 @@ export default function BlogPostPage() {
     return (
       <div className="min-h-screen bg-neutral-50 flex items-center justify-center p-6">
         <Card className="p-8 text-center max-w-md">
-          <h1 className="font-heading text-2xl font-extrabold text-slate-900 mb-2">{error ? "Chargement indisponible" : "Article introuvable"}</h1>
-          <p className="text-sm text-slate-600 mb-5">{error ? "Le serveur ne répond pas correctement. Réessaie dans un instant." : "Cet article n’existe pas ou a été retiré."}</p>
-          {error && <Button className="mb-3" onClick={()=>setRetry(n=>n+1)}>Réessayer</Button>}<Button onClick={() => navigate("/blog")}>Retour au blog</Button>
+          <h1 className="font-heading text-2xl font-extrabold text-slate-900 mb-2">{error ? t("Chargement indisponible") : t("Article introuvable")}</h1>
+          <p className="text-sm text-slate-600 mb-5">{error ? t("Le serveur ne répond pas correctement. Réessaie dans un instant.") : t("Cet article n’existe pas ou a été retiré.")}</p>
+          {error && <Button className="mb-3" onClick={()=>setRetry(n=>n+1)}>{t("Réessayer")}</Button>}<Button onClick={() => navigate("/blog")}>{t("Retour au blog")}</Button>
         </Card>
       </div>
     );
@@ -265,7 +264,7 @@ export default function BlogPostPage() {
           </Link>
           <div className="flex items-center gap-2">
             <Link to="/blog"><Button variant="ghost" size="sm"><ArrowLeft className="h-3.5 w-3.5 mr-1" /> Blog</Button></Link>
-            <Link to="/register"><Button size="sm" className="wp-gradient-warm text-white border-0">Démarrer gratuit</Button></Link>
+            <Link to="/register"><Button size="sm" className="wp-gradient-warm text-white border-0">{t("Démarrer gratuit")}</Button></Link>
           </div>
         </div>
       </header>
@@ -274,8 +273,8 @@ export default function BlogPostPage() {
         {/* Hero */}
         <div className="mb-8">
           <div className="flex flex-wrap gap-2 mb-4">
-            {(post.tags || []).map((t, i) => (
-              <span key={i} className="text-[10px] uppercase tracking-wider font-bold text-orange-700 bg-orange-100 rounded-full px-2.5 py-1">{t}</span>
+            {(post.tags || []).map((tag, i) => (
+              <span key={i} className="text-[10px] uppercase tracking-wider font-bold text-orange-700 bg-orange-100 rounded-full px-2.5 py-1">{t(tag)}</span>
             ))}
           </div>
           <h1 className="font-heading text-3xl sm:text-5xl font-black tracking-tighter text-slate-900 leading-[1.05]" data-testid="post-title">
@@ -283,10 +282,10 @@ export default function BlogPostPage() {
           </h1>
           <p className="mt-5 text-lg text-slate-600 leading-relaxed">{post.excerpt}</p>
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-500">
-            <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" /> {publicationLabel(post)}</span>
-            {!pressLink && post.read_min > 0 && <span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> {post.read_min} min de lecture</span>}
+            <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" /> {publicationLabel(post, locale, t)}</span>
+            {!pressLink && post.read_min > 0 && <span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> {t("{{count}} min de lecture", { count: formatNumber(post.read_min) })}</span>}
             <span className="hidden sm:inline text-slate-400">·</span>
-            <span className="hidden sm:inline">par {post.author}</span>
+            <span className="hidden sm:inline">{t("par {{author}}", { author: post.author })}</span>
           </div>
         </div>
 
@@ -297,25 +296,25 @@ export default function BlogPostPage() {
 
         {post.cover_kind === "archive_photo" && post.cover_credit && (
           <p className="-mt-8 mb-8 text-xs leading-relaxed text-slate-600">
-            {post.cover_credit.caption} · Photo : <a className="underline" href={post.cover_credit.source}>{post.cover_credit.author}</a> · <a className="underline" href={post.cover_credit.license_url}>{post.cover_credit.license}</a> · redimensionnée et recadrée à l’affichage
+            {post.cover_credit.caption} · {t("Photo")} · <a className="underline" href={post.cover_credit.source}>{post.cover_credit.author}</a> · <a className="underline" href={post.cover_credit.license_url}>{post.cover_credit.license}</a> · {t("redimensionnée et recadrée à l’affichage")}
           </p>
         )}
-        {pressLink && safeBlogUrl(post.source_url) && <aside className="mb-8 rounded-2xl border border-orange-200 bg-orange-50 p-5" aria-label="Source de l’actualité"><p className="text-xs uppercase tracking-wider font-bold text-orange-700">Revue de presse · {post.source_name || "Média original"}</p><p className="mt-2 text-sm leading-relaxed text-slate-700">Cette publication présente un lien d’actualité. Le reportage complet et les déclarations sont à consulter auprès du média cité.</p><a href={safeBlogUrl(post.source_url)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center mt-3 rounded-xl bg-slate-950 text-white px-4 py-2 font-semibold text-sm">Lire l’article original ↗</a></aside>}
-        {!pressLink && safeBlogUrl(post.source_url) && <p className="mb-6 text-sm text-slate-600">Source : <a className="underline" target="_blank" rel="noopener noreferrer" href={safeBlogUrl(post.source_url)}>{post.source_name || "Document d’origine"}</a></p>}
+        {pressLink && safeBlogUrl(post.source_url) && <aside className="mb-8 rounded-2xl border border-orange-200 bg-orange-50 p-5" aria-label={t("Source de l’actualité")}><p className="text-xs uppercase tracking-wider font-bold text-orange-700">{t("Revue de presse")} · {post.source_name || t("Source externe")}</p><p className="mt-2 text-sm leading-relaxed text-slate-700">{t("Cette publication présente un lien d’actualité. Le reportage complet et les déclarations sont à consulter auprès du média cité.")}</p><a href={safeBlogUrl(post.source_url)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center mt-3 rounded-xl bg-slate-950 text-white px-4 py-2 font-semibold text-sm">{t("Lire l’article original ↗")}</a></aside>}
+        {!pressLink && safeBlogUrl(post.source_url) && <p className="mb-6 text-sm text-slate-600">{t("Source")} · <a className="underline" target="_blank" rel="noopener noreferrer" href={safeBlogUrl(post.source_url)}>{post.source_name || t("Document d’origine")}</a></p>}
         {/* Body */}
         <div className="prose-wp" data-testid="post-content">
-          {renderMarkdown(post.content_md || post.content || post.body || "Le contenu de cette publication n’est pas encore disponible.")}
+          {renderMarkdown(post.content_md || post.content || post.body || t("Le contenu de cette publication n’est pas encore disponible."))}
         </div>
 
         {/* Share */}
         <div className="mt-12 pt-8 border-t border-slate-200">
-          <div className="font-heading font-bold text-slate-900 mb-3">Tu as aimé ? Partage-le 🎯</div>
+          <div className="font-heading font-bold text-slate-900 mb-3">{t("Tu as aimé ? Partage-le 🎯")}</div>
           <div className="flex flex-wrap gap-2">
             <Button onClick={whatsappShare} className="bg-[#25D366] hover:bg-[#1ebe5c] text-white border-0" data-testid="share-whatsapp-post">
               <MessageCircle className="h-4 w-4 mr-2" /> WhatsApp
             </Button>
             <Button onClick={sharePost} variant="outline" data-testid="share-generic-post">
-              <Share2 className="h-4 w-4 mr-2" /> Partager
+              <Share2 className="h-4 w-4 mr-2" /> {t("Partager")}
             </Button>
           </div>
         </div>
@@ -323,7 +322,7 @@ export default function BlogPostPage() {
         {/* Related */}
         {Array.isArray(data?.related) && data.related.length > 0 && (
           <div className="mt-14">
-            <h3 className="font-heading text-xl font-extrabold text-slate-900 mb-5">Articles liés</h3>
+            <h3 className="font-heading text-xl font-extrabold text-slate-900 mb-5">{t("Articles liés")}</h3>
             <div className="grid sm:grid-cols-3 gap-4">
               {data.related.map((r) => (
                 <Link key={r.slug} to={`/blog/${r.slug}`} className="group">
@@ -334,7 +333,7 @@ export default function BlogPostPage() {
                     <div className="p-4">
                       <h4 className="font-heading font-bold text-sm text-slate-900 group-hover:text-orange-700 leading-snug line-clamp-2">{r.title}</h4>
                       <div className="mt-2 text-[11px] text-slate-500 flex items-center gap-1">
-                        <Clock className="h-3 w-3" /> {r.read_min} min
+                        <Clock className="h-3 w-3" /> {t("{{count}} min de lecture", { count: formatNumber(r.read_min) })}
                       </div>
                     </div>
                   </Card>
@@ -349,12 +348,12 @@ export default function BlogPostPage() {
           <div className="absolute -top-10 -right-10 h-40 w-40 rounded-full bg-yellow-300/20 blur-3xl" />
           <div className="relative flex flex-col sm:flex-row items-center justify-between gap-4">
             <div>
-              <div className="font-heading text-xl sm:text-2xl font-black tracking-tight">Applique cette stratégie aujourd'hui</div>
-              <p className="mt-1.5 text-white/90 text-sm">Découvre les pronostics et les analyses disponibles sur WinPulse.</p>
+              <div className="font-heading text-xl sm:text-2xl font-black tracking-tight">{t("Applique cette stratégie aujourd'hui")}</div>
+              <p className="mt-1.5 text-white/90 text-sm">{t("Découvre les pronostics et les analyses disponibles sur WinPulse.")}</p>
             </div>
             <Link to="/register">
               <Button className="bg-white text-slate-900 hover:bg-slate-100 font-bold whitespace-nowrap shadow-xl">
-                Démarrer gratuitement <ArrowRight className="h-4 w-4 ml-2" />
+                {t("Démarrer gratuitement")} <ArrowRight className="h-4 w-4 ml-2" />
               </Button>
             </Link>
           </div>
@@ -363,7 +362,7 @@ export default function BlogPostPage() {
 
       <footer className="border-t border-neutral-200 bg-white mt-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 text-center text-xs text-slate-500">
-          © 2026 WinPulse · 18+ · Joue responsable
+          © 2026 WinPulse · {t("Jeu responsable · 18+")}
         </div>
       </footer>
     </div>

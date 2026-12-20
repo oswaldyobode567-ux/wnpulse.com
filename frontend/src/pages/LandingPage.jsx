@@ -20,7 +20,7 @@ import {
   Gift,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { useLanguage, useExperienceCopy, AppearanceSwitcher } from "@/components/AppLayout";
+import { usePageLanguage, useLanguage, useExperienceCopy, AppearanceSwitcher } from "@/components/AppLayout";
 import api from "@/lib/api";
 
 // Même archive que /track-record ; endpoint inclus dans server.py livré.
@@ -199,6 +199,8 @@ function readDailyResults(data, date, now = new Date()) {
 }
 
 export default function LandingPage() {
+  const { bet } = usePageLanguage();
+  const pickText = row => [row.home_team, row.away_team].includes(row.pick) ? row.pick : bet(row.pick);
   const experienceWords = useExperienceCopy();
   const { t, locale, formatNumber, language } = useLanguage();
   const [paymentCountry] = usePaymentCountry();
@@ -487,10 +489,10 @@ export default function LandingPage() {
                       return (
                         <div id={isSample ? "wp-free-sample" : undefined} key={row.id || i} className="wp-public-pick wp-enter wp-interactive-card min-w-0 rounded-lg border border-neutral-100 bg-neutral-50 p-3" style={{ "--wp-delay": `${i * 70}ms` }}>
                           <div className="space-y-2">{["home","away"].map(side=><div key={side} className="flex min-w-0 items-center gap-2"><TeamBadge name={row[`${side}_team`]} src={badgeUrl(row,side)} kind={row[`${side}_media`]?.kind} /><bdi className="min-w-0 break-words text-sm font-bold leading-5 text-slate-800">{row[`${side}_team`]}</bdi></div>)}{row.sport_title && <p className="text-xs text-slate-500">{row.sport_title}</p>}</div>
-                          <p className="mt-2 text-xs text-slate-500"><time dateTime={row.commence_time || undefined}>{landingTime(row.commence_time,locale,extra[7])}</time>{row.market_label && <> · {row.market_label}</>}</p>
+                          <p className="mt-2 text-xs text-slate-500"><time dateTime={row.commence_time || undefined}>{landingTime(row.commence_time,locale,extra[7])}</time>{row.market_label && <> · {bet(row.market_label)}</>}</p>
                           <div className="mt-2 flex min-w-0 flex-wrap items-start justify-between gap-2">
                             <p className="min-w-0 break-words text-sm font-semibold text-slate-900">
-                              {locked ? <span className="inline-flex items-center gap-1 text-slate-500"><Lock className="h-3 w-3 shrink-0" />{t("Analyse réservée Pro")}</span> : <>{row.pick}{row.pick_odds != null && <span className="ms-1 font-normal text-slate-500">@ {row.pick_odds}</span>}</>}
+                              {locked ? <span className="inline-flex items-center gap-1 text-slate-500"><Lock className="h-3 w-3 shrink-0" />{t("Analyse réservée Pro")}</span> : <>{pickText(row)}{row.pick_odds != null && <span className="ms-1 font-normal text-slate-500">@ {row.pick_odds}</span>}</>}
                             </p>
                             {showConfidence && <span className="rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 text-xs font-bold text-orange-700">{t("Indice : {{value}} %", { value: formatNumber(Math.round(confidence)) })}</span>}
                           </div>
@@ -575,7 +577,7 @@ export default function LandingPage() {
                           <span className="text-xs text-slate-500">{new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: RESULTS_TIME_ZONE }).format(new Date(row.start_time))}</span>
                         </div>
                         <div className="mt-4 space-y-2">{["home","away"].map(side=><div key={side} className="flex min-w-0 items-center gap-2"><TeamBadge name={row[`${side}_team`]} src={badgeUrl(row,side)} kind={row[`${side}_media`]?.kind} /><h3 className="min-w-0 break-words font-heading text-base font-bold text-slate-900"><bdi>{row[`${side}_team`]}</bdi></h3></div>)}</div>
-                        <p className="mt-3 break-words text-sm font-semibold leading-relaxed text-slate-700">{row.pick}</p>
+                        <p className="mt-3 break-words text-sm font-semibold leading-relaxed text-slate-700">{pickText(row)}</p>
                         <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-100 pt-4">
                           <div className="min-w-0"><dt className="text-xs text-slate-500">{t("Cote publiée")}</dt><dd className="mt-1 font-bold text-slate-900">{row.pick_odds.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 3 })}</dd></div>
                           <div className="min-w-0"><dt className="text-xs text-slate-500">{t("Score final")}</dt><dd className="mt-1 break-words font-bold text-slate-900">{row.final_score}</dd></div>

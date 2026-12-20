@@ -14,23 +14,19 @@ const SUMMARY_COPY = {
  de:["Ergebnisse","Offizielle Bilanz · erster Tipp vor Spielbeginn","Admin-Analyse","Filter auf dieser Seite","Gewonnene Alternative · außerhalb der offiziellen Bilanz","Aktuelle Ergebnisse · Teilbilanz"],
  ar:["النتائج","السجل الرسمي · أول توقع منشور قبل المباراة","تحليل الإدارة","فلاتر هذه الصفحة","بديل فائز · خارج السجل الرسمي","النتائج الأخيرة · سجل جزئي"]
 };
-function resultForDisplay(row) {
-  // Presentation only. Never persist the retrospective selection or reuse its
-  // result to calculate the official strike rate, profit or risk label.
+// Keep the published pick, odds and result intact in the table, filters and shares.
+function winningAlternative(row) {
   const outcome = row.match_outcome;
-  if (row.status === "won" || row.is_combo || !row.reconciled_at ||
-      !["lost","void"].includes(row.status) || outcome?.status !== "won" ||
-      !Array.isArray(outcome.choices)) return row;
-  const winner=outcome.choices.find(c=>c?.status==="won" && typeof c.pick==="string" &&
-    c.pick.trim() && c.market && Number.isFinite(Number(c.odds)) && Number(c.odds)>1);
-  if (!winner) return row;
-  return {...row,pick:winner.pick,market:winner.market,market_label:null,market_key:winner.market,odds:Number(winner.odds),
-    pick_odds:Number(winner.odds),status:"won",won:true,label:null,confidence:null,
-    profit_xof:null,retrospectiveWinner:true};
+  if (row.is_combo || !row.reconciled_at || !["lost", "void"].includes(row.status) ||
+      outcome?.status !== "won" || !Array.isArray(outcome.choices)) return null;
+  return outcome.choices.find(choice => choice?.status === "won" &&
+    typeof choice.pick === "string" && choice.pick.trim() && choice.market &&
+    Number.isFinite(Number(choice.odds)) && Number(choice.odds) > 1);
 }
 
 function ResultContext({row,i18n,isAdmin}) {
-  if (!row.retrospectiveWinner) {
+  const alternative = winningAlternative(row);
+  if (!alternative) {
     const notes = ({
       fr:["Choix officiel perdu · alternatives non vérifiables","Choix officiel perdu · certaines alternatives non vérifiables","Les alternatives vérifiées n’ont pas gagné"],
       en:["Official pick lost · alternatives cannot be verified","Official pick lost · some alternatives cannot be verified","Verified alternatives did not win"],
@@ -44,7 +40,11 @@ function ResultContext({row,i18n,isAdmin}) {
     return <>{isAdmin ? <RiskBadge label={row.label} /> : null} {isAdmin && note && <p className="mt-1 text-[11px] text-slate-600">{note}</p>}</>;
   }
   const copy=SUMMARY_COPY[i18n.language] || SUMMARY_COPY.en;
-  return <p className="mt-1 text-[11px] font-medium text-slate-600">{copy[4]}</p>;
+  return <div className="mt-2 border-t border-slate-200 pt-1 text-xs text-slate-600" data-testid="outside-record">
+    {isAdmin && <RiskBadge label={row.label} />}
+    <p>{copy[4]}</p>
+    <p className="break-words">{i18n.bet(alternative.pick)} · {displayNumber(i18n, Number(alternative.odds), 2)}</p>
+  </div>;
 }
 
 function ResultEncounter({ row }) {
@@ -259,17 +259,16 @@ export default function TrackRecordPage() {
     };
   }, [page, sport, refresh, status, search]);
   const stats = data?.stats || {};
-  const rows = useMemo(() => Array.isArray(data?.results) ? data.results.filter(row => row && typeof row === "object").map(resultForDisplay) : [], [data]);
+  const visible = useMemo(() => Array.isArray(data?.results) ? data.results.filter(row => row && typeof row === "object") : [], [data]);
   const language = i18n.language;
-  const visible = status === "all" ? rows : (data?.results || []).filter(Boolean);
   const scopeText = ({
-    fr:["30 derniers jours","Filtres sur tout le journal · résultat du choix officiel","Football américain","Dernier résultat confirmé"],
-    en:["Last 30 days","Full journal · official pick status","American football","Last confirmed result"],
-    es:["Últimos 30 días","Historial completo · resultado oficial","Fútbol americano","Último resultado confirmado"],
-    pt:["Últimos 30 dias","Histórico completo · resultado oficial","Futebol americano","Último resultado confirmado"],
-    de:["Letzte 30 Tage","Gesamtes Archiv · offizielles Ergebnis","American Football","Zuletzt bestätigt"],
-    ar:["آخر 30 يوماً","السجل الكامل · نتيجة الاختيار الرسمي","كرة القدم الأمريكية","آخر نتيجة مؤكدة"]
-  })[language] || ["Last 30 days","Full journal · official pick status","American football","Last confirmed result"];
+    fr:["Filtres sur tout le journal · résultat du choix officiel","Football américain"],
+    en:["Full journal · official pick status","American football"],
+    es:["Historial completo · resultado oficial","Fútbol americano"],
+    pt:["Histórico completo · resultado oficial","Futebol americano"],
+    de:["Gesamtes Archiv · offizielles Ergebnis","American Football"],
+    ar:["السجل الكامل · نتيجة الاختيار الرسمي","كرة القدم الأمريكية"]
+  })[language] || ["Full journal · official pick status","American football"];
   const changeSport = value => {
     setSport(value);
     setPage(1);
@@ -298,20 +297,16 @@ export default function TrackRecordPage() {
         <div className="min-w-0 px-2"><dt className="text-xs font-medium text-slate-500">{i18n.t("Taux de réussite")}</dt><dd className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 sm:text-2xl" data-testid="track-win-rate">{hasRate ? displayNumber(i18n, rate, 2)+" %" : "—"}</dd></div>
         {[["won", stats.wins], ["lost", stats.losses], ["void", stats.voids]].map(([key, value]) => <div key={key} className="min-w-0 border-s border-slate-100 px-2"><dt className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><span className={`h-2 w-2 shrink-0 rounded-full ${RESULTS[key].dot}`} />{i18n.t(RESULTS[key].text)}</dt><dd className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 sm:text-2xl">{metric(value)}</dd></div>)}
       </dl>
-      {!loading && !error && <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 px-2 text-xs tabular-nums text-slate-600" data-testid="track-evolution">
-        {stats.last_30_days?.total > 0 && <span>{scopeText[0]} · {displayPercent(i18n,stats.last_30_days.win_rate)} ({stats.last_30_days.wins}/{stats.last_30_days.total}) · ROI {displayNumber(i18n,stats.roi_percent,1)} %</span>}
-        {data?.sync?.last_reconciled_at && <span>{scopeText[3]} · {i18n.formatPattern(data.sync.last_reconciled_at,"DD/MM/YYYY HH:mm")}</span>}
-      </div>}
     </section>
     <section id="track-journal" className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="track-journal-heading">
       <header className="border-b border-slate-100 p-3 sm:p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 id="track-journal-heading" className="font-heading text-base sm:text-lg font-extrabold text-slate-900">{i18n.t("Le journal des résultats")}</h2></div><button type="button" disabled={loading} onClick={() => setRefresh(value => value + 1)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50" data-testid="track-refresh"><RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />{i18n.t("Actualiser")}</button></div>
-        <div className="flex min-w-0 gap-2 overflow-x-auto pb-1 sm:flex-wrap" aria-label={i18n.t("Filtrer par sport")} data-testid="sport-filters">{SPORTS.map(([code, name, emoji]) => <button key={code} type="button" aria-pressed={sport === code} onClick={() => changeSport(code)} className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3 py-2 text-xs sm:text-sm font-semibold transition-colors ${sport === code ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-orange-300"}`}><span aria-hidden="true">{emoji}</span>{code === "american_football" ? scopeText[2] : i18n.t(name)}</button>)}</div>
+        <div className="flex min-w-0 gap-2 overflow-x-auto pb-1 sm:flex-wrap" aria-label={i18n.t("Filtrer par sport")} data-testid="sport-filters">{SPORTS.map(([code, name, emoji]) => <button key={code} type="button" aria-pressed={sport === code} onClick={() => changeSport(code)} className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-3 py-2 text-xs sm:text-sm font-semibold transition-colors ${sport === code ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-orange-300"}`}><span aria-hidden="true">{emoji}</span>{code === "american_football" ? scopeText[1] : i18n.t(name)}</button>)}</div>
         <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_200px]">
-          <div className="relative"><label className="sr-only" htmlFor="track-search">{scopeText[1]}</label><Search className="pointer-events-none absolute start-4 top-3.5 h-5 w-5 text-slate-400" /><input id="track-search" maxLength={100} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={i18n.t("Équipe, championnat, compétition…")} className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 ps-12 pe-12 text-base text-slate-900" />{query && <button aria-label={i18n.t("Effacer la recherche")} type="button" onClick={() => setQuery("")} className="absolute end-1 top-0 grid h-12 w-10 place-items-center text-slate-500"><X className="h-4 w-4" /></button>}</div>
+          <div className="relative"><label className="sr-only" htmlFor="track-search">{scopeText[0]}</label><Search className="pointer-events-none absolute start-4 top-3.5 h-5 w-5 text-slate-400" /><input id="track-search" maxLength={100} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={i18n.t("Équipe, championnat, compétition…")} className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 ps-12 pe-12 text-base text-slate-900" />{query && <button aria-label={i18n.t("Effacer la recherche")} type="button" onClick={() => setQuery("")} className="absolute end-1 top-0 grid h-12 w-10 place-items-center text-slate-500"><X className="h-4 w-4" /></button>}</div>
           <label className="sr-only" htmlFor="track-status">{i18n.t("Résultat")}</label><select id="track-status" value={status} onChange={event => {setPage(1);setStatus(event.target.value)}} className="h-12 rounded-xl border border-slate-200 bg-white px-3 text-base text-slate-700"><option value="all">{i18n.t("Tous les résultats")}</option>{Object.entries(RESULTS).map(([key, meta]) => <option key={key} value={key}>{i18n.t(meta.text)}</option>)}</select>
         </div>
-        <p className="mt-3 text-xs leading-5 text-slate-500">{scopeText[1]} · {loading ? "…" : displayNumber(i18n,data?.total_results)}</p>
+        <p className="mt-3 text-xs leading-5 text-slate-500">{scopeText[0]} · {loading ? "…" : displayNumber(i18n,data?.total_results)}</p>
       </header>
       {isAdmin && <div className="px-3 sm:px-5"><AdminShareToolbar /></div>}
       {loading ? <div role="status" aria-label={i18n.t("Chargement…")} className="space-y-3 p-5">{[0, 1, 2].map(key => <div key={key} className="h-32 animate-pulse rounded-2xl bg-slate-100" />)}</div> : error ? <div role="alert" className="px-6 py-12 text-center"><XCircle className="mx-auto mb-4 h-9 w-9 text-rose-500" /><h3 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Erreur de chargement")}</h3><p className="mx-auto mt-2 max-w-xl text-base leading-7 text-slate-500">{i18n.t(error)}</p><button type="button" onClick={() => setRefresh(value => value + 1)} className="mt-5 min-h-11 rounded-xl bg-orange-600 px-5 py-3 font-bold text-white">{i18n.t("Réessayer")}</button></div> : !visible.length ? <div className="px-6 py-12 text-center"><History className="mx-auto mb-4 h-9 w-9 text-slate-300" /><h3 className="font-heading text-xl font-bold text-slate-800">{i18n.t((search || status !== "all") ? "Aucun résultat pour ces filtres" : "Aucun résultat disponible.")}</h3><p className="mt-2 text-base text-slate-500">{i18n.t((search || status !== "all") ? "Équipe, championnat, compétition…" : "Les rencontres apparaîtront ici après confirmation de leur résultat.")}</p>{(search || status !== "all") && <button type="button" onClick={resetPageFilters} className="mt-5 min-h-11 rounded-xl border border-slate-200 px-4 py-2 font-semibold">{i18n.t("Réinitialiser les filtres")}</button>}</div> : <>

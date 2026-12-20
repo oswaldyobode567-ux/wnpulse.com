@@ -55,7 +55,6 @@ export function AuthProvider({ children }) {
     return loggedIn;
   };
 
-  // Signature attendue par la nouvelle RegisterPage.jsx.
   const registerWithWhatsapp = async ({
     email,
     password,
@@ -63,15 +62,13 @@ export function AuthProvider({ children }) {
     referral_code = null,
     whatsapp_number = null,
     whatsapp_marketing_opt_in = false,
+    age_confirmed = false,
   }) => {
     const number = (whatsapp_number || "").trim().replace(/[\s().-]/g, "");
     if (typeof whatsapp_marketing_opt_in !== "boolean") {
       throw new Error("Le choix de contact WhatsApp doit être vrai ou faux.");
     }
-    if (!number) {
-      throw new Error("Le numéro WhatsApp est obligatoire pour créer un compte.");
-    }
-    if (!/^\+[1-9]\d{7,14}$/.test(number)) {
+    if (whatsapp_number?.trim() && !/^\+[1-9]\d{7,14}$/.test(number)) {
       throw new Error("Renseigne le numéro WhatsApp avec + et l’indicatif du pays.");
     }
     const payload = {
@@ -79,8 +76,9 @@ export function AuthProvider({ children }) {
       password,
       name: full_name.trim(),
       full_name: full_name.trim(),
-      whatsapp_number: number,
-      whatsapp_marketing_opt_in,
+      whatsapp_number: number || null,
+      whatsapp_marketing_opt_in: Boolean(number) && whatsapp_marketing_opt_in,
+      age_confirmed,
     };
     if (referral_code) payload.referral_code = referral_code.trim();
     const { data } = await api.post("/auth/register", payload);
@@ -89,9 +87,8 @@ export function AuthProvider({ children }) {
     return registered;
   };
 
-  // Les anciens appels doivent maintenant fournir le numéro en 5e argument.
-  const register = async (email, password, full_name, referral_code = null, whatsapp_number = null, whatsapp_marketing_opt_in = false) =>
-    registerWithWhatsapp({ email, password, full_name, referral_code, whatsapp_number, whatsapp_marketing_opt_in });
+  const register = async (email, password, full_name, referral_code = null, whatsapp_number = null, whatsapp_marketing_opt_in = false, age_confirmed = false) =>
+    registerWithWhatsapp({ email, password, full_name, referral_code, whatsapp_number, whatsapp_marketing_opt_in, age_confirmed });
 
   const logout = () => {
     localStorage.removeItem("pronostix_token");
@@ -107,7 +104,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, registerWithWhatsapp, logout, refresh }}>
+    <AuthContext.Provider value={{ user, loading, login, register, registerWithWhatsapp, saveSession, logout, refresh }}>
       {children}
     </AuthContext.Provider>
   );

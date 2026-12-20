@@ -1,3 +1,4 @@
+import { useLanguage } from "@/components/AppLayout";
 /**
  * BlogPage — SEO-optimized blog index for WinPulse.
  * Markdown rendered with a tiny built-in parser (no extra dependency).
@@ -12,12 +13,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Activity, Calendar, Clock, ArrowRight, Sparkles, BookOpen } from "lucide-react";
-import dayjs from "dayjs";
-import "dayjs/locale/fr";
 
-dayjs.locale("fr");
 
 export default function BlogPage() {
+  const { t, locale, formatNumber } = useLanguage();
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -28,8 +27,8 @@ export default function BlogPage() {
   const [refreshError, setRefreshError] = useState(false);
 
   useBlogSeo({
-    title: "Blog WinPulse — Actualités sportives et analyses",
-    description: "Football, tennis, basketball et autres sports : actualités sourcées, guides et analyses WinPulse.",
+    title: t("Blog WinPulse — Actualités sportives et analyses"),
+    description: t("Football, tennis, basketball et autres sports · actualités, guides et analyses WinPulse."),
     canonical: "https://www.wnpulse.com/blog",
     type: "website",
   });
@@ -75,38 +74,38 @@ export default function BlogPage() {
             </div>
           </Link>
           <div className="flex items-center gap-2">
-            <Link to="/resultats" className="hidden sm:inline-flex items-center text-sm font-semibold text-slate-600 hover:text-orange-600 px-3">Track record</Link>
-            <Link to="/login"><Button variant="ghost" size="sm">Connexion</Button></Link>
-            <Link to="/register"><Button size="sm" className="wp-gradient-warm text-white border-0">Démarrer gratuit</Button></Link>
+            <Link to="/resultats" className="hidden sm:inline-flex items-center text-sm font-semibold text-slate-600 hover:text-orange-600 px-3">{t("Track record")}</Link>
+            <Link to="/login"><Button variant="ghost" size="sm">{t("Connexion")}</Button></Link>
+            <Link to="/register"><Button size="sm" className="wp-gradient-warm text-white border-0">{t("Démarrer gratuit")}</Button></Link>
           </div>
         </div>
       </header>
 
       <section className="bg-white border-b border-neutral-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7">
-          <h1 className="font-heading text-3xl sm:text-4xl font-black text-slate-950">Actualités sportives</h1>
-          <div className="mt-4 flex flex-wrap gap-2" aria-label="Rubriques">
+          <h1 className="font-heading text-3xl sm:text-4xl font-black text-slate-950">{t("Actualités sportives")}</h1>
+          <div className="mt-4 flex flex-wrap gap-2" aria-label={t("Rubriques")}>
             {[["actualites","Actualités"],["guides","Guides et analyses"],["tous","Toutes les publications"]].map(([value,label]) =>
-              <button key={value} type="button" aria-pressed={edition === value} onClick={() => {setEdition(value);setCategory("Tous");}} className={`min-h-11 rounded-full px-4 font-semibold text-sm ${edition === value ? "bg-orange-600 text-white" : "bg-slate-100 text-slate-800"}`}>{label}</button>)}
+              <button key={value} type="button" aria-pressed={edition === value} onClick={() => {setEdition(value);setCategory("Tous");}} className={`min-h-11 rounded-full px-4 font-semibold text-sm ${edition === value ? "bg-orange-600 text-white" : "bg-slate-100 text-slate-800"}`}>{t(label)}</button>)}
           </div>
         </div>
       </section>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
         <div className="mb-8 space-y-4">
-          <label className="block text-sm font-semibold text-slate-700">Rechercher un article, une équipe ou une compétition
-            <input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Football, mercato, tennis…" className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base" />
+          <label className="block text-sm font-semibold text-slate-700">{t("Rechercher un article, une équipe ou une compétition")}
+            <input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder={t("Football, mercato, tennis…")} className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-base" />
           </label>
-          <div className="flex flex-wrap gap-2">{categories.map(c=><button key={c} type="button" aria-pressed={category===c} onClick={()=>setCategory(c)} className={`min-h-11 rounded-full border px-4 py-2 text-sm font-semibold ${category===c ? "bg-slate-950 text-white border-slate-950" : "bg-white border-slate-200 text-slate-700"}`}>{c}</button>)}</div>
-          {!loading && !error && <p role="status" className="text-sm text-slate-500">{filtered.length} publication(s) affichée(s){refreshError ? " · Actualisation indisponible" : ""}</p>}
+          <div className="flex flex-wrap gap-2">{categories.map(c=><button key={c} type="button" aria-pressed={category===c} onClick={()=>setCategory(c)} className={`min-h-11 rounded-full border px-4 py-2 text-sm font-semibold ${category===c ? "bg-slate-950 text-white border-slate-950" : "bg-white border-slate-200 text-slate-700"}`}>{t(c)}</button>)}</div>
+          {!loading && !error && <p role="status" className="text-sm text-slate-500">{t("Publications affichées · {{count}}", { count: formatNumber(filtered.length) })}{refreshError ? " · " + t("Actualisation indisponible") : ""}</p>}
         </div>
-        {error ? <Card className="p-8 text-center"><h2 className="font-bold text-xl">Impossible de charger les articles</h2><p className="my-3 text-slate-600">Le serveur ne répond pas correctement. Réessaie dans un instant.</p><Button onClick={()=>setRetry(n=>n+1)}>Réessayer</Button></Card> : loading ? (
+        {error ? <Card className="p-8 text-center"><h2 className="font-bold text-xl">{t("Impossible de charger les articles")}</h2><p className="my-3 text-slate-600">{t("Le serveur ne répond pas correctement. Réessaie dans un instant.")}</p><Button onClick={()=>setRetry(n=>n+1)}>{t("Réessayer")}</Button></Card> : loading ? (
           <div className="grid md:grid-cols-3 gap-6">
             {[1, 2, 3, 4, 5, 6].map((i) => <Skeleton key={i} className="h-72" />)}
           </div>
         ) : (
           <>
-            {!featured && <Card className="p-8 text-center"><h2 className="text-xl font-bold">{posts.length ? "Aucun résultat pour cette recherche" : "Aucune publication disponible"}</h2><p className="mt-3 text-slate-600">{posts.length ? "Essaie un autre sport ou un autre mot-clé." : "Les actualités apparaîtront ici après leur synchronisation par le serveur."}</p></Card>}
+            {!featured && <Card className="p-8 text-center"><h2 className="text-xl font-bold">{posts.length ? t("Aucun résultat pour cette recherche") : t("Aucune publication disponible")}</h2><p className="mt-3 text-slate-600">{posts.length ? t("Essaie un autre sport ou un autre mot-clé.") : t("Les actualités apparaîtront ici après leur synchronisation par le serveur.")}</p></Card>}
             {/* Featured post */}
             {featured && (
               <Link to={`/blog/${featured.slug}`} data-testid={`blog-featured-${featured.slug}`}>
@@ -115,27 +114,27 @@ export default function BlogPage() {
                     <BlogImage creditOverlay post={featured} className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" loading="eager" />
                     <div className="absolute top-3 left-3">
                       <Badge className="bg-orange-500 text-white border-0 font-bold">
-                        <Sparkles className="h-3 w-3 mr-1" /> À la une
+                        <Sparkles className="h-3 w-3 mr-1" /> {t("À la une")}
                       </Badge>
                     </div>
                   </div>
                   <div className="md:col-span-2 p-6 sm:p-8 flex flex-col justify-center">
                     <div className="flex flex-wrap gap-1.5 mb-3">
-                      {(featured.tags || []).slice(0, 3).map((t, i) => (
-                        <span key={i} className="text-[10px] uppercase tracking-wider font-bold text-orange-700 bg-orange-100 rounded-full px-2 py-0.5">{t}</span>
+                      {(featured.tags || []).slice(0, 3).map((tag, i) => (
+                        <span key={i} className="text-[10px] uppercase tracking-wider font-bold text-orange-700 bg-orange-100 rounded-full px-2 py-0.5">{t(tag)}</span>
                       ))}
                     </div>
                     <h2 className="font-heading text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 group-hover:text-orange-700 transition-colors">
                       {featured.title}
                     </h2>
-                    <p className="mt-3 text-sm text-slate-600 leading-relaxed">{featured.excerpt}</p><p className="mt-3 text-xs text-orange-700 font-semibold">{featured.kind === "daily_report" ? "Résultats · Synthèse automatique WNPulse" : featured.kind === "news_link" || featured.auto_generated ? `Revue de presse · ${featured.source_name || "Source externe"}` : "Guide WinPulse"}</p>
+                    <p className="mt-3 text-sm text-slate-600 leading-relaxed">{featured.excerpt}</p><p className="mt-3 text-xs text-orange-700 font-semibold">{featured.kind === "daily_report" ? t("Résultats · Synthèse automatique WNPulse") : featured.kind === "news_link" || featured.auto_generated ? `${t("Revue de presse")} · ${featured.source_name || t("Source externe")}` : t("Guide WinPulse")}</p>
                     <div className="mt-5 flex items-center gap-4 text-xs text-slate-500">
-                      <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {publicationLabel(featured)}</span>
-                      {!featured.auto_generated && featured.read_min > 0 && <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {featured.read_min} min</span>}
+                      <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {publicationLabel(featured, locale, t)}</span>
+                      {!featured.auto_generated && featured.read_min > 0 && <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {t("{{count}} min de lecture", { count: formatNumber(featured.read_min) })}</span>}
                     </div>
                     <div className="mt-5">
                       <span className="inline-flex items-center gap-1 text-sm font-semibold text-orange-600">
-                        Lire l'article <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-1 transition-transform" />
+                        {t("Lire l'article")} <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-1 transition-transform" />
                       </span>
                     </div>
                   </div>
@@ -153,17 +152,17 @@ export default function BlogPage() {
                     </div>
                     <div className="p-5 flex-1 flex flex-col">
                       <div className="flex flex-wrap gap-1.5 mb-2.5">
-                        {(p.tags || []).slice(0, 2).map((t, i) => (
-                          <span key={i} className="text-[10px] uppercase tracking-wider font-bold text-orange-700 bg-orange-100 rounded-full px-2 py-0.5">{t}</span>
+                        {(p.tags || []).slice(0, 2).map((tag, i) => (
+                          <span key={i} className="text-[10px] uppercase tracking-wider font-bold text-orange-700 bg-orange-100 rounded-full px-2 py-0.5">{t(tag)}</span>
                         ))}
                       </div>
                       <h3 className="font-heading text-lg font-extrabold text-slate-900 group-hover:text-orange-700 transition-colors leading-snug">
                         {p.title}
                       </h3>
-                      <p className="mt-2 text-sm text-slate-600 leading-relaxed flex-1 line-clamp-2">{p.excerpt}</p><p className="mt-3 text-xs text-orange-700 font-semibold">{p.kind === "daily_report" ? "Résultats · Synthèse automatique WNPulse" : p.kind === "news_link" || p.auto_generated ? `Revue de presse · ${p.source_name || "Source externe"}` : "Guide WinPulse"}</p>
+                      <p className="mt-2 text-sm text-slate-600 leading-relaxed flex-1 line-clamp-2">{p.excerpt}</p><p className="mt-3 text-xs text-orange-700 font-semibold">{p.kind === "daily_report" ? t("Résultats · Synthèse automatique WNPulse") : p.kind === "news_link" || p.auto_generated ? `${t("Revue de presse")} · ${p.source_name || t("Source externe")}` : t("Guide WinPulse")}</p>
                       <div className="mt-4 flex items-center justify-between text-xs text-slate-500">
-                        <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {publicationLabel(p)}</span>
-                        {!p.auto_generated && p.read_min > 0 && <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {p.read_min} min</span>}
+                        <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {publicationLabel(p, locale, t)}</span>
+                        {!p.auto_generated && p.read_min > 0 && <span className="flex items-center gap-1"><Clock className="h-3 w-3" /> {t("{{count}} min de lecture", { count: formatNumber(p.read_min) })}</span>}
                       </div>
                     </div>
                   </Card>
@@ -179,13 +178,13 @@ export default function BlogPage() {
           <div className="relative flex flex-col sm:flex-row items-center justify-between gap-4">
             <div>
               <div className="font-heading text-2xl sm:text-3xl font-black tracking-tight">
-                Prêt à appliquer ces stratégies ?
+                {t("Prêt à appliquer ces stratégies ?")}
               </div>
-              <p className="mt-2 text-white/90 text-sm">Crée ton compte gratuit en 30 secondes et reçois nos picks du jour.</p>
+              <p className="mt-2 text-white/90 text-sm">{t("Crée ton compte gratuit et découvre nos sélections du jour.")}</p>
             </div>
             <Link to="/register">
               <Button className="bg-white text-slate-900 hover:bg-slate-100 font-bold whitespace-nowrap shadow-xl" data-testid="blog-cta-register">
-                Démarrer gratuitement →
+                {t("Démarrer gratuitement")} →
               </Button>
             </Link>
           </div>
@@ -195,15 +194,15 @@ export default function BlogPage() {
       <footer className="border-t border-neutral-200 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col items-center gap-3">
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs">
-            <Link to="/legal/mentions-legales" className="text-slate-600 hover:text-orange-600 font-semibold">Mentions légales</Link>
+            <Link to="/legal/mentions-legales" className="text-slate-600 hover:text-orange-600 font-semibold">{t("Mentions légales")}</Link>
             <span className="text-slate-300">·</span>
-            <Link to="/legal/cgv" className="text-slate-600 hover:text-orange-600 font-semibold">CGV</Link>
+            <Link to="/legal/cgv" className="text-slate-600 hover:text-orange-600 font-semibold">{t("CGV")}</Link>
             <span className="text-slate-300">·</span>
-            <Link to="/legal/confidentialite" className="text-slate-600 hover:text-orange-600 font-semibold">Confidentialité</Link>
+            <Link to="/legal/confidentialite" className="text-slate-600 hover:text-orange-600 font-semibold">{t("Confidentialité")}</Link>
             <span className="text-slate-300">·</span>
-            <Link to="/legal/jeu-responsable" className="text-rose-600 hover:text-rose-700 font-semibold">Jeu responsable · 18+</Link>
+            <Link to="/legal/jeu-responsable" className="text-rose-600 hover:text-rose-700 font-semibold">{t("Jeu responsable · 18+")}</Link>
           </div>
-          <div className="text-sm text-slate-500">© 2026 WinPulse · 18+ · Joue responsable</div>
+          <div className="text-sm text-slate-500">© 2026 WinPulse · {t("Jeu responsable · 18+")}</div>
         </div>
       </footer>
     </div>

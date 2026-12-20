@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import api from "@/lib/api";
-import AppLayout from "@/components/AppLayout";
+import AppLayout, { usePageLanguage } from "@/components/AppLayout";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CheckCircle2, XCircle, TrendingUp, Target, Trophy } from "lucide-react";
-import dayjs from "dayjs";
 
 export default function HistoryPage() {
+  const { t, bet, formatDate, formatNumber } = usePageLanguage();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -22,12 +22,12 @@ export default function HistoryPage() {
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="mb-8">
           <div className="text-xs uppercase tracking-widest text-slate-500 font-semibold mb-1 flex items-center gap-2">
-            <Trophy className="h-3.5 w-3.5" /> Transparence totale
+            <Trophy className="h-3.5 w-3.5" /> {t("Historique des pronostics")}
           </div>
           <h1 className="font-heading text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">
-            Track record
+            {t("Track record")}
           </h1>
-          <p className="mt-2 text-sm text-slate-600">Historique vérifiable de toutes nos prédictions. On gagne, on perd, on assume.</p>
+          <p className="mt-2 text-sm text-slate-600">{t("Track record public, vérifiable à tout moment.")}</p>
         </div>
 
         {loading ? (
@@ -39,17 +39,17 @@ export default function HistoryPage() {
           <>
             {/* Stats KPI */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8" data-testid="stats-grid">
-              <KpiCard icon={Target} label="Taux de réussite" value={`${data.stats.win_rate}%`} accent="emerald" />
-              <KpiCard icon={TrendingUp} label="ROI" value={`${data.stats.roi_percent >= 0 ? "+" : ""}${data.stats.roi_percent}%`} accent={data.stats.roi_percent >= 0 ? "emerald" : "rose"} />
-              <KpiCard icon={CheckCircle2} label="Pronostics gagnés" value={`${data.stats.wins}/${data.stats.total}`} accent="blue" />
-              <KpiCard icon={Trophy} label="Cote moyenne" value={data.stats.avg_odds} accent="amber" mono />
+              <KpiCard icon={Target} label={t("Taux de réussite")} value={`${data.stats.win_rate}%`} accent="emerald" />
+              <KpiCard icon={TrendingUp} label={t("ROI")} value={`${data.stats.roi_percent >= 0 ? "+" : ""}${data.stats.roi_percent}%`} accent={data.stats.roi_percent >= 0 ? "emerald" : "rose"} />
+              <KpiCard icon={CheckCircle2} label={t("Pronostics gagnés")} value={`${data.stats.wins}/${data.stats.total}`} accent="blue" />
+              <KpiCard icon={Trophy} label={t("Cote moyenne")} value={data.stats.avg_odds} accent="amber" mono />
             </div>
 
             {/* History list */}
             <Card className="bg-white border-slate-200 overflow-hidden">
               <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                <h2 className="font-heading font-bold text-slate-900">Derniers pronostics</h2>
-                <span className="text-xs text-slate-500">{data.predictions.length} entrées</span>
+                <h2 className="font-heading font-bold text-slate-900">{t("Derniers pronostics")}</h2>
+                <span className="text-xs text-slate-500">{t("Entrées · {{count}}", { count: data.predictions.length })}</span>
               </div>
               <div className="divide-y divide-slate-100">
                 {data.predictions.map((row) => (
@@ -61,13 +61,13 @@ export default function HistoryPage() {
                       <div className="min-w-0">
                         <div className="font-medium text-slate-900 text-sm truncate">{row.match}</div>
                         <div className="text-xs text-slate-500">
-                          {dayjs(row.date).format("DD MMM")} · {row.league} · Pick: <span className="font-semibold text-slate-700">{row.pick}</span>
+                          {formatDate(row.date, { day: "2-digit", month: "short" })} · {row.league} · <span className="font-semibold text-slate-700">{bet(row.pick)}</span>
                         </div>
                       </div>
                     </div>
                     <div className="flex items-center gap-4 flex-shrink-0">
-                      <Badge variant="outline" className="font-mono">@{row.odds}</Badge>
-                      <span className="text-xs text-slate-500 hidden sm:inline">{row.confidence}%</span>
+                      <Badge variant="outline" className="font-mono">@{formatNumber(row.odds)}</Badge>
+                      <span className="text-xs text-slate-500 hidden sm:inline">{formatNumber(row.confidence)}%</span>
                       <span className={`text-sm font-bold ${row.won ? "text-emerald-600" : "text-rose-600"}`}>
                         {row.won ? `+${(row.odds - 1).toFixed(2)}` : "-1.00"}
                       </span>

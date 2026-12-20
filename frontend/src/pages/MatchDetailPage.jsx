@@ -293,7 +293,7 @@ export default function MatchDetailPage() {
               <AdminShareActions isAdmin={isAdmin} item={{ ...data, prediction: p }} />
             </div>)}
         </Card>)}
-        {isAdmin && !locked && <details className="mb-4"><summary className="cursor-pointer text-xs text-slate-500">Administration · diagnostic</summary><DecisionReport matchId={matchId} owner={owner} match={data} /></details>}
+        {isAdmin && !locked && <details className="mb-4"><summary className="cursor-pointer text-xs text-slate-500">{i18n.t("Administration · diagnostic")}</summary><DecisionReport matchId={matchId} owner={owner} match={data} /></details>}
         </aside><section className="wp-detail-analysis scroll-mt-24" id="match-statistics">
         {!locked && p.free_daily_pick && <Card className="mb-6 space-y-3 rounded-2xl border-orange-200 bg-gradient-to-br from-slate-950 to-slate-900 p-5 text-white" data-testid="free-analysis-upgrade">
           <h2 className="font-heading text-lg font-bold">{freeWords.offer}</h2>
@@ -344,7 +344,7 @@ export default function MatchDetailPage() {
             </div>)}
         </Card>)}
         {showMarketBoard && <section id="match-market-board" className="scroll-mt-24"><MultiMarketBoard prediction={p} match={data} />{!locked && !p.is_live && !p.is_finished && !p.analysis_snapshot?.archived && <ReceivedMarkets match={data} language={i18n.language}/> }</section>}
-        {isAdmin && !locked && <details className="mb-4"><summary className="cursor-pointer text-xs text-slate-500">Administration · cotes</summary><MarketQuotes match={data} /></details>}
+        {isAdmin && !locked && <details className="mb-4"><summary className="cursor-pointer text-xs text-slate-500">{i18n.t("Administration · cotes")}</summary><MarketQuotes match={data} /></details>}
         <MediaCredits match={data} />
         {!locked && <p className="mb-4 text-xs leading-5 text-slate-500">{detailWords.risk}</p>}
         </section></div>
