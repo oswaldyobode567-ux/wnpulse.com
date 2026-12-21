@@ -42,6 +42,11 @@ function format(i18n, value, digits = 1) {
     maximumFractionDigits: digits
   }).format(n);
 }
+// Existing API balances remain in legacy units; display the 10,000-unit base as EUR 15.
+function formatMontanteEuro(i18n, value) {
+  const n = numeric(value);
+  return n === null ? i18n.t("Non communiqué") : new Intl.NumberFormat(i18n.locale, { style: "currency", currency: "EUR" }).format(n * 15 / 10000);
+}
 function fractionPercent(i18n, value) {
   const n = numeric(value);
   return n !== null && n >= 0 && n <= 1 ? `${format(i18n, n * 100)} %` : "Non communiqué";
@@ -423,7 +428,7 @@ function CycleArchives({ revision }) {
         <div className="mt-4 space-y-4">
           {list(cycle.history).map((step, index) => <section key={index} className="rounded-xl bg-slate-50 p-3">
             <div className="mb-2 flex items-center justify-between gap-2"><strong>{i18n.t("Étape")} {step.day}</strong><ResultBadge status={step.status} /></div>
-            <p className="mb-2 text-sm">{i18n.t("Capital théorique après étape")} : {format(i18n, step.bankroll_after, 0)} FCFA</p>
+            <p className="mb-2 text-sm">{i18n.t("Capital théorique après étape")} : {formatMontanteEuro(i18n, step.bankroll_after)}</p>
             {cycle.picks_locked ? <p className="text-sm text-slate-500">{i18n.t("Détails réservés aux abonnés")}</p> : list(step.picks).map((pick, n) => <p key={n} className="mb-2 break-words text-sm leading-relaxed"><strong>{pick.home_team} vs {pick.away_team}</strong><br />{i18n.bet(str(pick.pick))} · {i18n.t("Cote")} {format(i18n, pick.odds, 2)}<br />{dateLabel(i18n, pick.start_time)}</p>)}
           </section>)}
           {list(cycle.current_picks).length > 0 && <div><p className="mb-2 font-semibold">{i18n.t("Dernières sélections enregistrées")}</p>{list(cycle.current_picks).map((pick, n) => <p key={n} className="mb-2 break-words text-sm">{pick.home_team} vs {pick.away_team} · {i18n.bet(str(pick.pick))} · {pick.odds}</p>)}</div>}
