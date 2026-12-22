@@ -9636,6 +9636,8 @@ async def _get_prediction_snapshot(force: bool = False) -> Dict:
 
 
 async def _keep_catalogue_warm():
+    from quote_cache import compact_batch
+    cursor = "extra_odds:"
     # Local Mongo cache only. No provider calls or additional odds credits.
     while True:
         started = time.monotonic()
@@ -9648,6 +9650,12 @@ async def _keep_catalogue_warm():
         except Exception as exc:
             logging.getLogger("winpulse.catalogue").warning("Catalogue warmup failed: %s", type(exc).__name__)
         await asyncio.sleep(30)
+        if cursor and not cold and time.monotonic()-started < 35:
+            try:
+                cursor = await asyncio.wait_for(compact_batch(db, cursor), timeout=5)
+            except Exception as exc:
+                logging.getLogger("winpulse.catalogue").warning("Quote compression stopped (%s)",type(exc).__name__)
+                cursor = None
 
 
 async def _catalogue_snapshot(compact):
@@ -16275,7 +16283,10 @@ async def _reconcile_predictions_batch(force_score_refresh: bool = False) -> Dic
             if not secondary_refreshed and not (scores_by_match.get(match_id) or {}).get("completed"):
                 secondary_refreshed = True
                 try:
-                    oaio_scores_map = await asyncio.wait_for(fetch_odds_api_io_scores_map(db), timeout=20)
+                    targets = [row for row in pending if not (scores_by_match.get(str(row.get("match_id"))) or {}).get("completed")
+                               and str(row.get("match_id", "")).removeprefix("oaio-") not in oaio_scores_map]
+                    oaio_scores_map = await asyncio.wait_for(
+                        fetch_odds_api_io_scores_map(db, priority_matches=targets), timeout=20)
                 except asyncio.TimeoutError:
                     pass
             if match_id.startswith("oaio-"):
