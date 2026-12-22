@@ -772,7 +772,46 @@ def _is_african_international_league(slug: str) -> bool:
     ))
 
 
-async def _discover_oaio_african_leagues(client) -> List[str]:
+def _cup_priority(slug):
+    """Match only competitions announced in the provider's directory."""
+    value = slug.lower().replace("_", "-")
+    if any(x in value for x in ("outright", "winner", "esports", "virtual", "simulated")):
+        return 3
+    if re.search(r"super-?(?:coppa|copa|cup|coupe|pokal|taca)", value):
+        return 0 if "italy" in value or "italia" in value else 1
+    if value.startswith(("england-fa-cup", "england-efl-cup", "france-coupe-de-france",
+                         "spain-copa-del-rey", "germany-dfb-pokal", "portugal-taca-de-portugal")):
+        return 2
+    return 3
+
+
+_discovered_cups = ()
+
+
+def _cup_fixture(slug, event):
+    """Confirmed upcoming schedule only, never synthesize odds or selections."""
+    if _cup_priority(slug) >= 3 or str(event.get("status", "")).lower() not in ("pending","scheduled","notstarted","upcoming","not_started"):
+        return None
+    if not event.get("id") or not all(isinstance(event.get(k),str) and event[k].strip() for k in ("home","away","date")):
+        return None
+    if event["home"].strip().casefold()==event["away"].strip().casefold():
+        return None
+    try:
+        start=datetime.fromisoformat(event["date"].replace("Z","+00:00"))
+        if not start.tzinfo or start<=datetime.now(timezone.utc):
+            return None
+    except ValueError:
+        return None
+    league=event.get("league")
+    if not isinstance(league,dict) or not league.get("name") or league.get("slug") not in (None,slug):
+        return None
+    return {"id":f"oaio-{event['id']}", "sport_key":"soccer_"+slug.replace("-","_"),
+            "sport_title":league["name"],"commence_time":event["date"],
+            "home_team":event["home"],"away_team":event["away"],"bookmakers":[],
+            "schedule_only":True}
+
+
+async def _discover_oaio_leagues(client) -> List[str]:
     try:
         response = await client.get(f"{ODDS_API_IO_BASE}/leagues",
                                     params={"apiKey": ODDS_API_IO_KEY, "sport": "football"})
@@ -785,9 +824,12 @@ async def _discover_oaio_african_leagues(client) -> List[str]:
         slugs = {
             row["slug"] for row in payload
             if isinstance(row, dict) and isinstance(row.get("slug"), str)
-            and _is_african_international_league(row["slug"])
+            and re.fullmatch(r"[a-z0-9-]{2,130}", row["slug"])
         }
-        return sorted(slugs)
+        continental = sorted(slug for slug in slugs if _is_african_international_league(slug))
+        cups = sorted((slug for slug in slugs if _cup_priority(slug) < 3),
+                      key=lambda slug: (_cup_priority(slug), slug))
+        return list(dict.fromkeys(continental + cups[:8]))
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("odds-api.io football leagues unavailable: %s", type(exc).__name__)
         return []
@@ -1014,11 +1056,12 @@ async def _fetch_odds_api_io_matches() -> List[Dict]:
     seen_ids = set()
     league_errors = {}
     async with httpx.AsyncClient(timeout=8.0) as client:
-        african_leagues = await _discover_oaio_african_leagues(client)
+        discovered_leagues = await _discover_oaio_leagues(client)
         bookmakers = await _oaio_selected_bookmakers(client)
-    logger.warning("odds-api.io : %s compétition(s) africaine(s) découverte(s): %s",
-                   len(african_leagues), ", ".join(african_leagues) or "aucune")
-    football_leagues = list(dict.fromkeys(african_leagues + ODDS_API_IO_LEAGUES))
+    global _discovered_cups
+    if discovered_leagues:
+        _discovered_cups = tuple(s for s in discovered_leagues if _cup_priority(s)<3)
+    football_leagues = list(dict.fromkeys(discovered_leagues + ODDS_API_IO_LEAGUES))
     for league_slug in football_leagues:
         try:
             events = await _fetch_odds_api_io_all_events_unfiltered(league_slug, sport="football")
@@ -1060,6 +1103,7 @@ async def _fetch_odds_api_io_matches() -> List[Dict]:
     # Aujourd'hui d'abord, puis les prochains jours. Cela évite qu'un gros
     # championnat futur consomme tout le quota avant les matchs du jour.
     candidates.sort(key=lambda item: (_event_sort_key(item[1])[0],
+                                     _cup_priority(item[0]) > 1,
                                      not _is_african_international_league(item[0]),
                                      _event_sort_key(item[1])[1]))
 
@@ -1076,11 +1120,19 @@ async def _fetch_odds_api_io_matches() -> List[Dict]:
             calls_used += 1
             converted = _convert_odds_api_io_event(evt, odds_data, sport=sport)
             if converted:
+                if sport=="football" and _cup_priority(league_slug)<3:
+                    converted["sport_key"]="soccer_"+league_slug.replace("-","_")
                 converted_ids.add(str(event_id))
                 out.append(converted)
         except Exception as exc:
             calls_used += 1
             logger.warning("odds-api.io odds event %s -> %s", event_id, exc)
+
+    for slug, event, sport in candidates:
+        if sport=="football" and str(event["id"]) not in converted_ids:
+            fixture = _cup_fixture(slug, event)
+            if fixture:
+                out.append(fixture)
 
     logger.warning(
         "odds-api.io : %s événement(s) candidats, %s appel(s) /odds, "
@@ -1268,6 +1320,7 @@ async def _force_fetch_and_cache(db) -> List[Dict]:
     if ordered_keys:
         offset = (int(time.time() // 14400) * 17) % len(ordered_keys)
         ordered_keys = ordered_keys[offset:] + ordered_keys[:offset]
+    ordered_keys.sort(key=lambda k: 0 if k.startswith("soccer_") and _cup_priority(k)<2 else 1)
     if african_keys:
         african_set = set(african_keys)
         ordered_keys = african_keys + [key for key in ordered_keys if key not in african_set]
@@ -1347,7 +1400,7 @@ async def _force_fetch_and_cache(db) -> List[Dict]:
                 continue
         except Exception:
             pass
-        if len(m.get("bookmakers", []) or []) < 1:
+        if len(m.get("bookmakers", []) or []) < 1 and not m.get("schedule_only"):
             continue
         filtered.append(m)
 
@@ -1658,7 +1711,7 @@ async def fetch_odds_api_io_scores_map(db=None, priority_matches=None) -> Dict[s
         if db is not None:state=await db.scores_cache.find_one({"_id":"secondary_results"}) or {}
         else:state=dict(_secondary_result_memory)
         data=dict(state.get("data") or {});checked=state.get("checked") or {}
-        leagues=[(slug,"football") for slug in ODDS_API_IO_LEAGUES]+[(slug,"ice-hockey") for slug in ODDS_API_IO_HOCKEY_LEAGUES]+[(slug,"basketball") for slug in ODDS_API_IO_BASKETBALL_LEAGUES]
+        leagues=[(slug,"football") for slug in dict.fromkeys([*_discovered_cups,*ODDS_API_IO_LEAGUES])]+[(slug,"ice-hockey") for slug in ODDS_API_IO_HOCKEY_LEAGUES]+[(slug,"basketball") for slug in ODDS_API_IO_BASKETBALL_LEAGUES]
         # Prioritisation changes polling order only; score identity checks stay strict.
         def priority(slug):
             ignored = {"international", "clubs", "league", "group", "the", "a", "b"}

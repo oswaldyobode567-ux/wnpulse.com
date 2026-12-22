@@ -1,4 +1,5 @@
-import { fanCopy } from "@/lib/fanCopy.mjs";
+import Matchday from "@/components/Matchday";
+import { previewRows, publicRead } from "@/lib/publicRead.mjs";
 import { regionalPrice, usePaymentCountry, useRegionalPaymentConfig } from "@/lib/paymentRegion";
 import { journeyChoice, setJourneyChoice, trackJourney } from "@/lib/journey";
 import { TeamBadge, badgeUrl, MediaCredits } from "@/components/MatchCard";
@@ -22,7 +23,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePageLanguage, useLanguage, useExperienceCopy, AppearanceSwitcher } from "@/components/AppLayout";
-import api from "@/lib/api";
+import { API, relayAvailable } from "@/lib/api";
 
 // Même archive que /track-record ; endpoint inclus dans server.py livré.
 const DAILY_RESULTS_ENDPOINT = "/track-record/highlights";
@@ -136,18 +137,6 @@ const LANDING_EXTRA = {
 function landingTime(value,locale,fallback) {
   const d = new Date(value); return value && Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat(locale,{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}).format(d) : fallback;
 }
-function homepagePicks(data) {
-  if (!Array.isArray(data)) {
-    const error = new Error("Unexpected predictions response");
-    error.code = "INVALID_TOP_PREDICTIONS_RESPONSE";
-    throw error;
-  }
-  const rows = data.filter((row) => row && typeof row === "object");
-  // Chercher la sélection disponible AVANT de limiter l'aperçu à trois cartes.
-  const upcoming = rows.filter(row => !row.is_finished && !row.is_live && Number.isFinite(Date.parse(row.commence_time)) && Date.parse(row.commence_time) > Date.now());
-  return [...upcoming.filter(isAvailablePick), ...upcoming.filter(row => !isAvailablePick(row))].slice(0,3);
-}
-
 function yesterdayDate(now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: RESULTS_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",
@@ -214,7 +203,10 @@ export default function LandingPage() {
   const [livePicks, setLivePicks] = useState([]);
   const [measure, setMeasure] = useState(journeyChoice);
   const [motionPaused, setMotionPaused] = useState(false);
-  const freeSample = livePicks.find(row => row.free_daily_pick === true && isAvailablePick(row));
+  const [view,setView] = useState(null);
+  const [turn,setTurn] = useState(0);
+  const [clock,setClock] = useState(Date.now);
+  const upcoming = previewRows(livePicks,clock);
   useEffect(() => {
     if (measure !== "yes") return;
     trackJourney("visit", true);
@@ -228,7 +220,7 @@ export default function LandingPage() {
     }, { threshold: 0.3 });
     observer.observe(target);
     return () => observer.disconnect();
-  }, [measure, freeSample?.match_id || freeSample?.id || freeSample?.commence_time]);
+  }, [measure, view, livePicks, turn]);
   function chooseMeasurement(value) {
     setJourneyChoice(value);
     setMeasure(value ? "yes" : "no");
@@ -237,6 +229,12 @@ export default function LandingPage() {
   const pathWords = DISCOVERY_PATH_COPY[language] || DISCOVERY_PATH_COPY.fr;
   const [picksStatus, setPicksStatus] = useState("loading");
   const [reloadKey, setReloadKey] = useState(0);
+  useEffect(()=>{
+    const next=livePicks.map(r=>Date.parse(r.commence_time)).filter(t=>t>clock);
+    if(!next.length)return;
+    const timer=setTimeout(()=>setClock(Date.now()), Math.max(50, Math.min(2147483647,Math.min(...next)-Date.now()+5)));
+    return ()=>clearTimeout(timer);
+  },[clock,livePicks]);
   const [resultsDate, setResultsDate] = useState(yesterdayDate);
   const [dailyResults, setDailyResults] = useState(null);
   const [resultsStatus, setResultsStatus] = useState(DAILY_RESULTS_ENDPOINT ? "loading" : "disabled");
@@ -256,6 +254,7 @@ export default function LandingPage() {
   }, []);
 
   function showPicks() {
+    setView("next");
     document.getElementById("picks-du-jour")?.scrollIntoView({
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
       block: "start",
@@ -271,30 +270,33 @@ export default function LandingPage() {
   }
 
   useEffect(() => {
-    let active = true;
+    const c = new AbortController();
+    const options={base:API,relay:relayAvailable,signal:c.signal};
     setPicksStatus("loading");
-    api.get("/predictions/top")
-      .then((response) => {
-        const rows = homepagePicks(response.data);
-        if (!active) return;
-        setLivePicks(rows);
-        setPicksStatus("ready");
+    publicRead("/discovery/fixtures",options)
+      .catch(error => {
+        if(error.status===404) return publicRead("/predictions/top",options);
+        throw error;
       })
-      .catch((error) => {
-        if (!active) return;
-        // Diagnostic développeur : aucun numéro, email, jeton ou payload logué.
-        console.warn("WinPulse: public predictions request failed", {
-          status: error?.response?.status ?? null,
-          code: error?.code ?? null,
-        });
-        setLivePicks([]);
-        setPicksStatus("error");
-      });
-    return () => { active = false; };
+      .then(data => {
+        if(c.signal.aborted) return;
+        setLivePicks(previewRows(data));
+        setClock(Date.now());
+        setPicksStatus("ready");
+      }).catch(()=>{if(!c.signal.aborted) setPicksStatus("error");});
+    return () => c.abort();
   }, [reloadKey]);
   useEffect(() => {
-    const timer = window.setInterval(() => { if (document.visibilityState !== "hidden") setReloadKey(value=>value+1); },120000);
-    return () => window.clearInterval(timer);
+    const refresh=()=>{
+      if(document.hidden)return;
+      setClock(Date.now());
+      setReloadKey(value=>value+1);
+      setResultsReloadKey(value=>value+1);
+    };
+    const timer=window.setInterval(refresh,120000);
+    window.addEventListener("online",refresh);
+    document.addEventListener("visibilitychange",refresh);
+    return ()=>{window.clearInterval(timer);window.removeEventListener("online",refresh);document.removeEventListener("visibilitychange",refresh);};
   },[]);
 
   useEffect(() => {
@@ -309,22 +311,17 @@ export default function LandingPage() {
       setResultsStatus("disabled");
       return;
     }
-    let active = true;
-    setDailyResults(null);
+    const c = new AbortController();
+    setDailyResults(last=>last?.date===resultsDate ? last : null);
     setResultsStatus("loading");
-    api.get(DAILY_RESULTS_ENDPOINT, { params: { date: resultsDate, time_zone: RESULTS_TIME_ZONE, limit: 3 } })
-      .then(({ data }) => {
-        const results = readDailyResults(data, resultsDate);
-        if (!active) return;
-        setDailyResults(results);
+    const params=new URLSearchParams({date:resultsDate,time_zone:RESULTS_TIME_ZONE,limit:"3"});
+    publicRead(DAILY_RESULTS_ENDPOINT+"?"+params,{base:API,relay:relayAvailable,signal:c.signal})
+      .then(data=>{
+        if(c.signal.aborted)return;
+        setDailyResults(readDailyResults(data,resultsDate));
         setResultsStatus("ready");
-      })
-      .catch(() => {
-        if (!active) return;
-        setDailyResults(null);
-        setResultsStatus("error");
-      });
-    return () => { active = false; };
+      }).catch(()=>{if(!c.signal.aborted)setResultsStatus("error");});
+    return ()=>c.abort();
   }, [resultsDate, resultsReloadKey]);
 
   return (
@@ -410,8 +407,9 @@ export default function LandingPage() {
         </div>
         <div className="wp-photo-hero-shade" aria-hidden="true" />
         <div className="relative mx-auto w-full min-w-0 max-w-7xl px-4 py-12 sm:px-6 sm:py-24 lg:px-8">
-          <div className="grid min-w-0 gap-10 items-center lg:grid-cols-12">
-            <div className="wp-photo-hero-copy min-w-0 lg:col-span-7">
+          <div className="md-layout grid min-w-0 gap-10 items-center lg:grid-cols-12">
+            <div className="wp-photo-hero-copy md-copy min-w-0 lg:col-span-6">
+              <div className="md-head">
               <div className="wp-enter mb-6 inline-flex max-w-full flex-wrap items-center gap-2 wp-editorial-eyebrow text-xs">
                 <span aria-hidden="true" className="h-2 w-2 rounded-full bg-orange-500" />
                 {t("Pronostics · Analyses · Résultats publics")}
@@ -420,9 +418,9 @@ export default function LandingPage() {
                 {experienceWords.heroOne}{" "}
                 <span className="block wp-editorial-muted">{experienceWords.heroTwo}</span>
               </h1>
-              <p className="wp-enter mt-5 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg" style={{ "--wp-delay": "160ms" }}>
-                {experienceWords.heroIntro}
-              </p>
+              <p className="md-intro">{experienceWords.heroIntro}</p>
+              </div>
+              <div>
               <div className="wp-enter mt-8 flex flex-col sm:flex-row gap-3" style={{ "--wp-delay": "240ms" }}>
                 <Button
                   size="lg"
@@ -462,57 +460,13 @@ export default function LandingPage() {
               </div>
             </div>
 
-            <div className="wp-enter min-w-0 lg:col-span-5" style={{ "--wp-delay": "160ms" }}>
-              <div id="picks-du-jour" className="relative min-w-0 scroll-mt-24">
-                <Card className="relative min-w-0 rounded-2xl border border-neutral-200 bg-white p-4 shadow-xl sm:p-5">
-                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2"><Trophy className="h-4 w-4 shrink-0 text-orange-500" /><h2 className="text-sm font-bold text-slate-700">{t("Pronostics disponibles")}</h2></div>
-                    <Link to="/resultats" className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700">{t("Résultats publics")}</Link>
-                  </div>
-                  <div className="space-y-3" aria-live="polite" aria-busy={picksStatus === "loading"}>
-                    {picksStatus === "loading" ? (
-                      <p className="rounded-xl bg-slate-50 p-5 text-sm text-slate-600">{t("Chargement des analyses…")}</p>
-                    ) : picksStatus === "error" ? (
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">
-                        <p>{t("Les analyses ne sont pas disponibles pour le moment.")}</p>
-                        <button type="button" onClick={() => setReloadKey((value) => value + 1)} className="mt-3 font-semibold text-orange-700 underline">{t("Réessayer")}</button>
-                      </div>
-                    ) : livePicks.length === 0 ? (
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-center">
-                        <p className="font-semibold text-slate-800">{t("Les analyses du jour arrivent prochainement.")}</p>
-                        <p className="mt-2 text-sm text-slate-500">{t("Consulte l’historique de résultats en attendant les prochaines sélections.")}</p>
-                      </div>
-                    ) : livePicks.map((row, i) => {
-                      const locked = !isAvailablePick(row);
-                      const isSample = row === freeSample;
-                      const confidence = row.confidence == null || row.confidence === "" ? NaN : Number(row.confidence);
-                      const showConfidence = !locked && Number.isFinite(confidence) && confidence >= 0 && confidence <= 100;
-                      return (
-                        <div id={isSample ? "wp-free-sample" : undefined} key={row.id || i} className="wp-public-pick wp-enter wp-interactive-card min-w-0 rounded-lg border border-neutral-100 bg-neutral-50 p-3" style={{ "--wp-delay": `${i * 70}ms` }}>
-                          <div className="space-y-2">{["home","away"].map(side=><div key={side} className="flex min-w-0 items-center gap-2"><TeamBadge name={row[`${side}_team`]} src={badgeUrl(row,side)} kind={row[`${side}_media`]?.kind} /><bdi className="min-w-0 break-words text-sm font-bold leading-5 text-slate-800">{row[`${side}_team`]}</bdi></div>)}{row.sport_title && <p className="text-xs text-slate-500">{row.sport_title}</p>}</div>
-                          <p className="mt-2 text-xs text-slate-500"><time dateTime={row.commence_time || undefined}>{landingTime(row.commence_time,locale,extra[7])}</time>{row.market_label && <> · {bet(row.market_label)}</>}</p>
-                          <div className="mt-2 flex min-w-0 flex-wrap items-start justify-between gap-2">
-                            <p className="min-w-0 break-words text-sm font-semibold text-slate-900">
-                              {locked ? <span className="inline-flex items-center gap-1 text-slate-500"><Lock className="h-3 w-3 shrink-0" />{t("Analyse réservée Pro")}</span> : <>{pickText(row)}{row.pick_odds != null && <span className="ms-1 font-normal text-slate-500">@ {row.pick_odds}</span>}</>}
-                            </p>
-                            {showConfidence && <span className="rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 text-xs font-bold text-orange-700">{t("Indice : {{value}} %", { value: formatNumber(Math.round(confidence)) })}</span>}
-                          </div>
-                          {!locked && <div className="wp-public-reasons mt-3 rounded-lg border border-orange-100 bg-white px-3 text-xs leading-5 text-slate-600"><h4 className="min-h-11 cursor-pointer py-3 font-bold text-slate-800">{fanCopy(language).estimate}</h4><p className="mt-1">• {row.estimated_win_probability != null && Number.isFinite(Number(row.estimated_win_probability)) && Number(row.estimated_win_probability)>=0 && Number(row.estimated_win_probability)<=100 ? `${formatNumber(Number(row.estimated_win_probability))} %` : extra[19]}</p><p className="mt-2 text-amber-800"><strong>{extra[5]} :</strong> {extra[6]}</p></div>}
-                          {isSample && <div className="mt-3 flex flex-wrap gap-x-4">
-                            <a href="https://t.me/wnplus" target="_blank" rel="noopener noreferrer" onClick={() => trackJourney("telegram")} className="inline-flex min-h-11 items-center text-xs font-bold text-sky-700 hover:underline" data-testid="sample-telegram">{t("Suivre sur Telegram")} ↗</a>
-                            <button type="button" onClick={showPricing} className="min-h-11 text-xs font-bold text-orange-700 hover:underline" data-testid="sample-pro">{t("Découvrir l’offre Pro")} →</button>
-                          </div>}
-                          <MediaCredits match={row}/>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <div className="mt-4 border-t border-neutral-100 pt-4">
-                    <p className="mb-3 text-xs leading-relaxed text-slate-500">{t("Les indices d’analyse ne garantissent aucun résultat.")}</p>
-                    <Button className="h-auto min-h-11 w-full whitespace-normal border-0 py-3 font-bold text-white wp-gradient-warm" onClick={() => navigate(user ? "/app" : signupUrl)} data-testid="picks-signup-btn">{user ? t("Ouvrir l’application") : t("Créer mon compte gratuit")}</Button>
-                  </div>
-                </Card>
-              </div>
+            </div>
+            <div className="md-preview min-w-0 lg:col-span-6">
+              <Matchday view={view} setView={setView} changed={()=>setTurn(n=>n+1)}
+                daily={dailyResults?.date===resultsDate?dailyResults:null} rows={upcoming} compare={showPricing}
+                loading={{past:resultsStatus==="loading",next:picksStatus==="loading"}}
+                failed={{past:resultsStatus==="error",next:picksStatus==="error"}}
+                retry={past=>past?setResultsReloadKey(n=>n+1):setReloadKey(n=>n+1)}/>
             </div>
           </div>
           <div className="wp-photo-hero-credits mt-6 flex flex-wrap items-center gap-3 text-xs">
@@ -538,9 +492,9 @@ export default function LandingPage() {
           </div>
 
           <div className="mt-7" aria-live="polite" aria-busy={resultsStatus === "loading"}>
-            {resultsStatus === "loading" || (dailyResults && dailyResults.date !== resultsDate) ? (
+            {(!dailyResults && resultsStatus === "loading") || (dailyResults && dailyResults.date !== resultsDate) ? (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-sm text-slate-600">{t("Chargement des résultats d’hier…")}</div>
-            ) : resultsStatus === "error" ? (
+            ) : !dailyResults && resultsStatus === "error" ? (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-6">
                 <p className="font-semibold text-slate-800">{t("Le bilan d’hier n’est pas disponible pour le moment.")}</p>
                 <p className="mt-2 text-sm leading-relaxed text-slate-500">{t("Tu peux consulter l’historique complet des résultats.")}</p>
@@ -668,7 +622,7 @@ export default function LandingPage() {
             </h2>
             <p className="mt-3 text-slate-400">{t("Découvre WinPulse gratuitement. Passe à Pro pour retrouver les pronostics, les combinés et les outils réservés aux abonnés.")}</p>
           </div>
-          <div className="mx-auto mb-6 max-w-4xl rounded-2xl border border-white/15 bg-white/5 p-5" data-testid="pricing-example"><h3 className="text-xl font-bold">{extra[8]}</h3><p className="mt-1 text-sm text-slate-300">{extra[9]}</p>{livePicks.find(isAvailablePick) ? (()=>{const example = livePicks.find(isAvailablePick);return <div className="mt-4 grid min-w-0 gap-2 rounded-xl bg-white/10 p-4 text-sm sm:grid-cols-2"><p className="break-words"><span className="text-slate-400">{extra[10]} :</span> {example.home_team} vs {example.away_team}</p><p><span className="text-slate-400">{extra[11]} :</span> {example.market_label || "—"}</p><p><span className="text-slate-400">{extra[12]} :</span> {example.pick}</p><p><span className="text-slate-400">{extra[13]} :</span> {example.pick_odds ?? "—"}</p></div>;})() : <p className="mt-3 text-sm text-slate-300">{extra[15]}</p>}</div>
+          <div className="mx-auto mb-6 max-w-4xl rounded-2xl border border-white/15 bg-white/5 p-5" data-testid="pricing-example"><h3 className="text-xl font-bold">{extra[8]}</h3><p className="mt-1 text-sm text-slate-300">{extra[9]}</p>{upcoming.find(isAvailablePick) ? (()=>{const example = upcoming.find(isAvailablePick);return <div className="mt-4 grid min-w-0 gap-2 rounded-xl bg-white/10 p-4 text-sm sm:grid-cols-2"><p className="break-words"><span className="text-slate-400">{extra[10]} :</span> {example.home_team} vs {example.away_team}</p><p><span className="text-slate-400">{extra[11]} :</span> {example.market_label || "—"}</p><p><span className="text-slate-400">{extra[12]} :</span> {example.pick}</p><p><span className="text-slate-400">{extra[13]} :</span> {example.pick_odds ?? "—"}</p></div>;})() : <p className="mt-3 text-sm text-slate-300">{extra[15]}</p>}</div>
           <div className="mx-auto grid max-w-4xl gap-5 md:grid-cols-2">
             {[
               {

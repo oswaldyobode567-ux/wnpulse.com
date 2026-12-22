@@ -90,12 +90,36 @@ function displayPercent(i18n, value) {
   const number = numeric(value);
   return number === null || number < 0 || number > 100 ? "—" : `${displayNumber(i18n, number, 1)} %`;
 }
+const matchRate = {
+  fr:"Matchs avec au moins un bon pronostic", en:"Matches with at least one correct pick",
+  es:"Partidos con al menos un acierto", pt:"Jogos com pelo menos um acerto",
+  de:"Spiele mit mindestens einem richtigen Tipp", ar:"مباريات بتوقع صحيح واحد على الأقل"
+};
+
 function ResultKickoff({ row }) {
-  const i18n=useResultsLanguage();
-  const value=row.commence_time || row.date;
-  const known=row.kickoff_time_known!==false && typeof value==="string" && /T\d{2}:\d{2}/.test(value) && Number.isFinite(new Date(value).getTime());
-  const label={fr:"Heure locale",en:"Local time",es:"Hora local",pt:"Hora local",de:"Ortszeit",ar:"الوقت المحلي"}[i18n.language] || "Local time";
-  return <time data-testid="track-kickoff-time" dateTime={known?value:undefined} className="inline-flex items-center gap-1.5 text-xs font-bold tabular-nums text-slate-700"><Clock className="h-3.5 w-3.5" aria-hidden="true"/><span>{known?i18n.formatPattern(value,"HH:mm"):"—"}</span><span className="text-[10px] font-normal text-slate-500">{label}</span></time>;
+  const {language, locale} = useResultsLanguage();
+  const [kickoff, confirmed] = ({
+    fr:["Début","Résultat confirmé"], en:["Start","Result confirmed"], es:["Inicio","Resultado confirmado"],
+    pt:["Início","Resultado confirmado"], de:["Beginn","Ergebnis bestätigt"], ar:["البداية","تأكيد النتيجة"]
+  })[language] || ["Start","Result confirmed"];
+  const format = new Intl.DateTimeFormat(locale || language, {
+    day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit"
+  });
+  const start = row.commence_time || row.date;
+  const valid = value => typeof value === "string" && /T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) && Number.isFinite(Date.parse(value));
+  const known = row.kickoff_time_known !== false && valid(start);
+  const settled = row.reconciled_at;
+  return <div className="grid gap-1 text-xs tabular-nums text-slate-700">
+    <div className="flex flex-wrap items-center gap-x-1.5"><Clock className="h-3.5 w-3.5" aria-hidden="true"/>
+      <span>{kickoff}</span><time data-testid="track-kickoff-time" dateTime={known ? start : undefined}>
+        {known ? format.format(new Date(start)) : /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : "—"}
+      </time>
+    </div>
+    {["won","lost","void"].includes(row.status) && valid(settled) && (!known || Date.parse(settled) >= Date.parse(start)) &&
+      <div className="flex flex-wrap gap-x-1.5 text-slate-500"><span>{confirmed}</span>
+        <time data-testid="track-confirmed-time" dateTime={settled}>{format.format(new Date(settled))}</time>
+      </div>}
+  </div>;
 }
 
 function displayDate(i18n, value) {
@@ -279,9 +303,8 @@ export default function TrackRecordPage() {
     {data?.history_scope === "recent_matches" && <p role="status" className="mb-2 text-sm font-medium text-amber-800">{copy[5]}</p>}
     <section className="wr-enter mb-4 rounded-2xl border border-slate-200 bg-white p-3 sm:p-5" aria-labelledby="track-heading">
       <h1 id="track-heading" className="font-heading text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{copy[0]}</h1>
-      <p className="mt-1 text-xs text-slate-500" data-testid="match-track-policy">{copy[1]} {data?.match_start && <span className="block mt-1">{{fr:"Depuis le",en:"Since",es:"Desde",pt:"Desde",de:"Seit",ar:"منذ"}[i18n.language]} {i18n.formatPattern(data.match_start,"DD/MM/YYYY HH:mm")}</span>}</p>
-      <dl className="mt-4 grid grid-cols-2 gap-y-3 sm:grid-cols-4" aria-label={copy[1]} data-testid="kpis">
-        <div className="min-w-0 px-2"><dt className="text-xs font-medium text-slate-500">{i18n.t("Taux de réussite")}</dt><dd className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 sm:text-2xl" data-testid="track-win-rate">{hasRate ? displayNumber(i18n, rate, 2)+" %" : "—"}</dd></div>
+      <dl className="mt-4 grid grid-cols-2 gap-y-3 sm:grid-cols-4" aria-label={copy[0]} data-testid="kpis">
+        <div className="min-w-0 px-2"><dt className="text-xs font-medium text-slate-500">{matchRate[i18n.language] || matchRate.fr}</dt><dd className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 sm:text-2xl" data-testid="track-win-rate">{hasRate ? displayNumber(i18n, rate, 2)+" %" : "—"}</dd></div>
         {[["won", stats.wins], ["lost", stats.losses], ["void", stats.voids]].map(([key, value]) => <div key={key} className="min-w-0 border-s border-slate-100 px-2"><dt className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><span className={`h-2 w-2 shrink-0 rounded-full ${RESULTS[key].dot}`} />{i18n.t(RESULTS[key].text)}</dt><dd className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 sm:text-2xl">{metric(value)}</dd></div>)}
       </dl>
     </section>
@@ -301,7 +324,7 @@ export default function TrackRecordPage() {
           {(index === 0 || displayDate(i18n, row.date) !== displayDate(i18n, visible[index - 1].date)) && <h3 className="border-y border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600 sm:px-5" data-testid="track-date-separator">{displayDate(i18n, row.date)}</h3>}
           <ResultCard row={row} />
         </div>)}</div>
-        <div className="hidden overflow-x-auto lg:block"><table className="w-full text-start text-sm"><caption className="sr-only">{i18n.t("Le journal des résultats")}</caption><thead className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500"><tr>{["Date", "Rencontre", "Pronostic", "Cote", "Résultat"].map(title => <th scope="col" key={title} className="px-5 py-4 text-start font-bold">{i18n.t(title)}</th>)}</tr></thead><tbody className="divide-y divide-slate-100" data-testid="results-table">{visible.map((row, index) => <tr key={row.id || index} className="hover:bg-slate-50/60"><td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">{displayDate(i18n, row.date)}{isAdmin && <div className="mt-1"><ResultKickoff row={row}/></div>}</td><td className="min-w-[230px] max-w-sm px-4 py-3"><p className="break-words text-sm font-bold leading-5 text-slate-900"><ResultEncounter row={row} /></p><p className="mt-1 break-words text-xs leading-5 text-slate-500">{i18n.t(sportName(row.sport))} · {row.league || "—"}</p></td><td className="max-w-xs px-4 py-3"><p className="break-words text-sm font-bold leading-6 text-orange-700">{i18n.bet(row.pick) || "—"}</p><ResultContext row={row} i18n={i18n} isAdmin={isAdmin}/></td><td className="px-4 py-3 font-mono text-base font-extrabold text-slate-900">{displayNumber(i18n, row.odds, 2)}</td><td className="px-4 py-3"><ResultBadge status={row.status} />{row.status!=="pending" && <AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" />}</td></tr>)}</tbody></table></div>
+        <div className="hidden overflow-x-auto lg:block"><table className="w-full text-start text-sm"><caption className="sr-only">{i18n.t("Le journal des résultats")}</caption><thead className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500"><tr>{["Date", "Rencontre", "Pronostic", "Cote", "Résultat"].map(title => <th scope="col" key={title} className="px-5 py-4 text-start font-bold">{i18n.t(title)}</th>)}</tr></thead><tbody className="divide-y divide-slate-100" data-testid="results-table">{visible.map((row, index) => <tr key={row.id || index} className="hover:bg-slate-50/60"><td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500"><ResultKickoff row={row}/></td><td className="min-w-[230px] max-w-sm px-4 py-3"><p className="break-words text-sm font-bold leading-5 text-slate-900"><ResultEncounter row={row} /></p><p className="mt-1 break-words text-xs leading-5 text-slate-500">{i18n.t(sportName(row.sport))} · {row.league || "—"}</p></td><td className="max-w-xs px-4 py-3"><p className="break-words text-sm font-bold leading-6 text-orange-700">{i18n.bet(row.pick) || "—"}</p><ResultContext row={row} i18n={i18n} isAdmin={isAdmin}/></td><td className="px-4 py-3 font-mono text-base font-extrabold text-slate-900">{displayNumber(i18n, row.odds, 2)}</td><td className="px-4 py-3"><ResultBadge status={row.status} />{row.status!=="pending" && <AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" />}</td></tr>)}</tbody></table></div>
       </>}
       <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 px-5 py-4"><div aria-live="polite" className="text-sm text-slate-500">{i18n.t("Page {{page}} sur {{total}}", {
             page: currentPage,
@@ -359,7 +382,7 @@ function ResultCard({
     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
       <p className="min-w-0 flex-1 basis-36 break-words text-xs leading-5 text-slate-500">{i18n.t(sportName(row.sport))} · {row.league || "—"}</p>
       <ResultBadge status={row.status} />
-      {user?.is_admin && <div className="basis-full"><ResultKickoff row={row}/></div>}
+      <div className="basis-full"><ResultKickoff row={row}/></div>
     </div>
     <h4 dir="auto" className="break-words font-heading text-sm font-bold leading-5 text-slate-900 sm:text-base sm:leading-6"><ResultEncounter row={row} /></h4>
     <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 rounded-lg bg-slate-50 px-3 py-2.5">

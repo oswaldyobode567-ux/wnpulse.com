@@ -1,3 +1,5 @@
+import MatchBrief from "./MatchBrief";
+import collegeMarks from "@/lib/collegeMarks.json";
 import { fanCopy } from "@/lib/fanCopy.mjs";
 import { CompetitionMark, MatchPulse } from "./MatchPulse";
 import ObservedTrends from "@/components/ObservedTrends";
@@ -723,6 +725,11 @@ export function TeamBadge({ name = "", src, size = "small", kind, fallbackSrcs =
   const sources = candidates.flatMap(value => badgeSource.test(value)
     ? [`${API}/media/share-badge?source=${encodeURIComponent(value)}`, value]
     : [value]);
+  // Exact collegiate identities only. No mascot-only or city-based matches.
+  const key=String(name).trim().toLowerCase().replace(/\s+/g," ");
+  const local=Object.prototype.hasOwnProperty.call(collegeMarks,key) && collegeMarks[key];
+  if (local && (!sport || /^(basketball|americanfootball|american_football|icehockey|baseball|volleyball)/.test(sport)))
+    sources.unshift("/marks/college/"+local);
   const candidateKey=sources.join("|");
   useEffect(()=>{setFailed([]);},[name,sport,candidateKey]);
   const url=sources.find(value=>!failed.includes(value));
@@ -738,7 +745,11 @@ export function TeamBadge({ name = "", src, size = "small", kind, fallbackSrcs =
       :<span className={`grid h-full w-full place-items-center bg-gradient-to-br ${color}`} data-testid="participant-image-placeholder">
         {portrait && size !== "compact" ? <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="1.6" className="h-3/5 w-3/5">
           <circle cx="16" cy="11" r="5"/><path d="M6 28c0-7 4-11 10-11s10 4 10 11"/>
-        </svg> : <span className={size === "compact" ? "text-[9px] font-bold" : "text-sm font-bold"}>{teamInitials(name)}</span>}
+        </svg> : <svg viewBox="0 0 48 48" width={pixels} height={pixels} data-testid="team-monogram">
+          <path fill={["#a83b14","#155683","#07664c"][colors.indexOf(color)]} d="M24 3 43 9v14q0 13-19 22Q5 36 5 23V9Z"/>
+          <path fill="none" stroke="#fff9" strokeWidth="1.3" d="M24 7 39 12v11q0 10-15 18Q9 33 9 23V12Z"/>
+          <text x="24" y="29" textAnchor="middle" fill="white" fontWeight="800" fontSize="14">{teamInitials(name)}</text>
+        </svg>}
       </span>}
   </span>;
 }
@@ -822,6 +833,7 @@ export function MatchInsights({ match }) {
   return <section id="match-insights" dir={i18n.direction} className="mb-6 min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" data-testid="match-insights">
     <header className="border-b border-slate-100 bg-gradient-to-r from-orange-50 to-white p-4 sm:p-6"><p className="text-xs font-bold uppercase tracking-wider text-orange-700">WinPulse · Stats</p><h2 className="mt-1 font-heading text-xl font-extrabold text-slate-900 sm:text-2xl">{words[0]}</h2><p className="mt-2 text-sm leading-6 text-slate-600">{words[1]}</p></header>
     {error ? <div role="alert" className="p-5 text-sm leading-6 text-slate-600">{words[34]}<button type="button" onClick={()=>setRetry(v=>v+1)} className="mt-3 block min-h-11 rounded-xl border px-4 font-bold text-orange-700">{words[22]}</button></div> : !data ? <p role="status" className="p-6 text-sm text-slate-500">{words[23]}</p> : data.status !== "ready" ? <p className="px-4 py-3 text-xs text-slate-500">{words[24]}</p> : <>
+      <MatchBrief match={match} data={data} language={i18n.language} />
       {summary.length > 0 && <MatchPulse match={match} data={data} summary={summary} date={date} i18n={i18n}/>}
       <nav aria-label={words[0]} className="grid grid-cols-3 gap-1 border-b border-slate-100 p-2">{[["compare",2],["recent",3],["h2h",4]].filter(([key])=>key==="compare" || (key==="recent" ? Boolean(data.home?.recent?.length || data.away?.recent?.length) : Boolean(data.h2h?.length || common.length))).map(([key,index])=><button key={key} type="button" aria-pressed={tab===key} onClick={()=>setTab(key)} className={`min-h-12 rounded-xl px-1 py-2 text-xs font-bold leading-5 sm:text-sm ${tab===key ? "bg-slate-900 text-white":"text-slate-600 hover:bg-slate-50"}`}>{words[index]}</button>)}</nav>
       <div className="p-4 sm:p-6">

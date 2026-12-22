@@ -134,3 +134,69 @@ class CapacityTests(IsolatedAsyncioTestCase):
             self.assertEqual(bool(view["current_picks"]), role != "free")
             self.assertEqual(bool(view["history"][0]["picks"]), role != "free")
         self.assertIn("selection_factors", pick)
+
+    async def test_empty_and_unpriced_fixture_never_exposes_unissued_predictions(self):
+        from request_capacity import PublicReads
+        day = "2099-12-01T12:00:00Z"
+        rows = [dict(id=str(n), sport_key=k, commence_time=day, home_team="A", away_team="B")
+                for n,k in enumerate(["soccer_test","basketball_test","mma_test","soccer_cup"])]
+        snap = dict(matches=rows,predictions=[dict(match_id=str(n),pick="locked") for n in range(3)])
+        self.enterContext(patch.object(server, "_landing_reads", PublicReads()))
+        self.enterContext(patch.object(server, "_catalogue_snapshot", AsyncMock(return_value=(snap,"hit"))))
+        manifest = {"entries":[{"match_id":"0","prediction":{"pick":"free","selection_factors":["internal"]}}]}
+        self.enterContext(patch.object(server, "_discovery_manifest", AsyncMock(return_value=manifest)))
+        data = (await self.client.get("/api/discovery/fixtures")).json()
+        self.assertEqual(len(data),2)
+        self.assertEqual(data[0]["pick"],"free")
+        self.assertNotIn("selection_factors",data[0])
+        self.assertNotIn("pick",data[1])
+
+    async def test_public_read_collapses_bursts_recovers_after_failure(self):
+        from request_capacity import PublicReads
+        cache = PublicReads(capacity=1)
+        loader = AsyncMock(side_effect=[TimeoutError(),1,2])
+        with self.assertRaises(TimeoutError):
+            await cache.get("day",5,loader)
+        results = await asyncio.gather(*(cache.get("day",5,loader) for _ in range(15)))
+        self.assertEqual(results,[1]*15)
+        self.assertEqual(await cache.get("other",5,loader),2)
+        self.assertEqual(len(cache.results),1)
+        self.assertEqual(loader.await_count,3)
+
+    async def test_discovered_cups_prioritize_italy_without_synthetic_odds(self):
+        import odds_service as odds
+        client = SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(status_code=200,json=lambda:[
+            {"slug":s} for s in ["spain-copa-del-rey","italy-supercoppa","italy-supercoppa-outright","virtual-supercup","mma"]])))
+        self.assertEqual(await odds._discover_oaio_leagues(client), ["italy-supercoppa","spain-copa-del-rey"])
+        e=dict(id=14, home="A",away="B",date="2099-12-01T12:00:00Z",league={"name":"Test"},status="pending")
+        result=odds._cup_fixture("italy-supercoppa",e)
+        self.assertTrue(result["schedule_only"])
+        self.assertEqual(result["bookmakers"],[])
+        for change in (dict(status="canceled"),dict(home=""),dict(date="2020-12-01T12:00:00Z"),dict(league=None)):
+            self.assertIsNone(odds._cup_fixture("italy-supercoppa",{**e,**change}))
+
+    def test_customer_renewals_not_counted_as_first_purchases(self):
+        from conversion_metrics import first_buyers
+        from datetime import timedelta
+        now=datetime.now(timezone.utc)
+        visits=[dict(_id="campaign",started_at=now-timedelta(days=1),source="instagram")]
+        purchase=dict(user_id="a",journey_id="campaign",status="approved",payment_provider="manual_momo",created_at=now,paid_at=now)
+        earlier={**purchase,"paid_at":now-timedelta(days=4),"journey_id":None}
+        self.assertEqual(first_buyers(visits,[purchase,earlier],now,server._quality_time),{})
+        self.assertEqual(first_buyers(visits,[purchase,purchase,{**earlier,"payment_status":"refunded"}],now,server._quality_time),{"instagram":1})
+
+
+def test_member_sheet_preserves_picks_without_feeds():
+    sheet = {"bookmakers":[{"markets":[1]}], "prediction":{"pick":"test",
+             "multi_market":{"analysis":[1],"expected_home_goals":1.1}}}
+    assert server._viewer_sheet(sheet) == {"prediction":{"pick":"test",
+           "multi_market":{"expected_home_goals":1.1}}}
+    assert sheet["bookmakers"] and sheet["prediction"]["multi_market"]["analysis"]
+
+
+def test_observed_xg_is_optional_and_fractional():
+    from stats_service import _detail_number
+    assert _detail_number("1.83", xg=True) == 1.83
+    assert _detail_number("1.83") is None
+    for value in (None, True, "nan", "-1", "5%", "inf"):
+        assert _detail_number(value, xg=True) is None

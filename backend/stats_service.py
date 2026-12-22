@@ -1342,15 +1342,16 @@ _DETAIL_LEAGUES = {'soccer_epl':39, 'soccer_france_ligue_one':61,
     'soccer_germany_bundesliga':78, 'soccer_spain_la_liga':140, 'soccer_italy_serie_a':135}
 _DETAIL_METRICS = {'Corner Kicks':'corners', 'Yellow Cards':'yellow_cards',
     'Red Cards':'red_cards', 'Total Shots':'shots', 'Shots on Goal':'shots_on_target',
-    'Ball Possession':'possession', 'Fouls':'fouls'}
+    'Ball Possession':'possession', 'Fouls':'fouls', 'expected_goals':'xg'}
 
 
-def _detail_number(value, percent=False):
+def _detail_number(value, percent=False, *, xg=False):
     if value is None or isinstance(value,bool):return None
     try:
         text=str(value).strip()
         number=float(text.rstrip('%') if percent else text)
         if not math.isfinite(number) or number<0:return None
+        if xg:return number if number<=30 else None
         if percent:return number if number<=100 else None
         return int(number) if number.is_integer() and number<=200 else None
     except (ValueError,TypeError):return None
@@ -1389,7 +1390,7 @@ def _parse_fixture_statistics(game, payload, observed_at):
         metrics={}
         for item_stat in item.get('statistics') or []:
             key=_DETAIL_METRICS.get(item_stat.get('type'))
-            if key:metrics[key]=_detail_number(item_stat.get('value'),key=='possession')
+            if key:metrics[key]=_detail_number(item_stat.get('value'),key=='possession',xg=key=='xg')
         if team_id in values:return None
         values[team_id]=metrics
     if len(values)!=2 or not any(values[row['home_id']].get(k) is not None and values[row['away_id']].get(k) is not None for k in _DETAIL_METRICS.values()):return None
@@ -1513,7 +1514,7 @@ async def refresh_detailed_football(db, matches):
         jobs=[]
         for fixture_id,old in pending.items():
             prior=await db.football_fixture_statistics.find_one({'_id':str(fixture_id)})
-            if prior and (set(prior.get('complete_metrics') or [])>=set(_DETAIL_METRICS.values()) or
+            if prior and (set(prior.get('complete_metrics') or [])>=(set(_DETAIL_METRICS.values()) - {'xg'}) or
                 (_display_date(prior.get('observed_at')) and now-_display_date(prior['observed_at'])<timedelta(hours=24))):continue
             state=await db.stats_cache.find_one({'_id':f'detail_missing:{fixture_id}'}) or {}
             retry=_display_date(state.get('retry_at'))

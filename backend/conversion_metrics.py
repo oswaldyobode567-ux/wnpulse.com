@@ -39,14 +39,8 @@ def summarize_journeys(journeys, requests, now, parse_date):
         if not user or user.startswith("health-") or row.get("health_monitor_run_id") or env in {"sandbox", "test"}:
             continue
         checkout.add(key)
-        confirmed = parse_date(row.get("paid_at")) or parse_date(row.get("approved_at"))
-        provider = row.get("payment_provider")
-        valid_provider = (provider in {"manual_momo", "manual_legacy"} or
-            (provider == "fedapay" and env == "live" and row.get("activation_applied") is True
-             and bool(row.get("fedapay_verified_at"))))
-        if (confirmed and created <= confirmed <= now and row.get("status") == "approved" and valid_provider
-                and str(row.get("payment_status") or "").lower() not in
-                {"refunded", "reversed", "chargeback", "canceled", "cancelled", "declined", "failed"}):
+        confirmed = _valid_payment_date(row, parse_date)
+        if confirmed and created <= confirmed <= now:
             paid.add(key)
     for name, keys in (("checkout", checkout), ("paid", paid)):
         for key in keys:
@@ -86,3 +80,41 @@ def football_total_band(row):
     if not match:
         return None
     return "over" if match[1] in {"over", "plus de"} else "under"
+
+def _valid_payment_date(row, parse_date):
+    env = str(row.get("payment_environment") or "").lower()
+    if (row.get("health_monitor_run_id") or str(row.get("user_id") or "").startswith("health-")
+            or env in ("sandbox", "test") or row.get("status") != "approved"
+            or str(row.get("payment_status") or "").lower() in
+            {"refunded", "reversed", "chargeback", "canceled", "cancelled", "declined", "failed"}):
+        return None
+    provider = row.get("payment_provider")
+    if provider in {"manual_momo", "manual_legacy"} or (
+        provider == "fedapay" and env == "live" and row.get("activation_applied") is True
+        and row.get("fedapay_verified_at")
+    ):
+        return parse_date(row.get("paid_at")) or parse_date(row.get("approved_at"))
+    return None
+
+
+def first_buyers(journeys, history, now, parse_date):
+    """First confirmed, non-refunded purchase per account, including prior unattributed orders."""
+    visits = {row["_id"]: row for row in journeys}
+    earliest = {}
+    counts = {}
+    for row in history:
+        user = row.get("user_id")
+        stamp = _valid_payment_date(row, parse_date)
+        if not user or not stamp or stamp > now:
+            continue
+        order = (stamp, str(row.get("_id") or ""))
+        if user not in earliest or order < earliest[user][0]:
+            earliest[user] = (order, row)
+    for (stamp, _), row in earliest.values():
+        visit = visits.get(row.get("journey_id"))
+        start = parse_date(visit.get("started_at")) if visit else None
+        created = parse_date(row.get("created_at"))
+        if start and created and start <= created <= stamp:
+            source = visit.get("source") if visit.get("source") in JOURNEY_SOURCES else "direct"
+            counts[source] = counts.get(source, 0) + 1
+    return counts
