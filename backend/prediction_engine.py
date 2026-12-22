@@ -1309,6 +1309,7 @@ SPORT_FAMILIES = [
     ("basketball", "🏀 Basketball"),
     ("tennis", "🎾 Tennis"),
     ("icehockey", "🏒 Hockey"),
+    ("americanfootball", "🏈 Football américain"),
     ("baseball", "⚾ Baseball"),
     ("volleyball", "🏐 Volleyball"),
 ]
@@ -1406,7 +1407,7 @@ def build_today_combos_by_sport(matches: List[Dict]) -> Dict:
     }
 
 # Today-only selector. Public match predictions and other combo endpoints are unchanged.
-TODAY_SELECTION_VERSION = "today-quality-2-absolute-win"
+TODAY_SELECTION_VERSION = "today-quality-3-verified-markets"
 TODAY_QUALITY_PROFILES = (
     ("sure", "Safe", 3, 3, 70, 45, 2, 7, 0.40),
     ("booster", "Équilibré", 4, 6, 64, 35, 2, 9, 0.18),
@@ -1647,7 +1648,7 @@ def build_today_combos_by_sport(matches: List[Dict], _selection_date=None, analy
             "tiers":tiers}
     ready = any(len(t.get("legs", [])) >= 2 for f in families.values() for t in f["tiers"].values())
     if _selection_date is None and not ready:
-        tomorrow = build_today_combos_by_sport(matches, local_now.date() + timedelta(days=1))
+        tomorrow = build_today_combos_by_sport(matches, local_now.date() + timedelta(days=1), analyses=analyses)
         if tomorrow["availability_reason"] == "ready" or (not today_matches and tomorrow["total_matches_today"]):
             tomorrow["transition_reason"] = "no_qualified_ticket_remaining_today"
             return tomorrow
@@ -1793,7 +1794,7 @@ def analyze_match(match: Dict, real_stats_map: Optional[Dict] = None) -> Dict:
     return _public_hybrid_and_risk(match, result, real_stats_map or {})
 
 # Personalized construction reuses today's quality gates without limiting the feed.
-PERSONAL_COMBO_VERSION = "personal-quality-3-detail-markets"
+PERSONAL_COMBO_VERSION = "personal-quality-4-verified-markets"
 
 
 def _personal_window(period, zone_name="Africa/Porto-Novo", now=None):
@@ -1972,7 +1973,9 @@ def build_personalized_combos(matches, preferences, now=None, *, predictions=Non
     selected_matches, start, end = personal_filtered_matches(matches, preferences, now)
     analyses = {str(p["match_id"]):p for p in (predictions or []) if p.get("match_id")}
     missing = [m for m in selected_matches if str(m.get("id") or m.get("match_id")) not in analyses]
-    analyses.update({str(p["match_id"]):p for p in analyze_all(missing) if p.get("match_id")})
+    # A missing snapshot must not turn a bookmaker-only estimate into a pick.
+    if missing and predictions is None:
+        analyses.update({str(p["match_id"]):p for p in verified_predictions(missing, {}, history) if p.get("match_id")})
     views = combo_market_views(selected_matches, analyses, history, now)
     # Quoted recommendations can appear only in choices. Keep full contract
     # metadata from the priced markets. An estimate alone cannot supply odds.
