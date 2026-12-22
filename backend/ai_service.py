@@ -269,8 +269,6 @@ def _fallback_from_context(context: Dict) -> Dict:
         values = [_number(h2h.get(key)) for key in ("home_wins","draws","away_wins")]
         if all(v is not None and v >= 0 for v in values) and sum(values)>0:
             factors.append(f"Confrontations observées : {values[0]:g} victoires domicile, {values[1]:g} nuls, {values[2]:g} victoires extérieur.")
-    if not factors:
-        factors.append("Les données sportives vérifiées disponibles ne permettent pas de justifier ce choix avec davantage de précision.")
     edge = _number(p.get("edge"))
     books = _number(p.get("num_books"))
     risk = "Estimation incertaine."

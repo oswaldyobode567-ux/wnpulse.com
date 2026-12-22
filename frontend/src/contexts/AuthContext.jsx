@@ -23,16 +23,16 @@ export function AuthProvider({ children }) {
       setLoading(false);
       return;
     }
-    api.get("/auth/me")
+    api.get("/auth/me", { timeout: 12000 })
       .then((res) => {
+        if (token !== localStorage.getItem("pronostix_token")) return;
         setUser(res.data);
         trackJourneyReturn(res.data.id);
         localStorage.setItem("pronostix_user", JSON.stringify(res.data));
       })
-      .catch(() => {
-        localStorage.removeItem("pronostix_token");
-        localStorage.removeItem("pronostix_user");
-        setUser(null);
+      .catch((error) => {
+        // A temporary outage must not destroy a valid session.
+        if (error?.response?.status === 401 && !localStorage.getItem("pronostix_token")) setUser(null);
       })
       .finally(() => setLoading(false));
   }, []);
@@ -97,7 +97,7 @@ export function AuthProvider({ children }) {
   };
 
   const refresh = async () => {
-    const { data } = await api.get("/auth/me");
+    const { data } = await api.get("/auth/me", { timeout: 12000 });
     setUser(data);
     localStorage.setItem("pronostix_user", JSON.stringify(data));
     return data;

@@ -42,7 +42,7 @@ from pymongo.errors import DuplicateKeyError, BulkWriteError
 
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from request_capacity import CompactCatalogue, password_work
+from request_capacity import CompactCatalogue, PublicReads, password_work
 from auth import (
     decode_token,
     hash_password, verify_password, create_access_token,
@@ -59,7 +59,7 @@ from odds_service import (
 )
 from stats_service import (refresh_real_stats_cache, get_real_stats_map, enrich_match_badges, get_match_insights, refresh_apisports_cache)
 import stats_service as _optional_stats_service
-from conversion_metrics import JOURNEY_EVENTS, JOURNEY_SOURCES, journey_key, summarize_journeys, record_published_roi, published_roi, football_total_band
+from conversion_metrics import first_buyers, JOURNEY_EVENTS, JOURNEY_SOURCES, journey_key, summarize_journeys, record_published_roi, published_roi, football_total_band
 import prediction_engine as _optional_prediction_engine
 from ranking_evaluation import PROTOCOL as RANKING_PROTOCOL, PRICE_PROTOCOL, comparison_forecast, premier_league_archive_report, summarize as summarize_rankings
 from prediction_engine import (
@@ -12928,7 +12928,7 @@ async def _personal_combo_snapshot():
 
 
 async def _verified_batch(matches, stats):
-    matches = [m for m in matches if _optional_prediction_engine.real_event(m)]
+    matches = [m for m in matches if _optional_prediction_engine.real_event(m) and not m.get("schedule_only")]
     try:
         history = await asyncio.wait_for(_personal_score_history(matches), timeout=2)
     except Exception as exc:
@@ -13571,6 +13571,44 @@ def _discovery_prediction(prediction, manifest, paid=False):
     return result
 
 
+_landing_reads = PublicReads()
+_highlight_reads = PublicReads(concurrency=2)
+
+
+@app.get("/api/discovery/fixtures")
+async def public_fixtures(response: Response):
+    """Only frozen free picks, plus fixture metadata for locked cards."""
+    response.headers["Cache-Control"] = "public, max-age=5, s-maxage=10"
+
+    async def load():
+        snapshot, _ = await _catalogue_snapshot(True)
+        manifest = await _discovery_manifest(snapshot)
+        current = {_discovery_match_id(m): m for m in snapshot["matches"]}
+        predictions = {_discovery_match_id(p): p for p in snapshot["predictions"]}
+        free = {e["match_id"]: e["prediction"] for e in manifest.get("entries", [])}
+        rows = []
+        now = datetime.now(timezone.utc)
+        for key, match in current.items():
+            prediction = predictions.get(key, {})
+            start = _discovery_date(match.get("commence_time"))
+            if not key or not start or start <= now or _normalize_sport(match) == "mma":
+                continue
+            if any(match.get(k) or prediction.get(k) for k in ("completed", "is_live", "is_finished")):
+                continue
+            sample = free.get(key)
+            if not (sample or prediction).get("pick"):
+                continue
+            row = _discovery_metadata(match)
+            row.update(match_id=key, locked=not sample, free_daily_pick=bool(sample))
+            if sample:
+                for field in ("market_label", "pick", "pick_odds", "estimated_win_probability"):
+                    row[field] = sample.get(field)
+            rows.append((not bool(sample), start, row))
+        return [r for _, _, r in sorted(rows, key=lambda x: x[:2])[:10]]
+
+    return await _landing_reads.get("fixtures", 10, load)
+
+
 @app.get("/api/discovery")
 async def get_free_discovery(payload: Optional[dict] = Depends(get_optional_user_payload)):
     snapshot = await _get_prediction_snapshot()
@@ -13640,6 +13678,19 @@ async def get_discovery_stats(payload: dict = Depends(get_current_user_payload))
             "note":"Comptages dédupliqués par compte, jour, événement et écran ; ce ne sont pas des paiements confirmés."}
 
 
+def _viewer_sheet(value):
+    """Keep the public sporting summary separate from internal market feeds."""
+    if isinstance(value, list):
+        return [_viewer_sheet(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    private = {"bookmakers", "bookmakers_used", "line_comparison", "selection_context",
+               "shadow_analysis", "market_analysis_snapshot", "raw_markets", "markets",
+               "market_quotes", "quotes", "num_books"}
+    return {key: _viewer_sheet(item) for key, item in value.items()
+            if key not in private and not (key == "analysis" and isinstance(item, list))}
+
+
 @app.get("/api/matches/{match_id}")
 async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_optional_user_payload)):
     snapshot, _ = await _catalogue_snapshot(True)
@@ -13682,7 +13733,9 @@ async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_
         copy.deepcopy(archived_entry["prediction"]) if archived_entry else {}
     )
     prediction = _apply_calibration([prediction], snapshot["calibration"])[0] if prediction else {}
-    paid = await _has_paid_access(payload)
+    viewer = await _get_user_from_payload(payload)
+    admin = bool(viewer and viewer.get("is_admin"))
+    paid = bool(viewer and (admin or viewer.get("subscription", "free") != "free"))
     # Read existing observed results only. Keep official picks and quote-based
     # recommendations intact; expose independent score probabilities separately.
     if paid and prediction and not prediction.get("is_finished") and not prediction.get("is_live"):
@@ -13699,7 +13752,7 @@ async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_
         _annotate_alternative_results(prediction,confirmed_result)
     manifest = await _discovery_manifest(snapshot) if not paid else {}
     prediction = _discovery_prediction(prediction,manifest,paid=paid)
-    if paid and not archived_entry and not prediction.get("locked") and prediction.get("multi_market"):
+    if admin and not archived_entry and not prediction.get("locked") and prediction.get("multi_market"):
         try:
             from ranking_evaluation import multisport_trial
             trial = multisport_trial(match, prediction, datetime.now(timezone.utc))
@@ -13710,7 +13763,8 @@ async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_
         except Exception as exc:
             logging.getLogger("winpulse.stats").warning("Market comparison skipped (%s)", type(exc).__name__)
     outer = match if paid or not prediction.get("locked") else _discovery_metadata(match)
-    return _merge_match_prediction(outer,prediction)
+    sheet = _merge_match_prediction(outer,prediction)
+    return sheet if admin else _viewer_sheet(sheet)
 
 
 # ─── Value bets ───────────────────────────────────────────────────────────
@@ -14231,6 +14285,9 @@ def _build_track_record_highlights(rows: List[Dict], selected, zone, limit: int,
             "pick_odds": odds,
             "final_score": row["final_score"],
             "status": "won",
+            "sport_key":row.get("sport_key"), "sport_title":row.get("sport_title"),
+            **{k: row[k] for k in ("home_logo","away_logo","home_media","away_media",
+                                   "home_image_candidates","away_image_candidates") if k in row},
             "result_verified": True,
             "published_at": published_at.astimezone(timezone.utc).isoformat(),
             "start_time": event_at.astimezone(timezone.utc).isoformat(),
@@ -14267,11 +14324,16 @@ async def get_track_record_highlights(date: Optional[str] = None, time_zone: str
         "result": {"$in": ["won", "lost", "void", "pending"]},
         "$expr": {"$and": [{"$gte": [event_date, start]}, {"$lt": [event_date, end]}]},
     }
-    projection = None
-    rows = []
-    async for row in db.predictions_history.find(query, projection):
-        rows.append(row)
-    return _build_track_record_highlights(_official_history_rows(rows), selected, zone, max(1, min(limit, 3)), now)
+    async def load():
+        rows = [r async for r in db.predictions_history.find(query, _TRACK_HISTORY_PROJECTION)
+                if _normalize_sport(r) != "mma"]
+        official = await asyncio.to_thread(_official_history_rows, rows)
+        return _build_track_record_highlights(official, selected, zone, 3, now)
+
+    # Time zones sharing the same UTC boundaries can reuse the same summary.
+    result = await _highlight_reads.get((start, end), 60, load)
+    return {**result, "time_zone": zone.key, "date": selected.isoformat(),
+            "winners": result["winners"][:max(1, min(limit, 3))]}
 
 
 _track_rows_cache = None
@@ -14365,7 +14427,7 @@ async def track_record_analytics(days: int = 30, sport: str = "all"):
         raise HTTPException(status_code=422, detail="Période invalide")
     now = datetime.now(timezone.utc); cutoff = now - timedelta(days=days)
     requested = (sport or "all").strip().lower()
-    if requested not in {"all","football","basketball","tennis","hockey","baseball","mma","american_football"}:
+    if requested not in {"all","football","basketball","tennis","hockey","baseball","volleyball","american_football"}:
         raise HTTPException(status_code=422, detail="Sport invalide")
     cache_key = (days,requested)
     cached = _track_analytics_cache.get(cache_key)
@@ -14382,6 +14444,8 @@ async def track_record_analytics(days: int = 30, sport: str = "all"):
     total_bands = {key: {"won": 0, "lost": 0, "void": 0, "pending": 0} for key in ("over", "under")}
     for row in await asyncio.to_thread(_official_history_rows, analytics_rows):
         kind = _normalize_sport(row)
+        if kind == "mma":
+            continue
         if requested != "all" and kind != requested:
             continue
         result = row.get("result")
@@ -17857,7 +17921,9 @@ async def match_observed_insights(match_id: str, payload: Optional[dict] = Depen
     if not match:
         raise HTTPException(status_code=404,detail="Match introuvable")
     try:
-        return await asyncio.wait_for(get_match_insights(db, match),timeout=3)
+        async def load():
+            return await asyncio.wait_for(get_match_insights(db, match), timeout=3)
+        return await _landing_reads.get(("insights", match_id, match.get("commence_time")), 60, load)
     except asyncio.TimeoutError:
         return {"version":1,"status":"unavailable","reason":"cache_timeout","home":{},"away":{},"h2h":[]}
 
@@ -17954,7 +18020,24 @@ async def admin_journey_summary(payload: dict = Depends(get_current_user_payload
         "paid_at", "approved_at", "status", "payment_status", "payment_provider", "activation_applied", "fedapay_verified_at")}
     requests = await db.subscription_requests.find({"journey_id": {"$in": keys}}, fields).max_time_ms(5000).to_list(length=20001) if keys else []
     result = summarize_journeys(rows[:10000], requests[:20000], now, _quality_time)
-    return {**result, "days": 30, "truncated": len(rows)>10000 or len(requests)>20000}
+    truncated = len(rows)>10000 or len(requests)>20000
+    accounts = list({r["user_id"] for r in requests if r.get("user_id") and r.get("status")=="approved"})
+    # Read-only attribution. Truncation or a timeout must never turn a renewal into a first sale.
+    if not truncated:
+        try:
+            previous = await db.subscription_requests.find(
+                {"user_id": {"$in": accounts}, "status":"approved"}, fields
+            ).max_time_ms(3500).to_list(length=20001) if accounts else []
+            if len(previous) <= 20000:
+                counts = first_buyers(rows, previous, now, _quality_time)
+                for source, values in result["sources"].items():
+                    values["first_buyers"] = counts.get(source, 0)
+                result["totals"]["first_buyers"] = sum(counts.values())
+            else:
+                truncated = True
+        except Exception as exc:
+            logging.getLogger("winpulse.journey").warning("First purchase history unavailable (%s)",type(exc).__name__)
+    return {**result, "days": 30, "truncated": truncated}
 
 
 class ExperienceEventInput(BaseModel):

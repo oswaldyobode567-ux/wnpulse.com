@@ -53,6 +53,8 @@ function useAdminData(path, enabled = true) {
 }
 
 const ADMIN_TEXT = {
+  "Nouveaux clients payants": ["First-time buyers","Nuevos clientes de pago","Novos clientes pagantes","Erstkäufer","عملاء جدد دفعوا لأول مرة"],
+  "Premier achat confirmé par compte, hors remboursements.": ["First confirmed purchase per account, excluding refunds.","Primera compra confirmada por cuenta, sin reembolsos.","Primeira compra confirmada por conta, sem reembolsos.","Erster bestätigter Kauf pro Konto, ohne Erstattungen.","أول شراء مؤكد لكل حساب باستثناء المبالغ المستردة."],
   "Panneau admin": ["Admin panel", "Panel de administración", "Painel de administração", "Verwaltung", "لوحة الإدارة"],
   "Validation paiements · utilisateurs · contacts WhatsApp": ["Payment approvals · users · WhatsApp contacts", "Validación de pagos · usuarios · contactos de WhatsApp", "Validação de pagamentos · utilizadores · contactos WhatsApp", "Zahlungsfreigaben · Nutzer · WhatsApp-Kontakte", "التحقق من المدفوعات · المستخدمون · جهات اتصال واتساب"],
   "Pilotage": ["Overview", "Resumen", "Visão geral", "Übersicht", "نظرة عامة"],
@@ -1204,6 +1206,7 @@ function RankingEvaluationPanel() {
           <strong> {number(report.paired_roi_interval.low)} à {number(report.paired_roi_interval.high)} points</strong>
           {" "}sur {number(report.paired_roi_interval.days)} jours. Si l’intervalle recouvre zéro, l’avantage reste incertain.
         </p>}
+        <p className="mt-2 text-sm">{ui("Premier achat confirmé par compte, hors remboursements.")}</p>
         {report.truncated && <p className="mt-3 text-sm text-amber-800">{ui("Le rapport est limité aux 10 000 observations les plus récentes.")}</p>}
         <div className="mt-5 overflow-x-auto">
           <table className="min-w-[39rem] w-full text-left text-sm">
@@ -1287,7 +1290,7 @@ function JourneyReport() {
     return () => controller.abort();
   }, [refresh]);
   const titles = { direct: "Direct / non renseigné", telegram: "Telegram", facebook: "Facebook", fb_analysis: "Facebook · Analyse", fb_pro: "Facebook · Offre Pro", instagram: "Instagram", tiktok: "TikTok", campaign: "Autre campagne" };
-  const cols = [["visits", "Visites"], ["free_pick", "Aperçu vu"], ["signup", "Inscription terminée"], ["return", "Retour J+1 à J+7"], ["telegram", "Clic Telegram"], ["pro", "Offre Pro"], ["checkout", "Paiement demandé"], ["paid", "Paiement confirmé"]];
+  const cols = [["visits", "Visites"], ["free_pick", "Aperçu vu"], ["signup", "Inscription terminée"], ["return", "Retour J+1 à J+7"], ["telegram", "Clic Telegram"], ["pro", "Offre Pro"], ["checkout", "Paiement demandé"], ["paid", "Paiement confirmé"], ["first_buyers", "Nouveaux clients payants"]];
   const format = value => new Intl.NumberFormat("fr-FR").format(value || 0);
   const rows = report ? [["Total", report.totals], ...Object.entries(report.sources || {}).map(([key, values]) => [titles[key] || key, values])] : [];
   return <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-7" data-testid="journey-report">
@@ -1301,10 +1304,11 @@ function JourneyReport() {
         {!report.totals?.visits && <p className="mt-5 text-sm text-slate-600">{ui("Aucune visite mesurée sur cette période.")}</p>}
         <div className="mt-5 overflow-x-auto"><table className="min-w-[42rem] w-full text-left text-sm">
           <thead><tr><th scope="col" className="border-b p-3">{ui("Origine")}</th>{cols.map(([key, label]) => <th key={key} scope="col" className="border-b p-3">{ui(label)}</th>)}</tr></thead>
-          <tbody>{rows.map(([label, values]) => <tr key={label}><th scope="row" className="border-b p-3">{ui(label)}</th>{cols.map(([key]) => <td key={key} className="border-b p-3 tabular-nums">{format(values?.[key])}</td>)}</tr>)}</tbody>
+          <tbody>{rows.map(([label, values]) => <tr key={label}><th scope="row" className="border-b p-3">{ui(label)}</th>{cols.map(([key]) => <td key={key} className="border-b p-3 tabular-nums">{values?.[key] == null ? "—" : format(values[key])}</td>)}</tr>)}</tbody>
         </table></div>
         <p className="mt-4 text-xs leading-6 text-slate-600">{ui("Les étapes sont comptées une fois par visite. Le retour est mesuré sur le même navigateur, entre 24 heures et 7 jours après l’inscription. Les colonnes ne sont pas des étapes obligatoires. Les paiements de test et les paiements annulés ne comptent pas comme confirmés.")}</p>
         <p className="mt-2 break-all text-sm text-slate-600">Lien à partager dans le canal : <code>https://wnpulse.com/?via=telegram</code></p>
+        <p className="mt-2 text-sm">{ui("Premier achat confirmé par compte, hors remboursements.")}</p>
         {report.truncated && <p className="mt-2 text-sm text-amber-800">{ui("Le rapport a atteint sa limite de données.")}</p>}
       </>}
   </section>;

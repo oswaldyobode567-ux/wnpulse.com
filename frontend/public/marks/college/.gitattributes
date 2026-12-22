@@ -1,0 +1,2 @@
+# Preserve the verified checksums of original artwork on every platform.
+*.svg -text -diff

@@ -6,16 +6,33 @@ export const API = BACKEND_URL.endsWith("/api") ? BACKEND_URL : `${BACKEND_URL}/
 
 const api = axios.create({ baseURL: API });
 
+export const relayAvailable = API === "https://wnpulsecom-production.up.railway.app/api" &&
+  ["www.wnpulse.com", "wnpulse.com"].includes(window.location.hostname);
+let relayLogin = false;
+
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("pronostix_token");
-  if (token) config.headers.Authorization = `Bearer ${token}`;
+  if (config.url === "/auth/login") {
+    // POST is never replayed. A manual retry can use the site's own domain.
+    if (relayAvailable && relayLogin) config.baseURL = "/gateway";
+    config.timeout = 20000;
+  } else if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
 
 api.interceptors.response.use(
   (r) => r,
   (err) => {
-    if (err?.response?.status === 401) {
+    const request = err?.config;
+    if (!err.response && request && !axios.isCancel(err) && relayAvailable) {
+      if (request.url === "/auth/login") relayLogin = request.baseURL !== "/gateway";
+      if (request.method === "get" && request.baseURL === API &&
+          ["/auth/me", "/track-record", "/matches", "/predictions/top"].includes(request.url?.split("?")[0])) {
+        return api.request({...request, baseURL:"/gateway", timeout:15000});
+      }
+    }
+    if (err?.response?.status === 401 && request?.headers?.Authorization &&
+        request.headers.Authorization === "Bearer " + localStorage.getItem("pronostix_token")) {
       localStorage.removeItem("pronostix_token");
       localStorage.removeItem("pronostix_user");
       if (window.location.pathname.startsWith("/app")) {

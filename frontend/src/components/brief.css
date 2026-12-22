@@ -1,0 +1,14 @@
+.wn-brief{padding:clamp(12px,3vw,24px);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.wn-brief h3{font-size:1.2rem;font-weight:850;margin-bottom:12px}
+.wn-sides{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:10px}
+.wn-sides>div{border-inline-start:4px solid;padding:14px;background:linear-gradient(115deg,#112c41,#0c172e);color:white;border-radius:12px;font-size:.92rem}
+.wn-sides small{display:block;color:#ceddeb;margin:3px 0 7px}
+.wn-brief table{width:100%;table-layout:fixed;margin-top:12px;font-size:clamp(.8rem,2vw,.93rem)}
+.wn-brief th,.wn-brief td{padding:10px 6px;text-align:center;vertical-align:middle}
+.wn-brief th:first-child{text-align:start;width:40%}
+.wn-brief tbody tr:nth-child(odd){background:#8294af15}
+.wn-brief tbody th{font-weight:500}
+.wn-brief td{font-weight:750}
+.wn-brief td i{display:block;height:4px;border-radius:6px;margin-top:4px}
+.wn-brief thead th:nth-child(2){border-bottom:3px solid #14b8a6}
+.wn-brief thead th:nth-child(3){border-bottom:3px solid #f59e0b}

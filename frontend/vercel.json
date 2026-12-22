@@ -9,6 +9,38 @@
       "destination": "/api/blog-sitemap"
     },
     {
+      "source": "/gateway/auth/me",
+      "destination": "https://wnpulsecom-production.up.railway.app/api/auth/me"
+    },
+    {
+      "source": "/gateway/auth/login",
+      "destination": "https://wnpulsecom-production.up.railway.app/api/auth/login"
+    },
+    {
+      "source": "/gateway/discovery/fixtures",
+      "destination": "https://wnpulsecom-production.up.railway.app/api/discovery/fixtures"
+    },
+    {
+      "source": "/gateway/track-record/highlights",
+      "destination": "https://wnpulsecom-production.up.railway.app/api/track-record/highlights"
+    },
+    {
+      "source": "/gateway/track-record",
+      "destination": "https://wnpulsecom-production.up.railway.app/api/track-record"
+    },
+    {
+      "source": "/gateway/predictions/top",
+      "destination": "https://wnpulsecom-production.up.railway.app/api/predictions/top"
+    },
+    {
+      "source": "/gateway/matches",
+      "destination": "https://wnpulsecom-production.up.railway.app/api/matches"
+    },
+    {
+      "source": "/gateway/health",
+      "destination": "https://wnpulsecom-production.up.railway.app/api/health"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
@@ -41,6 +73,15 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/gateway/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store"
         }
       ]
     }

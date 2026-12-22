@@ -61,3 +61,37 @@ class CompactCatalogue:
             headers["Content-Encoding"] = "gzip"
             return Response(pair[1], media_type="application/json", headers=headers)
         return Response(pair[0], media_type="application/json", headers=headers)
+
+
+class PublicReads:
+    """Coalesce identical public reads. Never put credentials or user views here."""
+
+    def __init__(self, capacity=64, concurrency=4):
+        self.capacity = capacity
+        self.slots = asyncio.Semaphore(concurrency)
+        self.results = {}
+        self.tasks = {}
+
+    async def get(self, key, ttl, loader):
+        entry = self.results.get(key)
+        if entry and time.monotonic() < entry[0]:
+            return entry[1]
+        if key not in self.tasks:
+            if len(self.tasks) >= self.capacity:
+                raise HTTPException(503, "BUSY", headers={"Retry-After": "5"})
+
+            async def load():
+                try:
+                    async with self.slots:
+                        result = await loader()
+                    if len(self.results) >= self.capacity and key not in self.results:
+                        self.results.pop(next(iter(self.results)))
+                    self.results[key] = (time.monotonic() + ttl, result)
+                    return result
+                finally:
+                    self.tasks.pop(key, None)
+
+            task = asyncio.create_task(load())
+            task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
+            self.tasks[key] = task
+        return await asyncio.shield(self.tasks[key])

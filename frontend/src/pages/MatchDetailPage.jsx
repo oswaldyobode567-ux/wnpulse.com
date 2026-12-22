@@ -195,7 +195,7 @@ export default function MatchDetailPage() {
   }
   const p = data.prediction || {};
   const locked = p.locked || !p.pick;
-  const showMarketBoard = !locked || (p.locked === false && Array.isArray(p.multi_market?.analysis) && p.multi_market.analysis.length > 0);
+  const showMarketBoard = isAdmin && !locked;
   const model = p.multi_market;
   const outcomes = model?.outcomes_1x2;
   const beforeKickoff = !data.is_live && !data.is_finished && Date.parse(data.commence_time) > Date.now();

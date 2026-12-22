@@ -18,5 +18,5 @@ export function fanCopy(language) {
 export function sportsText(value) {
   const internal = /\b(?:apis?|api[- ]?sports|bookmakers?|backend|dixon[- ]?coles|brier|poisson|oddsapi|provider|engine|moteur|motor|modèle|model|modelo|modell|algorith?m\w*|sources?|fuentes?|fontes?|quellen?|consensus|calibr\w*|snapshot|fournisseur\w*|num_books|pilote|pilot)\b|(?:المصادر|المحرك|خوارزم|النموذج|مزود)/iu;
   return typeof value === "string" ? value.replace(/([.!?])\s+/gu, "$1\n").split(/\n+/u)
-    .filter(sentence => !internal.test(sentence)).join(" ").trim() : "";
+    .filter(sentence => !internal.test(sentence) && !/ne permettent pas de justifier ce choix/i.test(sentence)).join(" ").trim() : "";
 }
