@@ -1,3 +1,4 @@
+import { matchStory } from "@/lib/matchStory.mjs";
 import { fanCopy, sportsText } from "@/lib/fanCopy.mjs";
 import { sportBrief } from "@/utils/sportBrief.mjs";
 import { CompetitionMark } from "@/components/MatchPulse";
@@ -97,6 +98,7 @@ export default function MatchDetailPage() {
   const [responseState, setResponseState] = useState({ owner: null, data: null });
   const owner = user?.id || "anonymous";
   const data = responseState.owner === owner ? responseState.data : null;
+  const [insights,setInsights]=useState(null);
   const [analysis, setAnalysis] = useState(null);
   const [loadingMatch, setLoadingMatch] = useState(true);
   const [matchRetry, setMatchRetry] = useState(0);
@@ -122,6 +124,7 @@ export default function MatchDetailPage() {
     analysisRequest.current = null;
     setResponseState({ owner: user?.id || "anonymous", data: null });
     setAnalysis(null);
+    setInsights(null);
     setAnalysisError("");
     setMatchError("");
     setLoadingAnalysis(false);
@@ -195,7 +198,11 @@ export default function MatchDetailPage() {
   }
   const p = data.prediction || {};
   const locked = p.locked || !p.pick;
-  const showMarketBoard = isAdmin && !locked;
+  const story=matchStory(insights,data,i18n.language);
+  const win=marketWinProbability(p);
+  const showMarketBoard = !locked && (isAdmin || p.multi_market?.probabilities?.length>0 ||
+    p.multi_market?.choices?.length>0 || p.recommendations?.length>0);
+  const assisted=["gemini","anthropic","openai"].includes(analysis?.source);
   const model = p.multi_market;
   const outcomes = model?.outcomes_1x2;
   const beforeKickoff = !data.is_live && !data.is_finished && Date.parse(data.commence_time) > Date.now();
@@ -215,7 +222,6 @@ export default function MatchDetailPage() {
   const overviewCopy=({fr:['Analyse du moteur','Analyses enregistrées','Cotes relevées précédemment, non confirmées actuellement.','Aucune nouvelle sélection vérifiée pour cette rencontre.'],en:['Engine analysis','Recorded analyses','Previously observed odds, not currently confirmed.','No new verified selection for this fixture.'],es:['Análisis del motor','Análisis registrados','Cuotas observadas anteriormente, sin confirmación actual.','No hay una nueva selección verificada.'],pt:['Análise do motor','Análises registadas','Odds anteriores, sem confirmação atual.','Nenhuma nova seleção verificada.'],de:['Modellanalyse','Gespeicherte Analysen','Frühere Quoten, derzeit nicht bestätigt.','Keine neue bestätigte Auswahl.'],ar:['تحليل المحرك','تحليلات مسجلة','معاملات سابقة غير مؤكدة حالياً.','لا يوجد اختيار جديد مؤكد.']})[i18n.language] || ['Engine analysis','Recorded analyses','Previously observed odds, not currently confirmed.','No new verified selection for this fixture.'];
   const previewWords = ({fr:["Analyse actualisée","Autre marché analysé","Probabilité estimée","Cote observée","Pronostic publié"],en:["Updated analysis","Other analysed market","Estimated probability","Observed odds","Published prediction"],es:["Análisis actualizado","Otro mercado analizado","Probabilidad estimada","Cuota observada","Pronóstico publicado"],pt:["Análise atualizada","Outro mercado analisado","Probabilidade estimada","Odd observada","Palpite publicado"],de:["Aktualisierte Analyse","Weiterer analysierter Markt","Geschätzte Wahrscheinlichkeit","Beobachtete Quote","Veröffentlichter Tipp"],ar:["تحليل محدّث","سوق آخر محلل","احتمال تقديري","معامل مرصود","التوقع المنشور"]})[i18n.language] || ["Updated analysis","Other analysed market","Estimated probability","Observed odds","Published prediction"];
   const labelColor = "bg-white border-slate-200";
-  const isPaid = Boolean(user?.is_admin || user && String(user.subscription || user.subscription_tier || "free").toLowerCase() !== "free");
   return <AppLayout>
       <div className="wp-match-detail min-w-0 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 [overflow-wrap:anywhere]">
         <button onClick={handleBack} className="mb-4 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-sm font-semibold text-slate-600 hover:bg-white hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500" data-testid="back-link">
@@ -247,9 +253,9 @@ export default function MatchDetailPage() {
         </Card>
         <div className="mb-4"><SportsQuickNav compact active=""/></div>
         <nav aria-label={i18n.t("Navigation de la rencontre")} className="mb-5 flex gap-2 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2" data-testid="match-section-navigation">
-          {[["match-prediction","Pronostic"],...(!locked?[["match-brief","Synthèse"]]:[]),["match-statistics","Statistiques"],...(showMarketBoard?[["match-market-board","Marchés"]]:[]),...(!locked?[["match-analysis","Analyse"]]:[])].map(([id,label])=><a key={id} href={`#${id}`} className="shrink-0 rounded-lg px-4 py-3 text-sm font-bold text-slate-700 hover:bg-orange-50 hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">{i18n.t(label)}</a>)}
+          {[["match-prediction","Pronostic"],...(!locked?[["match-brief","Synthèse"]]:[]),["match-statistics","Statistiques"],...(showMarketBoard?[["match-market-board",story.markets]]:[]),...(!locked?[["match-analysis","Analyse"]]:[])].map(([id,label])=><a key={id} href={`#${id}`} className="shrink-0 rounded-lg px-4 py-3 text-sm font-bold text-slate-700 hover:bg-orange-50 hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">{i18n.t(label)}</a>)}
         </nav>
-        {!locked && <section id="match-brief" className="scroll-mt-24 mb-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5" data-testid="match-editorial-brief"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-extrabold text-slate-900">{showOutcomes ? lead[0] : i18n.t("Synthèse du match")}</h2><span className="text-xs text-slate-500">{i18n.formatPattern(data.commence_time,"DD/MM/YYYY HH:mm")}</span></div><p className="mt-2 text-sm leading-6 text-slate-700">{(beforeKickoff && sportBrief(i18n.language,data,p,showOutcomes ? outcomes : null)) || pickExplanation(i18n,p)}</p>{analysis?.key_factors?.length>0 && <ul className="mt-2 list-disc ps-5 text-sm leading-6 text-slate-700">{analysis.key_factors.slice(0,3).map((factor,index)=><li key={index}>{i18n.tx(factor)}</li>)}</ul>}
+        {!locked && <section id="match-brief" className="scroll-mt-24 mb-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5" data-testid="match-editorial-brief"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-extrabold text-slate-900">{showOutcomes ? lead[0] : i18n.t("Synthèse du match")}</h2><span className="text-xs text-slate-500">{i18n.formatPattern(data.commence_time,"DD/MM/YYYY HH:mm")}</span></div><p className="mt-2 text-sm leading-6 text-slate-700">{(beforeKickoff && sportBrief(i18n.language,data,p,showOutcomes ? outcomes : null)) || story.intro[0] || i18n.bet(p.pick)}</p>{isAdmin && analysis?.key_factors?.length>0 && <ul className="mt-2 list-disc ps-5 text-sm leading-6 text-slate-700">{analysis.key_factors.slice(0,3).map((factor,index)=><li key={index}>{i18n.tx(factor)}</li>)}</ul>}
           {showOutcomes && <div className="mt-3 border-t pt-3" data-testid="match-outcomes">
             <p className="text-xs text-slate-600">{lead[2]}</p>
             <div className="mt-2 grid grid-cols-3 gap-2 text-center">{[data.home_team,lead[1],data.away_team].map((name,i)=>
@@ -326,7 +332,7 @@ export default function MatchDetailPage() {
           <Button className="h-auto min-h-11 w-full whitespace-normal bg-orange-600 px-4 py-3 text-white hover:bg-orange-700 sm:w-auto" onClick={()=>{discoveryEvent("upgrade_click", "match_detail");setPayState({isOpen:true,tier:"PRO"});}}>{freeWords.cta}</Button>
         </Card>}
 
-        <MatchInsights key={`${owner}:${matchId}`} match={data} />
+        <MatchInsights onInsights={setInsights} key={`${owner}:${matchId}`} match={data} />
         {/* AI Analysis */}
         {i18n.tx(!locked && <Card id="match-analysis" className="scroll-mt-24 bg-white border-slate-200 p-6 mb-6" data-testid="ai-analysis-card">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -338,22 +344,28 @@ export default function MatchDetailPage() {
                 {i18n.tx(loadingAnalysis ? <Loader2 className="h-4 w-4 animate-spin" /> : analysisError ? "Réessayer" : "Enrichir l’explication")}
               </Button>)}
           </div>
-          {i18n.tx(!analysis && <div className="space-y-3 text-sm leading-7 text-slate-700"><p><bdi>{data.home_team}</bdi> — <bdi>{data.away_team}</bdi> · {i18n.tx(data.sport_title)}.</p><p>{pickExplanation(i18n,p)}</p><div className="text-sm text-slate-500">{i18n.rich("Consulte les raisons du choix et les points à surveiller.{{v0}}", {
-            v0: i18n.tx(!isPaid && <div className="mt-3 flex items-center gap-2 text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                  <Lock className="h-4 w-4" />
-                  <span className="text-xs">{i18n.rich("Certaines analyses compl\xE9mentaires sont r\xE9serv\xE9es \xE0 Pro. {{v0}}.", {
-                  v0: <Link to="/app/abonnement" className="font-semibold underline">{i18n.t("D\xE9couvrir l\u2019offre Pro")}</Link>
-                })}</span>
-                </div>)
-          })}
-            </div></div>)}
-          {i18n.tx(isAdmin && analysisError && <p className="mb-3 text-sm text-amber-800" role="alert">{i18n.tx(analysisError)}</p>)}
-          {i18n.tx(analysis && <div className="space-y-4" data-testid="analysis-content">
-
-              <div className="rounded-lg bg-orange-50 border border-orange-200 p-4">
-                <div className="text-xs uppercase tracking-wider text-orange-700 font-bold mb-1">{i18n.t("Verdict")}</div>
-                <div className="text-sm text-slate-900 font-medium">{isAdmin ? analysis.verdict : sportsText(analysis.verdict) || fan.provisional}</div>
+          <div className="space-y-4 text-sm leading-7 text-slate-700" data-testid="match-story">
+            <h3 className="text-xl font-extrabold leading-tight text-slate-900"><bdi>{data.home_team}</bdi> <span className="text-orange-500">×</span> <bdi>{data.away_team}</bdi></h3>
+            <p className="text-xs font-bold tracking-wide text-slate-500">{i18n.tx(data.sport_title)} · {i18n.formatPattern(data.commence_time,"DD/MM/YYYY HH:mm")}</p>
+            {story.intro.length>0 && <p className="border-s-4 border-teal-500 ps-4">{story.intro.join(" ")}</p>}
+            {(!story.intro.length && beforeKickoff) && <p>{sportBrief(i18n.language,data,p,showOutcomes?outcomes:null)}</p>}
+            {(analysis || loadingAnalysis || analysisError) && story.detail.length>0 && <div>
+              <h4 className="font-bold text-slate-900">{story.heading}</h4>
+              {story.detail.map(line=><p key={line}>{line}</p>)}
+            </div>}
+            <div className="rounded-xl border border-orange-200 bg-orange-50 p-4">
+              <div className="flex items-center justify-between gap-2 text-xs font-bold uppercase text-orange-800">
+                {i18n.t("Verdict")}
+                {win!=null && <span>{fan.estimate} · {readableNumber(i18n,win," %")}</span>}
               </div>
+              <strong className="text-lg text-slate-900">{i18n.bet(p.pick)}</strong>
+              {showOutcomes && <div className="flex flex-wrap gap-x-4 text-xs">{[data.home_team,lead[1],data.away_team].map((team,i)=><span key={i}>{team} · {readableNumber(i18n,outcomes[i]," %")}</span>)}</div>}
+              {story.verdict && <p>{story.verdict}</p>}
+              {assisted && <p>{sportsText(analysis.verdict)}</p>}
+            </div>
+          </div>
+          {analysisError && <p className="mt-3 text-sm text-amber-800" role="alert">{i18n.tx(analysisError)}</p>}
+          {i18n.tx(analysis && <div className="mt-4 space-y-4" data-testid="analysis-content">
               {i18n.tx((isAdmin ? analysis.key_factors : analysis.key_factors.map(sportsText).filter(Boolean)).length > 0 && <div>
                   <div className="text-xs uppercase tracking-wider text-slate-600 font-bold mb-2">{i18n.t("Facteurs cl\xE9s")}</div>
                   <ul className="space-y-1.5">
