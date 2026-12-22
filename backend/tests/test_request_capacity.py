@@ -169,11 +169,11 @@ class CapacityTests(IsolatedAsyncioTestCase):
             {"slug":s} for s in ["spain-copa-del-rey","italy-supercoppa","italy-supercoppa-outright","virtual-supercup","mma"]])))
         self.assertEqual(await odds._discover_oaio_leagues(client), ["italy-supercoppa","spain-copa-del-rey"])
         e=dict(id=14, home="A",away="B",date="2099-12-01T12:00:00Z",league={"name":"Test"},status="pending")
-        result=odds._cup_fixture("italy-supercoppa",e)
+        result=odds._calendar_fixture("italy-supercoppa",e)
         self.assertTrue(result["schedule_only"])
         self.assertEqual(result["bookmakers"],[])
         for change in (dict(status="canceled"),dict(home=""),dict(date="2020-12-01T12:00:00Z"),dict(league=None)):
-            self.assertIsNone(odds._cup_fixture("italy-supercoppa",{**e,**change}))
+            self.assertIsNone(odds._calendar_fixture("italy-supercoppa",{**e,**change}))
 
     def test_customer_renewals_not_counted_as_first_purchases(self):
         from conversion_metrics import first_buyers
@@ -200,3 +200,59 @@ def test_observed_xg_is_optional_and_fractional():
     assert _detail_number("1.83") is None
     for value in (None, True, "nan", "-1", "5%", "inf"):
         assert _detail_number(value, xg=True) is None
+
+
+def test_calendar_scores_reject_live_and_conflicting_rows():
+    import odds_service as odds
+    from datetime import timedelta
+    now = datetime.now(timezone.utc)
+    event = dict(id=14, home="A", away="B", date=(now-timedelta(hours=6)).isoformat(),
+                 scores={"home":0,"away":2}, status="settled")
+    finals, conflicts = {}, set()
+    odds._collect_finals([None,dict(event,status="live"),dict(event,scores={}),
+                          dict(event,date=now.isoformat())],"football",now,finals,conflicts)
+    assert not finals
+    odds._collect_finals([event],"football",now,finals,conflicts)
+    assert finals["14"]["home_score"] == 0
+    odds._collect_finals([dict(event,scores={"home":1,"away":2}),event],"football",now,finals,conflicts)
+    assert not finals and conflicts == {"14"}
+
+
+class CalendarRecovery(IsolatedAsyncioTestCase):
+    async def test_no_quota_does_not_skip_league(self):
+        import odds_service as odds
+        cache = SimpleNamespace(find_one=AsyncMock(return_value={}),update_one=AsyncMock())
+        with patch.object(odds,"ODDS_API_IO_KEY","test"), patch.object(odds,"_reserve_result_request",AsyncMock(return_value=False)), patch.object(odds,"_fetch_odds_api_io_all_events_unfiltered",AsyncMock()) as fetch:
+            await odds.fetch_odds_api_io_scores_map(SimpleNamespace(scores_cache=cache))
+            fetch.assert_not_called()
+            self.assertEqual(cache.update_one.call_args.args[1]["$set"]["checked"],{})
+
+    async def test_calendar_keeps_confirmed_unpriced_games_and_finals(self):
+        import odds_service as odds
+        from datetime import timedelta
+        now = datetime.now(timezone.utc)
+        async def events(slug,sport):
+            if slug!="russia-khl":return []
+            row=dict(id=14,home="A",away="B",league=dict(name="KHL",slug=slug),
+                     status="pending",date=(now+timedelta(days=1)).isoformat())
+            return [row,dict(row,id=15,status="postponed"),
+                    dict(row,id=16,status="settled",scores=dict(home=1,away=0),date=(now-timedelta(days=1)).isoformat())]
+        cache=SimpleNamespace(find_one=AsyncMock(return_value={}),update_one=AsyncMock())
+        with patch.object(odds,"ODDS_API_IO_KEY","test"), patch.dict(odds.os.environ,{"ODDS_API_IO_MAX_CALLS":"0"}), patch.object(odds,"_discover_oaio_leagues",AsyncMock(return_value=[])), patch.object(odds,"_oaio_selected_bookmakers",AsyncMock(return_value=[])), patch.object(odds,"_fetch_odds_api_io_all_events_unfiltered",events), patch.object(odds,"_fetch_odds_api_io_odds",AsyncMock()) as fetch:
+            rows=await odds._fetch_odds_api_io_matches(SimpleNamespace(scores_cache=cache))
+            fetch.assert_not_called()
+            self.assertEqual([r["id"] for r in rows],["oaio-14"])
+            self.assertTrue(rows[0]["schedule_only"])
+            self.assertEqual(cache.update_one.call_args.args[1]["$set"]["data"]["16"]["away_score"],0)
+
+
+def test_quote_cache_roundtrip_and_scope():
+    from quote_cache import pack_quotes, unpack_quotes, _updates
+    data = {"id":"123", "markets":[{"price":1.55,"handicap":None}]*500}
+    packed = pack_quotes(data)
+    assert isinstance(packed,bytes)
+    assert unpack_quotes(packed)==data
+    assert unpack_quotes(data)==data
+    row = {"_id":"extra_odds:123","fetched_at":"2020-01-01","data":data}
+    assert len(_updates([row,dict(row,_id="all_scores"),dict(row,_id="extra_odds:456")]))==1
+    assert not _updates([dict(row,data=packed)])

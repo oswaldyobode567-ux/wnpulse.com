@@ -788,11 +788,16 @@ def _cup_priority(slug):
 _discovered_cups = ()
 
 
-def _cup_fixture(slug, event):
+def _calendar_fixture(slug, event, sport="football"):
     """Confirmed upcoming schedule only, never synthesize odds or selections."""
-    if _cup_priority(slug) >= 3 or str(event.get("status", "")).lower() not in ("pending","scheduled","notstarted","upcoming","not_started"):
+    allowed = {"football":ODDS_API_IO_LEAGUES, "ice-hockey":ODDS_API_IO_HOCKEY_LEAGUES,
+               "basketball":ODDS_API_IO_BASKETBALL_LEAGUES}
+    if slug not in allowed.get(sport, ()) and not (sport=="football" and
+            (_cup_priority(slug)<3 or _is_african_international_league(slug))):
         return None
-    if not event.get("id") or not all(isinstance(event.get(k),str) and event[k].strip() for k in ("home","away","date")):
+    if str(event.get("status", "")).lower() not in ("pending","scheduled","notstarted","upcoming","not_started"):
+        return None
+    if not str(event.get("id") or "").isdigit() or not all(isinstance(event.get(k),str) and event[k].strip() for k in ("home","away","date")):
         return None
     if event["home"].strip().casefold()==event["away"].strip().casefold():
         return None
@@ -805,7 +810,11 @@ def _cup_fixture(slug, event):
     league=event.get("league")
     if not isinstance(league,dict) or not league.get("name") or league.get("slug") not in (None,slug):
         return None
-    return {"id":f"oaio-{event['id']}", "sport_key":"soccer_"+slug.replace("-","_"),
+    key = {"football":"soccer_minor_leagues","ice-hockey":"icehockey_minor_leagues",
+           "basketball":"basketball_minor_leagues"}[sport]
+    if sport=="football" and _cup_priority(slug)<3:
+        key = "soccer_"+slug.replace("-","_")
+    return {"id":f"oaio-{event['id']}", "sport_key":key,
             "sport_title":league["name"],"commence_time":event["date"],
             "home_team":event["home"],"away_team":event["away"],"bookmakers":[],
             "schedule_only":True}
@@ -1010,8 +1019,48 @@ def _convert_odds_api_io_event(event: Dict, odds_data: Optional[Dict], sport: st
         return None
 
 
-async def _fetch_odds_api_io_matches() -> List[Dict]:
-    """Récupère les matchs à venir disposant réellement de cotes via odds-api.io.
+def _collect_finals(events, sport, now, finals, conflicts):
+    """Reuse completed provider events, never infer completion from elapsed time."""
+    for evt in events:
+        if not isinstance(evt, dict) or str(evt.get("status","")).lower() not in ("settled","finished","completed","ended"):
+            continue
+        start = _result_dt(evt.get("date"))
+        scores = evt.get("scores")
+        key = str(evt.get("id") or "")
+        if not key.isdigit() or key in conflicts or not isinstance(scores,dict) or not start or not now-timedelta(days=180)<start<now:
+            continue
+        if not all(isinstance(evt.get(side),str) and evt[side].strip() and
+                   _result_valid_number(scores.get(side)) for side in ("home","away")):
+            continue
+        if evt["home"].strip().casefold()==evt["away"].strip().casefold():
+            continue
+        league = evt.get("league")
+        row = dict(status=evt["status"], sport=sport, commence_time=evt["date"],
+                   home_team=evt["home"], away_team=evt["away"],
+                   sport_title=league.get("name") if isinstance(league,dict) else str(league or ""),
+                   home_score=int(float(scores["home"])), away_score=int(float(scores["away"])))
+        if key in finals and any(finals[key].get(k)!=row[k] for k in
+                ("sport","commence_time","home_team","away_team","home_score","away_score")):
+            conflicts.add(key)
+            finals.pop(key)
+        else:
+            finals[key]=row
+
+
+async def _remember_calendar_finals(db, finals, now):
+    if db is None or not finals:
+        return
+    async with _secondary_result_lock:
+        state = await db.scores_cache.find_one({"_id":"secondary_results"}) or {}
+        saved = {k:v for k,v in (state.get("data") or {}).items() if
+                 (_result_dt(v.get("commence_time")) or now-timedelta(days=181))>now-timedelta(days=180)}
+        # Existing dedicated score checks take precedence over schedule observations.
+        await db.scores_cache.update_one({"_id":"secondary_results"},
+            {"$set":{"data":{**finals,**saved}, "calendar_at":now.isoformat()}},upsert=True)
+
+
+async def _fetch_odds_api_io_matches(db=None) -> List[Dict]:
+    """Réunit le calendrier confirmé et les cotes disponibles via odds-api.io.
 
     Important : la version précédente répartissait arbitrairement un budget par
     championnat. Un championnat avec beaucoup de matchs pouvait donc perdre des
@@ -1055,6 +1104,7 @@ async def _fetch_odds_api_io_matches() -> List[Dict]:
     candidates = []
     seen_ids = set()
     league_errors = {}
+    finals, conflicts = {}, set()
     async with httpx.AsyncClient(timeout=8.0) as client:
         discovered_leagues = await _discover_oaio_leagues(client)
         bookmakers = await _oaio_selected_bookmakers(client)
@@ -1065,13 +1115,16 @@ async def _fetch_odds_api_io_matches() -> List[Dict]:
     for league_slug in football_leagues:
         try:
             events = await _fetch_odds_api_io_all_events_unfiltered(league_slug, sport="football")
+            _collect_finals(events, "football", now, finals, conflicts)
             for evt in events:
+                if not isinstance(evt,dict):continue
                 event_id = evt.get("id")
                 dt = _event_dt(evt)
                 if not event_id or dt is None:
                     continue
                 if dt < now or dt > horizon:
                     continue
+                if str(evt.get("status","")).lower() in ("cancelled","canceled","postponed","settled","finished","ended","completed"):continue
                 marker = ("football", str(event_id))
                 if marker in seen_ids:
                     continue
@@ -1087,11 +1140,14 @@ async def _fetch_odds_api_io_matches() -> List[Dict]:
     ]:
         try:
             events = await _fetch_odds_api_io_all_events_unfiltered(league_slug, sport=sport)
+            _collect_finals(events, sport, now, finals, conflicts)
             for evt in events:
+                if not isinstance(evt,dict):continue
                 event_id = evt.get("id")
                 dt = _event_dt(evt)
                 if not event_id or dt is None or dt < now or dt > horizon:
                     continue
+                if str(evt.get("status","")).lower() in ("cancelled","canceled","postponed","settled","finished","ended","completed"):continue
                 marker = (sport, str(event_id))
                 if marker in seen_ids:
                     continue
@@ -1099,6 +1155,11 @@ async def _fetch_odds_api_io_matches() -> List[Dict]:
                 candidates.append((league_slug, evt, sport))
         except Exception as exc:
             league_errors[league_slug] = str(exc)
+
+    try:
+        await asyncio.wait_for(_remember_calendar_finals(db,finals,now), timeout=5)
+    except Exception as exc:
+        logger.warning("Calendar score cache deferred (%s)",type(exc).__name__)
 
     # Aujourd'hui d'abord, puis les prochains jours. Cela évite qu'un gros
     # championnat futur consomme tout le quota avant les matchs du jour.
@@ -1129,15 +1190,15 @@ async def _fetch_odds_api_io_matches() -> List[Dict]:
             logger.warning("odds-api.io odds event %s -> %s", event_id, exc)
 
     for slug, event, sport in candidates:
-        if sport=="football" and str(event["id"]) not in converted_ids:
-            fixture = _cup_fixture(slug, event)
+        if str(event["id"]) not in converted_ids:
+            fixture = _calendar_fixture(slug, event, sport)
             if fixture:
                 out.append(fixture)
 
     logger.warning(
         "odds-api.io : %s événement(s) candidats, %s appel(s) /odds, "
-        "%s match(s) avec cotes convertis, %s erreur(s) de ligue",
-        len(candidates), calls_used, len(out), len(league_errors),
+        "%s avec cotes, %s calendrier seul, %s scores finaux, %s erreurs de ligue",
+        len(candidates), calls_used, len(converted_ids), len(out)-len(converted_ids), len(finals), len(league_errors),
     )
     return out
 
@@ -1356,7 +1417,7 @@ async def _force_fetch_and_cache(db) -> List[Dict]:
 
     # Source secondaire odds-api.io pour certaines ligues football/basket/hockey.
     try:
-        secondary_matches = await _fetch_odds_api_io_matches()
+        secondary_matches = await _fetch_odds_api_io_matches(db)
         logger.warning("odds-api.io : %s match(s) recupere(s) au total", len(secondary_matches))
         if secondary_matches:
             secondary_fresh_count = len(secondary_matches)
@@ -1728,19 +1789,22 @@ async def fetch_odds_api_io_scores_map(db=None, priority_matches=None) -> Dict[s
         chosen = targeted + [job for job in sorted(jobs) if job not in targeted][:4-len(targeted)]
         semaphore=asyncio.Semaphore(2)
         async def one(job):
-            _,key,slug,sport=job;checked[key]=now.isoformat()
+            _,key,slug,sport=job
             async with semaphore:
                 if db is not None and not await _reserve_result_request(db,now,"secondary"):return
+                # Rotate after an actual attempt, including empty leagues, never on a denied reservation.
+                checked[key]=now.isoformat()
                 try:events=await asyncio.wait_for(_fetch_odds_api_io_all_events_unfiltered(slug,sport),timeout=16)
-                except Exception:events=[]
+                except Exception:return
             for evt in events:
+                if not isinstance(evt,dict) or not isinstance(evt.get("scores"),dict):continue
                 # An old timestamp with a partial score is NOT proof of completion.
                 if str(evt.get("status") or "").lower() not in ("settled","finished","completed","ended"):continue
                 starts=_result_dt(evt.get("date"));scores=evt.get("scores") or {}
                 if not starts or starts>=now or evt.get("id") is None:continue
                 hs,aws=scores.get("home"),scores.get("away")
                 if not _result_valid_number(hs) or not _result_valid_number(aws):continue
-                data[str(evt['id'])]={"status":evt['status'],"home_score":int(hs),"away_score":int(aws),"home_team":evt.get('home'),"away_team":evt.get('away'),"commence_time":evt['date'],"sport":sport,"sport_title":(evt.get('league') or {}).get('name') if isinstance(evt.get('league'),dict) else str(evt.get('league') or '')}
+                data[str(evt['id'])]={"status":evt['status'],"home_score":int(float(hs)),"away_score":int(float(aws)),"home_team":evt.get('home'),"away_team":evt.get('away'),"commence_time":evt['date'],"sport":sport,"sport_title":(evt.get('league') or {}).get('name') if isinstance(evt.get('league'),dict) else str(evt.get('league') or '')}
         await asyncio.gather(*(one(job) for job in chosen))
         # Keep verified historical results for recovery, bounded to 180 days.
         data={k:v for k,v in data.items() if _result_dt(v.get('commence_time')) and _result_dt(v['commence_time'])>now-timedelta(days=180)}
@@ -2468,6 +2532,7 @@ def _supplement_jobs(candidates, offset, limit, now):
 
 
 async def _enrich_extra_football_markets(db, matches):
+    from quote_cache import pack_quotes, unpack_quotes
     now = datetime.now(timezone.utc)
     enabled = os.environ.get('WNPULSE_EXTRA_MARKETS_ENABLED', 'true').lower() not in ('false', '0', 'no')
     if not enabled or not ODDS_API_KEY:
@@ -2501,12 +2566,16 @@ async def _enrich_extra_football_markets(db, matches):
             continue
         cached = cached_rows.get('extra_odds:'+event_id) or {}
         at = _result_dt(cached.get('fetched_at'))
-        data = cached.get('data')
+        try:
+            data = unpack_quotes(cached.get('data'))
+        except Exception:
+            result.append(match)
+            continue
         valid = bool(at and 0 <= (now-at).total_seconds() <= 21600 and isinstance(data, dict)
                      and str(data.get('id') or '') == event_id
                      and data.get('home_team') == match.get('home_team')
                      and data.get('away_team') == match.get('away_team'))
-        merged = _merge_market_quotes(match, cached['data']) if valid and isinstance(cached.get('data'), dict) else match
+        merged = _merge_market_quotes(match, data) if valid else match
         merged = dict(merged)
         merged['multi_market_quote_status'] = {'status': 'cached' if valid else 'not_collected',
             'updated_at':at.isoformat() if valid else None}
@@ -2550,7 +2619,7 @@ async def _enrich_extra_football_markets(db, matches):
                 result[index]['multi_market_quote_status'] = {'status':'refreshed', 'updated_at':now.isoformat(), 'requested_markets':requested}
                 await db.scores_cache.update_one({'_id':'extra_odds:'+event_id}, {'$set':{
                     'fetched_at':now.isoformat(), 'retry_at':(now+timedelta(hours=3)).isoformat(),
-                    'collector_version':_EXTRA_MARKET_COLLECTION_VERSION, 'data':data}}, upsert=True)
+                    'collector_version':_EXTRA_MARKET_COLLECTION_VERSION, 'data':pack_quotes(data)}}, upsert=True)
             except PrimaryBudgetError as exc:
                 result[index]['multi_market_quote_status'] = {'status':exc.code}
                 break
@@ -2630,55 +2699,8 @@ def evaluate_combat_result(pred, rows):
 
 
 async def fetch_combat_results(db, predictions):
-    """Free public UFC fallback, cached per UTC date, six requests maximum/run.
-
-    Not a guaranteed or comprehensive MMA feed; exact pair + card-time matching
-    only. All historical final outcomes stay cached; unavailable data stays pending.
-    """
-    now = datetime.now(timezone.utc)
-    dates = set()
-    for pred in predictions:
-        start = _result_dt(pred.get("commence_time") or pred.get("start_time"))
-        if not is_combat_prediction(pred) or not start or not now-timedelta(days=180) <= start <= now:
-            continue
-        for delta in (-1,0,1):
-            day = start + timedelta(days=delta)
-            if day.date() <= now.date(): dates.add(day.strftime("%Y%m%d"))
-    if not dates: return []
-    async with _combat_results_lock:
-        keys = ["combat_ufc:"+day for day in dates]
-        saved = await db.scores_cache.find({"_id": {"$in": keys}}).to_list(length=len(keys))
-        cache = {row["_id"]:row for row in saved}
-        jobs = []
-        for day in dates:
-            old = cache.get("combat_ufc:"+day) or {}
-            checked = _result_dt(old.get("checked_at"))
-            ttl = 300 if day >= (now-timedelta(days=2)).strftime("%Y%m%d") else 86400
-            if not checked or (now-checked).total_seconds() >= ttl:
-                jobs.append((old.get("checked_at") or "", day))
-        # Most recent unqueried cards first; then rotate older dates via cache.
-        jobs.sort(key=lambda job: (job[0], -int(job[1])))
-        semaphore = asyncio.Semaphore(2)
-        async def one(day):
-            identity = "combat_ufc:"+day
-            async with semaphore:
-                try:
-                    async with httpx.AsyncClient(timeout=8.) as client:
-                        response = await client.get("https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard", params={"dates":day,"limit":1000})
-                        response.raise_for_status()
-                        payload = response.json()
-                    if not isinstance(payload,dict) or not isinstance(payload.get("events"),list): return
-                    rows = _parse_ufc_results(payload, now)
-                    merged = {r["bout_id"]:r for r in (cache.get(identity) or {}).get("data") or []}
-                    merged.update({r["bout_id"]:r for r in rows})
-                    value = {"checked_at":now.isoformat(),"data":list(merged.values()),"source":"espn_ufc"}
-                    await db.scores_cache.update_one({"_id":identity},{"$set":value},upsert=True)
-                    cache[identity] = value
-                except Exception as exc:
-                    logger.warning("UFC final results unavailable for %s (%s)", day, type(exc).__name__)
-        await asyncio.gather(*(one(day) for _,day in jobs[:6]))
-        unique = {row["bout_id"]:row for cached in cache.values() for row in cached.get("data") or []}
-        return list(unique.values())
+    """Combat coverage is disabled, including background requests."""
+    return []
 
 
 async def refresh_montante_quote_window(db):
