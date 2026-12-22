@@ -10251,6 +10251,7 @@ SUBSCRIPTION_PLANS = [
 ]
 
 
+# Historical receipts only. New checkouts use the monthly regional catalogue.
 WEEKLY_FEDAPAY_PLAN = {
     **SUBSCRIPTION_PLANS[0],
     "id": "pro-weekly",
@@ -10261,17 +10262,6 @@ WEEKLY_FEDAPAY_PLAN = {
     "duration_days": 7,
     "period": "semaine",
 }
-
-
-def _fedapay_weekly_available(country):
-    enabled_countries = {
-        code.strip().upper() for code in os.getenv("FEDAPAY_WEEKLY_COUNTRIES", "").split(",")
-    }
-    return (
-        country in AFRICA_PAYMENT_COUNTRIES
-        and country in enabled_countries
-        and _fedapay_configured()
-    )
 
 
 def _canonical_subscription_plans() -> list:
@@ -10302,8 +10292,6 @@ def _regional_plans(country=""):
     country = _payment_country(country)
     plans = _canonical_subscription_plans()
     if country not in EUROPE_PAYMENT_COUNTRIES:
-        if _fedapay_weekly_available(country):
-            plans = [WEEKLY_FEDAPAY_PLAN, *plans]
         return [{**plan, "currency": "XOF", "amount_minor": plan["price_xof"]} for plan in plans]
     return [
         {**{key: value for key, value in plan.items() if key not in {"price_fcfa", "price_xof"}},
