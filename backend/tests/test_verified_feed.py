@@ -105,3 +105,25 @@ def test_builder_uses_exact_internal_line_and_no_missing_price_fallback():
     assert engine.builder_probabilities(p)=={"probs":{},"expectations":{"over_2_5_pct":74}}
     p["multi_market"]["limited_sample"]=True
     assert engine.builder_probabilities(p)=={"probs":{},"expectations":{}}
+
+
+def test_tomorrow_preserves_abstention_and_sport_filters(monkeypatch):
+    def no_fallback(*args, **kwargs):
+        pytest.fail("A missing selection must not trigger unverified analysis")
+    monkeypatch.setattr(engine, "analyze_match", no_fallback)
+    tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
+    matches = [dict(id="next", sport_key="americanfootball_nfl", commence_time=tomorrow.isoformat())]
+    data = engine.build_today_combos_by_sport(matches, analyses={})
+    assert data["day_offset"] == 1
+    assert data["families"]["americanfootball"]["matches_today"] == 1
+    assert data["families"]["americanfootball"]["availability_reason"] == "no_eligible_markets"
+    assert "mma" not in data["families"]
+
+
+def test_personal_missing_verified_pick_does_not_use_consensus(monkeypatch):
+    m,_ = fixture("basketball_nba")
+    def no_fallback(*args, **kwargs):
+        pytest.fail("Unverified recomputation")
+    monkeypatch.setattr(engine,"analyze_match",no_fallback)
+    data = engine.build_personalized_combos([m],{"period":"48h"},predictions=[])
+    assert not data["principal"]["legs"]
