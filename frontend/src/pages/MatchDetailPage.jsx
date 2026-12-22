@@ -1,3 +1,4 @@
+import { fanCopy, sportsText } from "@/lib/fanCopy.mjs";
 import { sportBrief } from "@/utils/sportBrief.mjs";
 import { CompetitionMark } from "@/components/MatchPulse";
 import { lineBoard, leadForecasts } from "@/utils/lineBoard.mjs";
@@ -108,6 +109,7 @@ export default function MatchDetailPage() {
     tier: "PRO"
   });
   const isAdmin = Boolean(user?.is_admin);
+  const fan = fanCopy(i18n.language);
   const freeWords = discoveryCopy(i18n.language);
   const detailWords = DETAIL_VISUAL_COPY[i18n.language] || DETAIL_VISUAL_COPY.fr;
   useEffect(() => {
@@ -258,14 +260,14 @@ export default function MatchDetailPage() {
         <div className="wp-detail-grid"><aside className="wp-detail-pick scroll-mt-24" id="match-prediction">
 
         {!locked && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary" data-overview-mode={overview.mode}>
-          <ModelPrices match={data} language={i18n.language}/>
-          <h2 className="mb-3 text-sm font-extrabold text-slate-700">{overviewCopy[0]}</h2>
+      {isAdmin && <ModelPrices match={data} language={i18n.language}/>}
+          <h2 className="mb-3 text-sm font-extrabold text-slate-700">{fan.picks}</h2>
           {overview.mode !== "current" && <p className="mb-3 text-xs text-slate-600">{preview.length ? overviewCopy[2] : overviewCopy[3]}</p>}
           {preview.map((row,index)=><div key={index} className={index ? "mt-4 border-t border-slate-100 pt-4" : ""}>
             <p className="text-xs font-bold uppercase tracking-wide text-orange-700">{overview.mode === "current" ? (index === 0 ? previewWords[0] : `${previewWords[1]} ${index + 1}`) : `${overviewCopy[1]} · ${index + 1}`}</p>
             <h2 className="mt-1 text-xl font-extrabold text-slate-900">{i18n.bet(row.pick)}</h2>
-            <div className="mt-2 grid grid-cols-2 gap-3"><Stat label={row.probability_source==="bookmaker_consensus" ? i18n.t("Bookmakers") : previewWords[2]} value={readableNumber(i18n,marketWinProbability(row)," %")} /><Stat label={previewWords[3]} value={row.pick_odds} mono /></div>
-            <p className="mt-2 text-xs font-semibold text-slate-600">{row.best_bookmaker}{Number(row.num_books)>0 && <> · {i18n.t("Bookmakers")} : {row.num_books}</>}</p><details className="mt-2 text-sm leading-6 text-slate-600"><summary className="cursor-pointer font-semibold text-orange-700">{i18n.t("Pourquoi cette sélection ?")}</summary><p className="mt-2">{pickExplanation(i18n,row)}</p>{Number.isFinite(row.sport_probability) && <p>{i18n.t("Probabilité du modèle sportif")} : {readableNumber(i18n,row.sport_probability," %")}</p>}{Number.isFinite(row.market_probability) && <p>{i18n.t("Estimation du marché")} : {readableNumber(i18n,row.market_probability," %")}</p>}</details>{row.quote_updated_at && <PublishedQuoteDetails prediction={row} compact />}
+            <div className="mt-2 grid grid-cols-2 gap-3"><Stat label={fan.estimate} value={readableNumber(i18n,marketWinProbability(row)," %")} /><Stat label={previewWords[3]} value={row.pick_odds} mono /></div>
+            {isAdmin && <><p className="mt-2 text-xs font-semibold text-slate-600">{row.best_bookmaker}{Number(row.num_books)>0 && <> · {i18n.t("Bookmakers")} : {row.num_books}</>}</p><details className="mt-2 text-sm leading-6 text-slate-600"><summary className="cursor-pointer font-semibold text-orange-700">{i18n.t("Pourquoi cette sélection ?")}</summary><p className="mt-2">{pickExplanation(i18n,row)}</p>{Number.isFinite(row.sport_probability) && <p>{i18n.t("Probabilité du modèle sportif")} : {readableNumber(i18n,row.sport_probability," %")}</p>}{Number.isFinite(row.market_probability) && <p>{i18n.t("Estimation du marché")} : {readableNumber(i18n,row.market_probability," %")}</p>}</details></>}{row.quote_updated_at && <PublishedQuoteDetails prediction={row} compact />}
           </div>)}
         </Card>}
         {/* Prediction summary */}
@@ -303,10 +305,10 @@ export default function MatchDetailPage() {
             </div>
           </div>
           <div className="grid grid-cols-2 gap-4 mt-4 pt-4 border-t border-slate-200/60">
-            <Stat label={i18n.t("Estimation du moteur")} value={readableNumber(i18n, marketWinProbability(p), " %")} />
+            <Stat label={fan.estimate} value={readableNumber(i18n, marketWinProbability(p), " %")} />
             <Stat label={i18n.t("Cote publiée")} value={p.pick_odds} mono />
           </div>
-          <div className="mt-3"><PredictionEvidence prediction={p} compact /></div>
+      {isAdmin && <div className="mt-3"><PredictionEvidence prediction={p} compact /></div>}
           <PublishedQuoteDetails prediction={p} compact />
           {i18n.tx(isAdmin && <div className="mt-4 pt-4 border-t border-slate-200/60 flex items-center justify-between gap-2">
               <details className="text-xs text-slate-500"><summary className="cursor-pointer font-semibold">{i18n.t("Bookmakers utilis\xE9s :")}</summary>{i18n.tx(" ")}
@@ -350,22 +352,22 @@ export default function MatchDetailPage() {
 
               <div className="rounded-lg bg-orange-50 border border-orange-200 p-4">
                 <div className="text-xs uppercase tracking-wider text-orange-700 font-bold mb-1">{i18n.t("Verdict")}</div>
-                <div className="text-sm text-slate-900 font-medium">{i18n.tx(analysis.verdict)}</div>
+                <div className="text-sm text-slate-900 font-medium">{isAdmin ? analysis.verdict : sportsText(analysis.verdict) || fan.provisional}</div>
               </div>
-              {i18n.tx(analysis.key_factors?.length > 0 && <div>
+              {i18n.tx((isAdmin ? analysis.key_factors : analysis.key_factors.map(sportsText).filter(Boolean)).length > 0 && <div>
                   <div className="text-xs uppercase tracking-wider text-slate-600 font-bold mb-2">{i18n.t("Facteurs cl\xE9s")}</div>
                   <ul className="space-y-1.5">
-                    {i18n.tx(analysis.key_factors.map((f, i) => <li key={i} className="text-sm text-slate-700 flex gap-2">
+                    {i18n.tx((isAdmin ? analysis.key_factors : analysis.key_factors.map(sportsText).filter(Boolean)).map((f, i) => <li key={i} className="text-sm text-slate-700 flex gap-2">
                         <span className="text-orange-600 font-bold">·</span>
                         <span>{i18n.tx(f)}</span>
                       </li>))}
                   </ul>
                 </div>)}
-              {i18n.tx(analysis.risk_alert && <details className="text-xs text-slate-500"><summary className="cursor-pointer">{detailWords.riskTitle}</summary><p className="mt-2">{i18n.tx(analysis.risk_alert)}</p></details>)}
+              {i18n.tx(analysis.risk_alert && <details className="text-xs text-slate-500"><summary className="cursor-pointer">{detailWords.riskTitle}</summary><p className="mt-2">{isAdmin ? analysis.risk_alert : sportsText(analysis.risk_alert) || fan.risk}</p></details>)}
               {["gemini", "anthropic", "openai"].includes(analysis.source) && <p className="mt-2 text-xs text-slate-500">{i18n.t("Résumé assisté par IA")}</p>}
             </div>)}
         </Card>)}
-        {showMarketBoard && <section id="match-market-board" className="scroll-mt-24"><MultiMarketBoard prediction={p} match={data} />{!locked && !p.is_live && !p.is_finished && !p.analysis_snapshot?.archived && <ReceivedMarkets match={data} language={i18n.language}/> }</section>}
+        {showMarketBoard && <section id="match-market-board" className="scroll-mt-24"><MultiMarketBoard prediction={p} match={data} />{isAdmin && !locked && !p.is_live && !p.is_finished && !p.analysis_snapshot?.archived && <ReceivedMarkets match={data} language={i18n.language}/> }</section>}
         {isAdmin && !locked && <details className="mb-4"><summary className="cursor-pointer text-xs text-slate-500">{i18n.t("Administration · cotes")}</summary><MarketQuotes match={data} /></details>}
         <MediaCredits match={data} />
         {!locked && <p className="mb-4 text-xs leading-5 text-slate-500">{detailWords.risk}</p>}

@@ -1,3 +1,4 @@
+import { fanCopy } from "@/lib/fanCopy.mjs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, CalendarDays, CheckCircle2, ChevronRight, Flame, Info, Lock, Radio, RefreshCw, Sparkles, Target, Trophy } from "lucide-react";
@@ -101,7 +102,7 @@ export default function TopPicksPage() {
     <section className="relative mb-6 overflow-hidden rounded-3xl bg-slate-950 p-6 text-white sm:p-8 lg:p-10" aria-labelledby="top-picks-title">
       <div className="pointer-events-none absolute -end-20 -top-16 h-80 w-80 rounded-full bg-orange-500/15 blur-3xl" aria-hidden="true" />
       <div className="relative grid gap-7 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-end"><div>
-        <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-orange-300/25 bg-orange-400/10 px-3 py-2 text-xs font-bold tracking-wide text-orange-200"><Trophy className="h-4 w-4" />{i18n.t("LA SÉLECTION DU MOTEUR")}</div>
+        <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-orange-300/25 bg-orange-400/10 px-3 py-2 text-xs font-bold tracking-wide text-orange-200"><Trophy className="h-4 w-4" />{fanCopy(i18n.language).today}</div>
         <h1 id="top-picks-title" className="font-heading text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl">{i18n.t("Les picks à la une.")}<br /><span className="text-orange-300">{i18n.t("Chaque détail compte.")}</span></h1>
         <p className="mt-5 max-w-xl text-base leading-7 text-slate-300">{i18n.t("Compare les sélections du jour et ouvre l’analyse de chaque match.")}</p>
       </div><div className="grid grid-cols-3 gap-2 sm:gap-3">

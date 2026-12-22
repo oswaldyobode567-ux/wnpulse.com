@@ -1,3 +1,4 @@
+import { fanCopy } from "@/lib/fanCopy.mjs";
 import TicketShare from "@/components/TicketShare";
 import { loadComboData } from "@/lib/comboRequest";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -393,12 +394,9 @@ export default function TodayCombosPage() {
           <Link to="/resultats" className="inline-flex min-h-11 items-center font-bold text-orange-700 hover:underline">{i18n.t("Voir le bilan des résultats")} →</Link>
         </div>}
         {!loading && data && available === 0 && <div role="status" className="mb-5 rounded-2xl border border-slate-200 bg-slate-50 p-5" data-testid="combo-availability">
-          <p className="font-bold text-slate-900">{i18n.t("Aucun combiné admissible pour cette sélection")}</p>
-          <p className="mt-2 text-sm leading-6 text-slate-600">{i18n.t({
-            no_upcoming_fixtures: "Aucun match à venir dans ce sport pour la journée affichée.",
-            no_eligible_markets: "Des matchs sont prévus, mais aucun marché disponible ne remplit les conditions.",
-            quality_or_common_bookmaker: "Les sélections disponibles ne permettent pas de former un ticket qui respecte les critères, dont un bookmaker commun."
-          }[family?.availability_reason || data.availability_reason] || "Aucun ticket de deux rencontres vérifiées n’est disponible pour le moment.")}</p>
+          <p className="font-bold">{i18n.t("Aucun combiné disponible pour ce sport")}</p>
+          <p className="mt-2 text-sm">{fanCopy(i18n.language).retry}</p>
+
           <div className="mt-3 flex flex-wrap gap-3">{sportKey !== "all" && <Button variant="outline" onClick={() => {setSportKey("all");setQuery("");setLevelKey("all");}}>{i18n.t("Voir tous les sports")}</Button>}
           <Button asChild variant="outline"><Link to="/app">{i18n.t("Explorer les matchs")}</Link></Button></div>
         </div>}
@@ -493,16 +491,13 @@ function TierCard({
       </div>
     </div>
     <div className="space-y-5 p-4 sm:p-6">
-      <p className="text-[16px] leading-relaxed text-slate-600">{i18n.tx(meta.description)}</p>
+
       {count>=2 && tier.shortened && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{i18n.t("Format raccourci : aucune rencontre ajoutée pour remplir le ticket.")}</p>}
       {tier.shared_matches?.length>0 && <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">{i18n.t("Ce ticket partage des rencontres avec un autre format : les résultats sont liés.")}</p>}
-      {!locked && count>=2 && tier.bookmaker && <p className="text-sm text-slate-600">{i18n.t("Cotes observées chez un même bookmaker")} : <strong>{tier.bookmaker}</strong>. {i18n.t("Disponibilité et acceptation à vérifier avant utilisation.")}</p>}
-      {tier.unavailable_reason === "duplicate" && <p className="text-sm text-slate-600">{i18n.t("Aucun ticket distinct suffisamment qualifié : pas de doublon publié.")}</p>}
+
       {i18n.tx(statsVisible && <div className={cn("rounded-2xl border p-4", meta.border, meta.tint)}>
         <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[15px] font-semibold text-slate-700">{i18n.t("Confiance moyenne des s\xE9lections")}</span><strong className={cn("font-mono text-[22px]", meta.color)}>{i18n.tx(percent(i18n, tier.avg_confidence))}</strong></div>
-        {i18n.tx(combined !== null && combined >= 0 && combined <= 100 && <details className="mt-2 border-t border-black/5 pt-2"><summary className="cursor-pointer gap-2 text-[14px] font-semibold text-slate-700"><Info className="h-4 w-4" />{i18n.rich("Estimation sous indépendance : {{v0}}", {
-              v0: i18n.tx(percent(i18n, combined))
-            })}</summary><p className="mt-2 text-[15px] leading-relaxed text-slate-600">{i18n.t("Cette approximation multiplie les probabilités individuelles. Elle n’est pas un taux de réussite mesuré et ne corrige pas les dépendances entre matchs.")}</p></details>)}
+
       </div>)}
       {i18n.tx(state === "started" && <p role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-[16px] leading-relaxed text-amber-900">{i18n.t("Une rencontre a commenc\xE9 ou est termin\xE9e. Ce combin\xE9 ne peut plus \xEAtre partag\xE9 ; actualise pour retrouver les s\xE9lections \xE0 venir.")}</p>)}
       {i18n.tx(legs.length > 0 && <div><div className="mb-3 flex items-center gap-2 text-[15px] font-bold text-slate-700"><Layers className="h-4 w-4" />{i18n.t("Les rencontres")}</div><div className="space-y-4">{i18n.tx(legs.map((leg, legIndex) => <LegCard key={`${leg.match_id || leg.id || legIndex}-${legIndex}`} leg={leg} index={legIndex} locked={isLegLocked(leg, tier, tierKey, isFree, legIndex)} allowAnalysis={!isFree} query={query} now={now} />))}</div></div>)}
@@ -556,10 +551,8 @@ function LegCard({
               v0: i18n.tx(risk.label)
             })}</Badge>)}</div>
         <details className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-1"><summary className="cursor-pointer gap-2 text-[15px] font-semibold text-slate-700"><Info className="h-4 w-4 shrink-0 text-orange-700" />{i18n.t("Comprendre cette s\xE9lection")}<ChevronDown className="ms-auto h-4 w-4 shrink-0" /></summary><div className="space-y-3 border-t border-slate-200 pb-3 pt-3 text-[16px] leading-relaxed text-slate-600"><p>{i18n.tx(explainPick(i18n, leg))}</p>
-        {leg.selection_reason && <div className="space-y-1 rounded-lg bg-white p-3">
-          <p className="font-semibold text-slate-800">{i18n.t("Pourquoi cette sélection ?")}</p>
-          <p>{i18n.t("Bookmakers analysés")} : {formatNumber(i18n,leg.selection_reason.bookmakers,0)}</p>
-        </div>}{i18n.tx(number(probability) !== null && <p>{i18n.rich("Probabilité estimée : {{v0}}.", {
+
+        {i18n.tx(number(probability) !== null && <p>{i18n.rich("Probabilité estimée : {{v0}}.", {
                 v0: <strong className="text-slate-800">{i18n.tx(percent(i18n, probability))}</strong>
               })}</p>)}</div></details>
         {i18n.tx(allowAnalysis && id !== null && id !== undefined && String(id) && <Link to={`/app/match/${encodeURIComponent(String(id))}`} className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-lg px-1 text-[16px] font-bold text-orange-800 hover:text-orange-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">{i18n.t("Voir l\u2019analyse du match")}<ArrowRight className="h-4 w-4" /></Link>)}

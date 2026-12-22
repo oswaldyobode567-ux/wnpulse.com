@@ -686,3 +686,14 @@ html[data-wp-theme="light"] .wp-section-title { color: #1e293b; }
   .wp-premium .wp-match-card .wp-match-teams h3 { font-size:13px; }
   .wp-pulse-grid { gap:12px; font-size:13px; }
 }
+
+/* The pitch stays dark in both themes. */
+html[data-wp-theme] .wp-premium .wp-series {
+  background: radial-gradient(ellipse at 92% 10%, #83402555, transparent 58%),
+              linear-gradient(115deg, #090f20, #182d47);
+  color: #fff;
+}
+html[data-wp-theme] .wp-premium .wp-series .text-white {color:#fff}
+html[data-wp-theme] .wp-premium .wp-series :is(.text-slate-300, .text-slate-400) {color:#dbe5f3}
+html[data-wp-theme] .wp-premium .wp-series .text-orange-200 {color:#fed7aa}
+.wp-series svg[aria-hidden="true"] {pointer-events:none}

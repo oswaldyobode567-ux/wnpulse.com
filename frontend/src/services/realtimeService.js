@@ -86,7 +86,7 @@ export function useDataStatus(intervalMs = 60000) {
 
   useEffect(() => {
     fetchStatus();
-    timerRef.current = setInterval(fetchStatus, intervalMs);
+    timerRef.current = setInterval(() => { if (!document.hidden) fetchStatus(); }, intervalMs);
     return () => clearInterval(timerRef.current);
   }, [fetchStatus, intervalMs]);
 
@@ -110,7 +110,7 @@ export function useScores(intervalMs = 60000) {
 
   useEffect(() => {
     fetchScores();
-    timerRef.current = setInterval(fetchScores, intervalMs);
+    timerRef.current = setInterval(() => { if (!document.hidden) fetchScores(); }, intervalMs);
     return () => clearInterval(timerRef.current);
   }, [fetchScores, intervalMs]);
 

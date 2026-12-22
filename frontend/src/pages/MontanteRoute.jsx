@@ -1,3 +1,4 @@
+import { fanCopy } from "@/lib/fanCopy.mjs";
 import { initialEuro, cycleMoney, toCycleUnits } from "@/utils/montanteEuro.mjs";
 import { loadComboData } from "@/lib/comboRequest";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigationType, Link } from "react-router-dom";
@@ -123,6 +124,7 @@ function errorLabel(i18n, error) {
 
 export default function MontantePage() {
   const i18n = usePageLanguage();
+  const fan = fanCopy(i18n.language);
   const experienceWords = useExperienceCopy();
   const experience = useExperiencePreferences();
   const { user } = useAuth();
@@ -268,25 +270,23 @@ export default function MontantePage() {
   const stage = Math.min(total, Math.max(1, Math.floor(numeric(data?.current_day) ?? 1)));
   const wins = new Set(history.filter(row => row.status === "WIN").map(row => Number(row.day))).size;
   const progress = data?.status === "COMPLETED" ? 100 : Math.min(100, wins / total * 100);
-  const stageLabel = loading ? "Chargement…" : data?.status === "COMPLETED" ? "Série terminée" : data?.status === "FAILED" ? "Série arrêtée" : count >= 2 ? "Sélections publiées" : data?.status === "ACTIVE" ? "Recherche de deux matchs" : "Nouvelle série à venir";
+  const stageLabel = loading ? "Chargement…" : data?.status === "COMPLETED" ? "Série terminée" : data?.status === "FAILED" ? "Série arrêtée" : count >= 2 ? "Sélections publiées" : data?.status === "ACTIVE" ? fan.soon : "Nouvelle série à venir";
   const estimate = numeric(data?.selection_summary?.independence_estimate);
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "heure locale";
   return <AppLayout>
     <style>{i18n.tx(`.wn-montante-in{animation:wn-montante-in .35s ease-out both}@keyframes wn-montante-in{from{opacity:.5;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.wn-montante-in{animation:none}}`)}</style>
     <div className="mx-auto max-w-7xl space-y-6 px-4 pb-24 pt-6 sm:px-6 lg:px-8">
-      <section className="relative overflow-hidden rounded-3xl bg-slate-950 p-6 text-white sm:p-9">
-        <div aria-hidden="true" className="pointer-events-none absolute -end-10 -top-10 h-64 w-64 rounded-full bg-orange-500/20 blur-3xl" />
+      <section className="wp-series relative overflow-hidden rounded-3xl p-5 sm:p-9">
+        <svg aria-hidden="true" className="pointer-events-none absolute -end-24 -top-20 h-[115%] opacity-[.10]" viewBox="0 0 480 440" fill="none" stroke="white" strokeWidth="2"><g transform="rotate(-16 240 220)"><rect x="30" y="12" width="420" height="416" rx="8"/><path d="M30 220h420M118 12v75h244V12M118 428v-75h244v75"/><circle cx="240" cy="220" r="63"/><circle cx="240" cy="220" r="4" fill="white"/></g></svg>
         <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-          <div className="max-w-2xl"><div className="mb-4 flex flex-wrap gap-2"><Badge className="border-orange-400/30 bg-orange-400/10 text-orange-200"><Layers className="me-1.5 h-3.5 w-3.5" />{i18n.t("MONTANTE WNPULSE")}</Badge><Badge className="border-white/15 bg-white/5 text-slate-300">{i18n.t("2 matchs distincts par \xE9tape")}</Badge></div>
-            <h1 className="font-heading text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl">{i18n.rich("Deux rencontres.{{v0}}{{v1}}", {
-                v0: <br />,
-                v1: <span className="text-orange-400">{i18n.t("Des choix expliqu\xE9s.")}</span>
-              })}</h1>
-            <p className="mt-4 max-w-xl text-sm leading-relaxed text-slate-300">{i18n.t("Les s\xE9lections sont compar\xE9es selon les estimations et la qualit\xE9 des donn\xE9es. Une petite cote ne suffit pas \xE0 faire un bon choix.")}</p><p className="mt-4 flex items-center gap-2 text-xs text-slate-400"><Clock className="h-3.5 w-3.5" />{i18n.rich("Horaires : {{v0}}", {
+          <div className="max-w-2xl"><div className="mb-4 flex flex-wrap gap-2"><Badge className="border-orange-400/30 bg-orange-400/10 text-orange-200"><Layers className="me-1.5 h-3.5 w-3.5" />{i18n.t("MONTANTE WNPULSE")}</Badge></div>
+            <h1 className="font-heading text-3xl font-extrabold leading-tight tracking-tight sm:text-5xl">{fan.series}</h1>
+
+            <p className="mt-2 text-base text-orange-200">{fan.stage}</p><p className="mt-2 text-xs text-slate-300">{fan.risk}</p><p className="mt-4 flex items-center gap-2 text-xs text-slate-400"><Clock className="h-3.5 w-3.5" />{i18n.rich("Horaires : {{v0}}", {
                 v0: i18n.tx(zone)
               })}</p>
           </div>
-          <div className="flex flex-col gap-3"><span className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-center text-sm font-semibold">{i18n.tx(stageLabel)}</span><Button variant="outline" onClick={() => load(Boolean(data))} disabled={loading || refreshing || Boolean(busy)} className="border-white/15 bg-white/5 text-white hover:bg-white/10 hover:text-white"><RefreshCw className={cn("me-2 h-4 w-4", refreshing && "animate-spin")} />{i18n.tx(refreshing ? "Actualisation…" : "Actualiser")}</Button></div>
+          <div className="flex flex-wrap items-center gap-2"><span className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-center text-xs font-semibold">{i18n.tx(stageLabel)}</span><Button variant="outline" onClick={() => load(Boolean(data))} disabled={loading || refreshing || Boolean(busy)} className="border-white/15 bg-white/5 text-xs text-white hover:bg-white/10 hover:text-white"><RefreshCw className={cn("me-2 h-4 w-4", refreshing && "animate-spin")} />{i18n.tx(refreshing ? "Actualisation…" : "Actualiser")}</Button></div>
         </div>
         {restartAt && <p role="status" className="relative mt-4 text-sm font-semibold text-orange-200">
           {capitalWords.restart}{" "}
@@ -298,7 +298,7 @@ export default function MontantePage() {
       </section>
       {i18n.tx(error && <div role="alert" className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-rose-800">{i18n.tx(error)}{i18n.tx(data && " Les dernières données chargées restent affichées.")}</p><Button size="sm" variant="outline" disabled={loading || refreshing || Boolean(busy)} onClick={() => load(Boolean(data))}>{i18n.t("R\xE9essayer")}</Button></div>)}
       {i18n.tx(success && <p role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{i18n.tx(success)}</p>)}
-      <div className="grid gap-3 sm:grid-cols-3"><PolicyCard icon={Target} title={i18n.t("Toutes les cotes comparées")} text={i18n.t("Le classement n’ajoute aucun bonus aux petites cotes.")} /><PolicyCard icon={ShieldCheck} title={i18n.t("Sources vérifiées")} text={i18n.t("Les nouvelles sélections exigent des cotes récentes et plusieurs sources complètes.")} /><PolicyCard icon={Clock} title={i18n.t("Le droit d’attendre")} text={i18n.t("Si deux matchs ne passent pas les contrôles, aucune étape n’est publiée.")} /></div>
+      {isAdmin && <div className="grid gap-3 sm:grid-cols-3"><PolicyCard icon={Target} title={i18n.t("Toutes les cotes comparées")} text={i18n.t("Le classement n’ajoute aucun bonus aux petites cotes.")} /><PolicyCard icon={ShieldCheck} title={i18n.t("Sources vérifiées")} text={i18n.t("Les nouvelles sélections exigent des cotes récentes et plusieurs sources complètes.")} /><PolicyCard icon={Clock} title={i18n.t("Le droit d’attendre")} text={i18n.t("Si deux matchs ne passent pas les contrôles, aucune étape n’est publiée.")} /></div>}
       {i18n.tx(isAdmin && <Card className="rounded-2xl border-orange-200 p-5"><p className="mb-4 flex items-center gap-2 font-bold text-slate-900"><ShieldCheck className="h-5 w-5 text-orange-600" />{i18n.t("Pilotage administrateur")}</p><div className="flex flex-wrap items-center gap-3"><label className="text-xs text-slate-500">{i18n.rich("Parcours {{v0}}", {
               v0: <select value={days} onChange={e => setDays(Number(e.target.value))} className="ms-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm"><option value={10}>{i18n.t("10 \xE9tapes")}</option><option value={15}>{i18n.t("15 \xE9tapes")}</option></select>
             })}</label>
@@ -316,7 +316,7 @@ export default function MontantePage() {
                 v0: i18n.tx(format(i18n, data.diagnostic.matches_received, 0)),
                 v1: i18n.tx(format(i18n, data.diagnostic.eligible, 0))
               })}</p>{i18n.tx(Object.entries(data.diagnostic.rejections || {}).map(([reason, n]) => <p key={reason}>{i18n.tx(reason)} : {i18n.tx(format(i18n, n, 0))}</p>))}</div></details>)}</Card>)}
-      {i18n.tx(experience.preferences.montante_paused && !isAdmin ? <WaitingCard title={experienceWords.paused} reason={experienceWords.pauseHint} /> : loading ? <Card role="status" className="grid h-64 place-items-center rounded-2xl border-neutral-200"><div className="text-center"><RefreshCw className="mx-auto h-6 w-6 animate-spin text-orange-500" /><p className="mt-3 text-sm text-slate-500">{i18n.t("Chargement de la montante\u2026")}</p></div></Card> : !data || data.status === "NONE" ? <WaitingCard reason="La prochaine série apparaîtra ici dès son lancement par l’administrateur." title={i18n.t("Nouvelle montante à venir")} /> : <>
+      {i18n.tx(experience.preferences.montante_paused && !isAdmin ? <WaitingCard title={experienceWords.paused} reason={experienceWords.pauseHint} /> : loading ? <Card role="status" className="grid h-64 place-items-center rounded-2xl border-neutral-200"><div className="text-center"><RefreshCw className="mx-auto h-6 w-6 animate-spin text-orange-500" /><p className="mt-3 text-sm text-slate-500">{i18n.t("Chargement de la montante\u2026")}</p></div></Card> : !data || data.status === "NONE" ? <WaitingCard reason={fan.next} title={i18n.t("Nouvelle montante à venir")} /> : <>
         <Card className="rounded-2xl border-neutral-200 p-5 sm:p-6"><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-widest text-orange-600">{i18n.t("Parcours de la s\xE9rie")}</p><h2 className="mt-1 font-heading text-xl font-bold text-slate-900">{i18n.rich("{{v0}} \xE9tape{{v1}} gagn\xE9e{{v2}} sur {{v3}}", {
                   v0: i18n.tx(wins),
                   v1: i18n.tx(wins > 1 ? "s" : ""),
@@ -333,11 +333,11 @@ export default function MontantePage() {
               })}</h2>{i18n.tx(premium && numeric(data.selection_summary?.combined_odds) !== null && <Badge className="border-orange-200 bg-orange-50 text-orange-700">{i18n.rich("Cote combin\xE9e : {{v0}}", {
                 v0: i18n.tx(format(i18n, data.selection_summary.combined_odds, 2))
               })}</Badge>)}</div>
-          {i18n.tx(data.selection_version === "legacy" && count > 0 && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">{i18n.t("S\xE9lection publi\xE9e avant cette mise \xE0 jour : elle reste suivie jusqu\u2019\xE0 son r\xE8glement. Les nouvelles \xE9tapes exigent deux matchs.")}</p>)}
-          {i18n.tx(count === 0 ? <WaitingCard reason={str(data.waiting_reason, "Deux matchs suffisamment documentés ne sont pas encore disponibles.")} /> : !premium ? <div className="space-y-4"><div className="grid gap-4 md:grid-cols-2">{i18n.tx(Array.from({
+          {i18n.tx(isAdmin && data.selection_version === "legacy" && count > 0 && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">{i18n.t("S\xE9lection publi\xE9e avant cette mise \xE0 jour : elle reste suivie jusqu\u2019\xE0 son r\xE8glement. Les nouvelles \xE9tapes exigent deux matchs.")}</p>)}
+          {i18n.tx(count === 0 ? <WaitingCard title={fan.soon} reason={isAdmin && data.waiting_reason || fan.next} /> : !premium ? <div className="space-y-4"><div className="grid gap-4 md:grid-cols-2">{i18n.tx(Array.from({
                 length: Math.min(count, 10)
-              }, (_, i) => <LockedPick key={i} index={i} status={pickStatus(null, i, data)} />))}</div><div className="flex flex-col justify-between gap-3 rounded-2xl border border-orange-200 bg-orange-50 p-5 sm:flex-row sm:items-center"><div><p className="font-bold text-slate-900">{i18n.t("Les m\xEAmes s\xE9lections que les abonn\xE9s")}</p><p className="mt-1 text-sm text-slate-600">{i18n.t("D\xE9bloque les rencontres, les march\xE9s et les raisons de chaque choix.")}</p></div><Button asChild className="h-auto min-h-11 shrink-0 whitespace-normal bg-orange-600 text-white hover:bg-orange-700"><Link to="/app/abonnement" data-testid="montante-upgrade-link">{i18n.t("D\xE9couvrir Pro")}<ArrowRight className="ms-2 h-4 w-4" /></Link></Button></div></div> : <div className="grid items-start gap-5 md:grid-cols-2">{i18n.tx(picks.map((pick, i) => <PickCard key={`${pick.history_signature || pick.match_id || i}-${i}`} pick={pick} index={i} status={pickStatus(pick, i, data)} now={now} />))}</div>)}
-          {i18n.tx(premium && estimate !== null && count === 2 && <details className="mt-4 rounded-xl border border-neutral-200 bg-white p-4"><summary className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-600"><Info className="h-4 w-4" />{i18n.t("Lire l\u2019estimation de la paire")}</summary><p className="mt-3 text-sm text-slate-700">{i18n.rich("Approximation th\xE9orique : {{v0}}, sous hypoth\xE8se d\u2019ind\xE9pendance.", {
+              }, (_, i) => <LockedPick key={i} index={i} status={pickStatus(null, i, data)} />))}</div><div className="flex flex-col justify-between gap-3 rounded-2xl border border-orange-200 bg-orange-50 p-5 sm:flex-row sm:items-center"><div><p className="font-bold text-slate-900">{i18n.t("Les m\xEAmes s\xE9lections que les abonn\xE9s")}</p><p className="mt-1 text-sm text-slate-600">{fan.offer}</p></div><Button asChild className="h-auto min-h-11 shrink-0 whitespace-normal bg-orange-600 text-white hover:bg-orange-700"><Link to="/app/abonnement" data-testid="montante-upgrade-link">{i18n.t("D\xE9couvrir Pro")}<ArrowRight className="ms-2 h-4 w-4" /></Link></Button></div></div> : <div className="grid items-start gap-5 md:grid-cols-2">{i18n.tx(picks.map((pick, i) => <PickCard isAdmin={isAdmin} key={`${pick.history_signature || pick.match_id || i}-${i}`} pick={pick} index={i} status={pickStatus(pick, i, data)} now={now} />))}</div>)}
+          {i18n.tx(isAdmin && premium && estimate !== null && count === 2 && <details className="mt-4 rounded-xl border border-neutral-200 bg-white p-4"><summary className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-600"><Info className="h-4 w-4" />{i18n.t("Lire l\u2019estimation de la paire")}</summary><p className="mt-3 text-sm text-slate-700">{i18n.rich("Approximation th\xE9orique : {{v0}}, sous hypoth\xE8se d\u2019ind\xE9pendance.", {
                 v0: <strong>{i18n.tx(format(i18n, estimate))} %</strong>
               })}</p><p className="mt-2 text-xs leading-relaxed text-slate-500">{i18n.t("Ce chiffre multiplie deux estimations du moteur. Il ne constitue pas un taux de r\xE9ussite constat\xE9. Des \xE9v\xE9nements distincts peuvent encore \xEAtre corr\xE9l\xE9s.")}</p></details>)}
         </section>
@@ -359,7 +359,7 @@ export default function MontantePage() {
       {isAdmin && <EligibleMatches />}
       {isAdmin && <MontanteSelectionReport />}
       <MontanteArchives key={authKey} revision={`${data?.id}-${data?.status}-${data?.current_day}`} />
-      <details className="rounded-2xl border border-orange-100 bg-orange-50/50 p-4"><summary className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700"><Info className="h-4 w-4 text-orange-600" />{i18n.t("Ce que la s\xE9lection permet de comprendre")}</summary><div className="mt-3 space-y-2 text-xs leading-relaxed text-slate-500"><p>{capitalWords.policy}</p><p>{i18n.t("Les deux matchs doivent \xEAtre distincts, avec des \xE9quipes diff\xE9rentes, des march\xE9s complets et des cotes r\xE9centes. Cette v\xE9rification ne supprime pas l\u2019incertitude sportive.")}</p><p>{i18n.t("Les probabilit\xE9s viennent du moteur existant, souvent du consensus des cotes. L\u2019efficacit\xE9 de ce nouveau filtrage devra \xEAtre mesur\xE9e sur des r\xE9sultats futurs, pas uniquement sur les gagnants d\xE9j\xE0 connus.")}</p><p>{i18n.t("Une seule s\xE9lection perdante arr\xEAte la s\xE9rie. Aucun pari ni aucune montante ne garantit un r\xE9sultat.")}</p></div></details>
+      {isAdmin && <details className="rounded-2xl border border-orange-100 bg-orange-50/50 p-4"><summary className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700"><Info className="h-4 w-4 text-orange-600" />{i18n.t("Ce que la s\xE9lection permet de comprendre")}</summary><div className="mt-3 space-y-2 text-xs leading-relaxed text-slate-500"><p>{capitalWords.policy}</p><p>{i18n.t("Les deux matchs doivent \xEAtre distincts, avec des \xE9quipes diff\xE9rentes, des march\xE9s complets et des cotes r\xE9centes. Cette v\xE9rification ne supprime pas l\u2019incertitude sportive.")}</p><p>{i18n.t("Les probabilit\xE9s viennent du moteur existant, souvent du consensus des cotes. L\u2019efficacit\xE9 de ce nouveau filtrage devra \xEAtre mesur\xE9e sur des r\xE9sultats futurs, pas uniquement sur les gagnants d\xE9j\xE0 connus.")}</p><p>{i18n.t("Une seule s\xE9lection perdante arr\xEAte la s\xE9rie. Aucun pari ni aucune montante ne garantit un r\xE9sultat.")}</p></div></details>}
     </div>
   </AppLayout>;
 }
@@ -507,19 +507,19 @@ function PickCard({
   pick,
   index,
   status,
-  now
+  now, isAdmin
 }) {
   const i18n = usePageLanguage();
   const started = date(pick.start_time)?.getTime() <= now;
   const factors = Array.isArray(pick.selection_factors) ? pick.selection_factors.filter(x => typeof x === "string").slice(0, 3) : [];
-  return <Card className="wn-montante-in overflow-hidden rounded-2xl border-neutral-200 shadow-sm"><div className="flex items-center justify-between border-b border-neutral-100 bg-slate-50 px-5 py-3"><p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">{i18n.rich("RENCONTRE {{v0}}", {
+  return <Card className="wn-montante-in overflow-hidden rounded-2xl border-neutral-200 shadow-sm"><div className="flex items-center justify-between border-b border-neutral-100 bg-gradient-to-r from-orange-50 to-white px-5 py-3"><p className="text-[10px] font-bold uppercase tracking-widest text-slate-500">{i18n.rich("RENCONTRE {{v0}}", {
           v0: i18n.tx(index + 1)
         })}</p><ResultBadge status={status} /></div><div className="p-5"><p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{i18n.tx(str(pick.league, str(pick.sport_title, "Compétition non communiquée")))}</p><h3 className="mt-2 break-words font-heading text-lg font-extrabold leading-relaxed text-slate-900">{i18n.tx(str(pick.home_team, "Domicile"))} <span className="font-normal text-slate-400">{i18n.t("vs")}</span> {i18n.tx(str(pick.away_team, "Extérieur"))}</h3><p className="mt-2 flex items-center gap-1.5 text-[11px] text-slate-400"><CalendarDays className="h-3.5 w-3.5" />{i18n.tx(dateLabel(i18n, pick.start_time))}</p>
     <div className="mt-4 flex items-start justify-between gap-3 rounded-xl border border-orange-100 bg-orange-50 p-4"><div><p className="text-[10px] text-orange-500">{i18n.bet(str(pick.market_label, str(pick.market, "Marché")))}</p><p className="mt-1 break-words text-sm font-bold text-orange-800">{i18n.bet(str(pick.pick, "Sélection non communiquée"))}</p></div><span className="font-mono text-xl font-extrabold text-orange-700">{i18n.tx(numeric(pick.odds) > 1 ? format(i18n, pick.odds, 2) : "—")}</span></div>
-    <div className="mt-4 grid grid-cols-2 gap-2"><div className="rounded-xl bg-slate-50 p-3"><p className="text-[10px] text-slate-400">{i18n.tx(pick.probability_source === "bookmaker_consensus" ? "Estimation du marché vérifié" : "Estimation du moteur")}</p><p className="mt-1 font-mono text-sm font-bold text-slate-800">{i18n.tx(fractionPercent(i18n, pick.model_probability))}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-[10px] text-slate-400">{i18n.t("Sources compl\xE8tes")}</p><p className="mt-1 font-mono text-sm font-bold text-slate-800">{i18n.tx(format(i18n, pick.num_books, 0))}</p></div></div>
-    {i18n.tx(pick.probability_source === "bookmaker_consensus" && <p className="mt-2 text-[10px] text-slate-400">{i18n.t("Estimation issue du consensus des cotes, distincte d\u2019une mesure de r\xE9ussite r\xE9elle.")}</p>)}
+    {isAdmin ? <div className="mt-4 grid grid-cols-2 gap-2"><div className="rounded-xl bg-slate-50 p-3"><p className="text-[10px] text-slate-400">{i18n.tx(pick.probability_source === "bookmaker_consensus" ? "Estimation du marché vérifié" : "Estimation du moteur")}</p><p className="mt-1 font-mono text-sm font-bold text-slate-800">{i18n.tx(fractionPercent(i18n, pick.model_probability))}</p></div><div className="rounded-xl bg-slate-50 p-3"><p className="text-[10px] text-slate-400">{i18n.t("Sources compl\xE8tes")}</p><p className="mt-1 font-mono text-sm font-bold text-slate-800">{i18n.tx(format(i18n, pick.num_books, 0))}</p></div></div> : <p className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">{fanCopy(i18n.language).estimate}<bdi className="text-xl font-bold tabular-nums text-slate-900">{fractionPercent(i18n, pick.model_probability)}</bdi></p>}
+    {i18n.tx(isAdmin && pick.probability_source === "bookmaker_consensus" && <p className="mt-2 text-[10px] text-slate-400">{i18n.t("Estimation issue du consensus des cotes, distincte d\u2019une mesure de r\xE9ussite r\xE9elle.")}</p>)}
     {i18n.tx(started && status === "PENDING" && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">{i18n.t("Rencontre commenc\xE9e : la s\xE9lection reste fig\xE9e en attendant son r\xE9sultat.")}</p>)}
-    <div className="mt-5 border-t border-neutral-100 pt-4"><p className="flex items-center gap-1.5 text-xs font-bold text-slate-700"><ShieldCheck className="h-4 w-4 text-teal-600" />{i18n.t("Pourquoi cette s\xE9lection ?")}</p>{i18n.tx(factors.length ? <ul className="mt-3 space-y-2 text-xs leading-relaxed text-slate-500">{i18n.tx(factors.map((factor, n) => <li key={n} className="flex gap-2"><span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-orange-400" /><span>{i18n.tx(factor)}</span></li>))}</ul> : <p className="mt-2 text-xs text-slate-400">{i18n.t("Les crit\xE8res d\xE9taill\xE9s n\u2019ont pas \xE9t\xE9 enregistr\xE9s pour cette ancienne s\xE9lection.")}</p>)}<p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-slate-500">{i18n.tx(explain(i18n, pick))}</p></div>
+      {isAdmin && <div className="mt-5 border-t border-neutral-100 pt-4"><p className="flex items-center gap-1.5 text-xs font-bold text-slate-700"><ShieldCheck className="h-4 w-4 text-teal-600" />{i18n.t("Pourquoi cette s\xE9lection ?")}</p>{i18n.tx(factors.length ? <ul className="mt-3 space-y-2 text-xs leading-relaxed text-slate-500">{i18n.tx(factors.map((factor, n) => <li key={n} className="flex gap-2"><span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-orange-400" /><span>{i18n.tx(factor)}</span></li>))}</ul> : <p className="mt-2 text-xs text-slate-400">{i18n.t("Les crit\xE8res d\xE9taill\xE9s n\u2019ont pas \xE9t\xE9 enregistr\xE9s pour cette ancienne s\xE9lection.")}</p>)}<p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-slate-500">{i18n.tx(explain(i18n, pick))}</p></div>}
     {i18n.tx(pick.odds_verified_at && <p className="mt-3 text-[10px] text-slate-400">{i18n.rich("Cotes v\xE9rifi\xE9es : {{v0}}. Elles peuvent \xE9voluer.", {
           v0: i18n.tx(dateLabel(i18n, pick.odds_verified_at))
         })}</p>)}
@@ -567,7 +567,6 @@ function MontanteArchives({ revision }) {
     </div>
   </Card>;
 }
-
 
 function EligibleMatches() {
   const i18n = usePageLanguage();

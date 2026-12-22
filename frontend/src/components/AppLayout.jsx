@@ -299,11 +299,16 @@ function AppLayoutContent({
   useEffect(() => {
     if (!user?.id) return undefined;
     let stopped = false;
+    let checking = false;
+    let lastCheck = 0;
     let handlingRevocation = false;
     const verifySession = async () => {
-      if (stopped || handlingRevocation) return;
+      if (stopped || handlingRevocation || checking || document.hidden ||
+          Date.now() - lastCheck < 1500) return;
+      checking = true;
+      lastCheck = Date.now();
       try {
-        await api.get("/auth/me");
+        await api.get("/auth/me", { timeout: 10000 });
       } catch (error) {
         const status = error?.response?.status;
         const detail = String(error?.response?.data?.detail || "");
@@ -319,13 +324,15 @@ function AppLayoutContent({
             replace: true
           });
         }
+      } finally {
+        checking = false;
       }
     };
 
     // Contrôle immédiat, puis périodique. Les événements focus/visibility
     // rendent la révocation quasi immédiate quand l'utilisateur revient sur l'app.
     verifySession();
-    const intervalId = window.setInterval(verifySession, 15000);
+    const intervalId = window.setInterval(verifySession, 60000);
     const onFocus = () => verifySession();
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") verifySession();
@@ -1199,15 +1206,15 @@ const EXPERIENCE_TEXT = {
     "combos": "Combinés",
     "comboIntro": "Consulte les propositions, personnalise un ticket ou choisis toi-même les rencontres.",
     "recommendations": "Propositions WinPulse",
-    "recommendationsText": "Prudent, Équilibré et Jackpot : selon les sélections disponibles, sans remplir les tickets artificiellement.",
+    "recommendationsText": "Explore les combinés du jour par niveau de risque.",
     "personal": "Selon mes préférences",
-    "personalText": "Période, sports et bookmaker : le moteur recherche un regroupement compatible.",
+    "personalText": "Choisis tes sports, tes compétitions et ta période.",
     "builder": "Mon combiné",
     "builderText": "Tu choisis chaque rencontre et chaque marché. Retrouve ensuite tes tickets enregistrés.",
     "montante": "Montante",
     "montanteText": "Un parcours par étapes, avec résultats confirmés et historique des réussites comme des échecs.",
     "live": "En direct",
-    "liveText": "Consulte les scores transmis par les fournisseurs.",
+    "liveText": "Suis les rencontres et les scores en direct.",
     "value": "Value bets",
     "valueText": "Compare estimation et cote. Un écart estimé ne garantit pas un résultat.",
     "open": "Ouvrir",
@@ -1294,15 +1301,15 @@ const EXPERIENCE_TEXT = {
     "combos": "Combinations",
     "comboIntro": "Browse proposals, personalize a ticket or choose matches yourself.",
     "recommendations": "WinPulse proposals",
-    "recommendationsText": "Cautious, Balanced and Jackpot: based on available selections, without padding tickets.",
+    "recommendationsText": "Browse today’s combos by risk level.",
     "personal": "Based on my preferences",
-    "personalText": "Period, sports and bookmaker: the engine looks for compatible selections.",
+    "personalText": "Pick your sports, competitions and dates.",
     "builder": "My combination",
     "builderText": "Choose every match and market, then find your saved tickets.",
     "montante": "Step-by-step series",
     "montanteText": "A series of stages with confirmed results, including wins and losses.",
     "live": "Live",
-    "liveText": "View scores reported by providers.",
+    "liveText": "Follow the action and live scores.",
     "value": "Value bets",
     "valueText": "Compare estimates and odds. An estimated edge does not guarantee an outcome.",
     "open": "Open",
@@ -1389,15 +1396,15 @@ const EXPERIENCE_TEXT = {
     "combos": "Combinadas",
     "comboIntro": "Consulta propuestas, personaliza un boleto o elige tus partidos.",
     "recommendations": "Propuestas WinPulse",
-    "recommendationsText": "Prudente, Equilibrada y Jackpot: según selecciones disponibles, sin rellenar boletos.",
+    "recommendationsText": "Explora las combinadas de hoy por nivel de riesgo.",
     "personal": "Según mis preferencias",
-    "personalText": "Periodo, deportes y operador: el motor busca selecciones compatibles.",
+    "personalText": "Elige deportes, competiciones y fechas.",
     "builder": "Mi combinada",
     "builderText": "Elige cada partido y mercado y recupera tus boletos guardados.",
     "montante": "Serie por etapas",
     "montanteText": "Un recorrido por etapas con resultados confirmados, incluidos aciertos y fallos.",
     "live": "En directo",
-    "liveText": "Consulta marcadores de los proveedores.",
+    "liveText": "Sigue los partidos y marcadores en directo.",
     "value": "Value bets",
     "valueText": "Compara estimaciones y cuotas. Una ventaja estimada no garantiza un resultado.",
     "open": "Abrir",
@@ -1484,15 +1491,15 @@ const EXPERIENCE_TEXT = {
     "combos": "Combinadas",
     "comboIntro": "Consulta propostas, personaliza um bilhete ou escolhe os teus jogos.",
     "recommendations": "Propostas WinPulse",
-    "recommendationsText": "Prudente, Equilibrado e Jackpot: conforme seleções disponíveis, sem preencher artificialmente.",
+    "recommendationsText": "Explora as múltiplas de hoje por nível de risco.",
     "personal": "Segundo as minhas preferências",
-    "personalText": "Período, desportos e operador: o motor procura seleções compatíveis.",
+    "personalText": "Escolhe os desportos, as competições e as datas.",
     "builder": "A minha combinada",
     "builderText": "Escolhe cada jogo e mercado e consulta os bilhetes guardados.",
     "montante": "Série por etapas",
     "montanteText": "Um percurso por etapas com resultados confirmados, incluindo ganhos e perdas.",
     "live": "Em direto",
-    "liveText": "Consulta os resultados dos fornecedores.",
+    "liveText": "Acompanha os jogos e resultados em direto.",
     "value": "Value bets",
     "valueText": "Compara estimativas e cotas. Uma vantagem estimada não garante um resultado.",
     "open": "Abrir",
@@ -1579,15 +1586,15 @@ const EXPERIENCE_TEXT = {
     "combos": "Kombis",
     "comboIntro": "Vorschläge ansehen, einen Schein anpassen oder Spiele selbst wählen.",
     "recommendations": "WinPulse-Vorschläge",
-    "recommendationsText": "Vorsichtig, Ausgewogen und Jackpot: nach verfügbaren Tipps, ohne künstlich aufzufüllen.",
+    "recommendationsText": "Entdecke die Kombis des Tages nach Risiko.",
     "personal": "Nach meinen Einstellungen",
-    "personalText": "Zeitraum, Sportarten und Anbieter: die Suche berücksichtigt die Kompatibilität.",
+    "personalText": "Wähle deine Sportarten, Wettbewerbe und den Zeitraum.",
     "builder": "Meine Kombi",
     "builderText": "Wähle Spiele und Märkte selbst und finde gespeicherte Scheine wieder.",
     "montante": "Etappenserie",
     "montanteText": "Eine Etappenserie mit bestätigten Gewinnen und Verlusten.",
     "live": "Live",
-    "liveText": "Sieh die von Anbietern gemeldeten Spielstände.",
+    "liveText": "Verfolge die Spiele und Live-Ergebnisse.",
     "value": "Value Bets",
     "valueText": "Vergleiche Schätzungen und Quoten. Ein geschätzter Vorteil garantiert kein Ergebnis.",
     "open": "Öffnen",
@@ -1674,15 +1681,15 @@ const EXPERIENCE_TEXT = {
     "combos": "الرهانات المركبة",
     "comboIntro": "استعرض المقترحات أو خصّص بطاقة أو اختر المباريات بنفسك.",
     "recommendations": "مقترحات WinPulse",
-    "recommendationsText": "حذر ومتوازن وجاكبوت حسب الاختيارات المتاحة دون إضافة مباريات لمجرد ملء البطاقة.",
+    "recommendationsText": "تصفح تجميعات اليوم حسب مستوى المخاطرة.",
     "personal": "حسب تفضيلاتي",
-    "personalText": "الفترة والرياضات والمزود: يبحث المحرك عن اختيارات متوافقة.",
+    "personalText": "اختر الرياضات والبطولات والفترة.",
     "builder": "رهاني المركب",
     "builderText": "اختر كل مباراة وسوق ثم اعثر على بطاقاتك المحفوظة.",
     "montante": "سلسلة المراحل",
     "montanteText": "مسار بمراحل ونتائج مؤكدة يشمل النجاحات والإخفاقات.",
     "live": "مباشر",
-    "liveText": "اطلع على النتائج التي يرسلها المزودون.",
+    "liveText": "تابع المباريات والنتائج المباشرة.",
     "value": "اختيارات القيمة",
     "valueText": "قارن التقدير بالمعامل. الفارق التقديري لا يضمن النتيجة.",
     "open": "فتح",
