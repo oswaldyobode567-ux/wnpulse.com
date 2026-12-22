@@ -1,3 +1,4 @@
+import { CompetitionMark, MatchPulse } from "./MatchPulse";
 import ObservedTrends from "@/components/ObservedTrends";
 import { useMatchShareBasket } from "@/contexts/MatchShareBasket";
 import PickShareImagePanel from "@/components/PickShareImagePanel";
@@ -411,7 +412,7 @@ export default function MatchCard({ match, isAdmin, isFree, onUpgrade }) {
   const display = primary || pred;
   const secondary = primary && (primary.market !== pred.market || primary.pick !== pred.pick) ? pred : null;
   const confidence = marketWinProbability(display);
-  const hasConfidence = confidence !== null && confidence >= 0 && confidence <= 100;
+  const hasConfidence = Boolean(display.pick) && confidence !== null && confidence >= 0 && confidence <= 100;
   const edge = primary ? null : finiteNumber(pred.edge);
   const probabilityLabel = t(primary ? "Confiance du moteur" : "Probabilité estimée");
 
@@ -419,7 +420,7 @@ export default function MatchCard({ match, isAdmin, isFree, onUpgrade }) {
     <Link to={`/app/match/${event.id}`} className="wp-match-link" data-testid="match-card-link">
       <div className="wp-match-meta">
         <div className="wp-match-competition-row">
-          <span className="wp-competition"><bdi>{event.sport_title}</bdi></span>
+          <span className="wp-competition"><CompetitionMark sport={event.sport_key}/><bdi>{event.sport_title}</bdi></span>
           {isLive ? <span className="wp-live-label"><Radio className="h-3 w-3" aria-hidden="true" />{t("LIVE")}</span> : isFinished ? <span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-600">{t("TERMINÉ")}</span> : null}
         </div>
         <time data-testid="match-start-time" className="wp-match-start" dateTime={event.commence_time || pred.commence_time || undefined}>
@@ -445,7 +446,7 @@ export default function MatchCard({ match, isAdmin, isFree, onUpgrade }) {
         <p className="text-xs font-semibold text-slate-600">{t("Option secondaire")}</p>
         <div className="flex items-center justify-between gap-2 text-xs"><bdi>{translateBetText(secondary.pick,t,formatNumber,teams)}</bdi><bdi className="font-mono font-bold">{formatOdds(secondary.pick_odds,formatNumber)}</bdi></div>
       </div>}
-      {!locked && pred.multi_market?.choices?.some(row => row.market !== display.market && (!secondary || row.market !== secondary.market)) && <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">{pred.multi_market.choices.filter(row => row.market !== display.market && (!secondary || row.market !== secondary.market)).slice(0,2).map((row,index)=><div key={index} className="flex min-w-0 items-start justify-between gap-2 text-xs leading-5"><span className="min-w-0 break-words text-slate-600">{translateBetText(row.pick,t,formatNumber,teams)}</span><bdi className="shrink-0 font-mono font-bold text-slate-900">{formatOdds(row.pick_odds,formatNumber)}</bdi></div>)}</div>}
+      {!locked && pred.multi_market?.choices?.some(row => row.market !== display.market && (!secondary || row.market !== secondary.market)) && <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">{pred.multi_market.choices.filter(row => row.market !== display.market && (!secondary || row.market !== secondary.market)).slice(0,secondary ? 1 : 2).map((row,index)=><div key={index} className="flex min-w-0 items-start justify-between gap-2 text-xs leading-5"><span className="min-w-0 break-words text-slate-600">{translateBetText(row.pick,t,formatNumber,teams)}</span><bdi className="shrink-0 font-mono font-bold text-slate-900">{formatOdds(row.pick_odds,formatNumber)}</bdi></div>)}</div>}
       {edge !== null && edge > 0 && !locked && <p className="wp-edge" data-testid="match-edge">{t("Avantage estimé : {{edge}}",{edge:formatNumber(edge/100,{style:'percent',signDisplay:'always',maximumFractionDigits:1})})}</p>}
       {isFinished && !locked && pred.pick && <div className={`wp-result ${pred.won===true?'wp-result-won':pred.won===false?'wp-result-lost':''}`} data-testid="match-result">{pred.won===true?<><CheckCircle2 className="h-4 w-4"/>{t("GAGNÉ")}</>:pred.won===false?<><XCircle className="h-4 w-4"/>{t("PERDU")}</>:<><Clock className="h-4 w-4"/>{t("En attente")}</>}</div>}
     </Link>
@@ -782,7 +783,7 @@ export function MatchInsights({ match }) {
   },[id,retry]);
   const number = (value,suffix="") => value == null || !Number.isFinite(Number(value)) ? "—" : `${new Intl.NumberFormat(i18n.locale,{maximumFractionDigits:2}).format(Number(value))}${suffix}`;
   const date = value => { const stamp = new Date(value); return !value || !Number.isFinite(stamp.getTime()) ? words[36] : new Intl.DateTimeFormat(i18n.locale,{day:"2-digit",month:"short",year:"numeric"}).format(stamp); };
-  const metricRows = data?.metric_family === "basketball" ? [["played",7],["wins",8],["losses",10],["points_for","points_for"],["points_against","points_against"]] : data?.metric_family === "tennis" ? [["played",7],["wins",8],["losses",10],["sets_for","sets_for"],["sets_against","sets_against"]] : METRICS;
+  const metricRows = ["basketball","american_football","baseball","hockey"].includes(data?.metric_family) ? [["played",7],["wins",8],["losses",10],["points_for","points_for"],["points_against","points_against"]] : ["tennis","volleyball"].includes(data?.metric_family) ? [["played",7],["wins",8],["losses",10],["sets_for","sets_for"],["sets_against","sets_against"]] : METRICS;
   const home = data?.home?.[venue ? "venue":"overall"] || {};
   const away = data?.away?.[venue ? "venue":"overall"] || {};
   const form = rows => <div className="flex flex-wrap gap-1.5">{(Array.isArray(rows) ? rows : []).map((v,index) => <span key={index} className={`inline-flex h-8 w-8 items-center justify-center rounded-lg text-xs font-extrabold ${v==="W" ? "bg-emerald-100 text-emerald-800" : v==="D" ? "bg-amber-100 text-amber-800" : "bg-rose-100 text-rose-800"}`} title={words[v==="W" ? 8 : v==="D" ? 9 : 10]}>{words[v==="W" ? 38 : v==="D" ? 39 : 40]}</span>)}</div>;
@@ -814,17 +815,13 @@ export function MatchInsights({ match }) {
     de:["Gemeinsame Gegner","Verifizierte Stichprobe; indirekte Vergleiche sagen das Ergebnis nicht voraus.","Keine gemeinsamen Gegner in dieser Stichprobe."]
   })[i18n.language] || ["Common opponents","Verified recent sample; indirect comparisons do not predict the outcome.","No common opponent identified in this sample."];
   const starters=data?.detailed_statistics?.lineups;
+  const summary = observedSummary(data);
   const detailedReady = data?.detailed_statistics?.status === "ready";
   if ((error || (data && data.status !== "ready")) && !detailedReady && !starters) return user?.is_admin ? <button type="button" className="mb-4 text-xs text-slate-500 underline" onClick={()=>setRetry(v=>v+1)}>{words[22]} · Stats</button> : null;
   return <section id="match-insights" dir={i18n.direction} className="mb-6 min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" data-testid="match-insights">
     <header className="border-b border-slate-100 bg-gradient-to-r from-orange-50 to-white p-4 sm:p-6"><p className="text-xs font-bold uppercase tracking-wider text-orange-700">WinPulse · Stats</p><h2 className="mt-1 font-heading text-xl font-extrabold text-slate-900 sm:text-2xl">{words[0]}</h2><p className="mt-2 text-sm leading-6 text-slate-600">{words[1]}</p></header>
     {error ? <div role="alert" className="p-5 text-sm leading-6 text-slate-600">{words[34]}<button type="button" onClick={()=>setRetry(v=>v+1)} className="mt-3 block min-h-11 rounded-xl border px-4 font-bold text-orange-700">{words[22]}</button></div> : !data ? <p role="status" className="p-6 text-sm text-slate-500">{words[23]}</p> : data.status !== "ready" ? <p className="px-4 py-3 text-xs text-slate-500">{words[24]}</p> : <>
-      {observedSummary(data).length > 0 && <div className="border-b border-slate-100 px-4 py-3 sm:px-6" data-testid="observed-match-summary">
-        {observedSummary(data).map(row => <div key={row.side} className="mb-2 last:mb-0 text-sm leading-6 text-slate-700">
-          <strong className="text-slate-900">{match[row.side+"_team"]}</strong> · {words[8]} : {number(row.wins)}/{number(row.played)}
-          {row.goalsFor != null && row.goalsAgainst != null && <span> · {words[11]} : {number(row.goalsFor)} · {words[12]} : {number(row.goalsAgainst)}</span>}
-        </div>)}
-      </div>}
+      {summary.length > 0 && <MatchPulse match={match} data={data} summary={summary} date={date} i18n={i18n}/>}
       <nav aria-label={words[0]} className="grid grid-cols-3 gap-1 border-b border-slate-100 p-2">{[["compare",2],["recent",3],["h2h",4]].filter(([key])=>key==="compare" || (key==="recent" ? Boolean(data.home?.recent?.length || data.away?.recent?.length) : Boolean(data.h2h?.length || common.length))).map(([key,index])=><button key={key} type="button" aria-pressed={tab===key} onClick={()=>setTab(key)} className={`min-h-12 rounded-xl px-1 py-2 text-xs font-bold leading-5 sm:text-sm ${tab===key ? "bg-slate-900 text-white":"text-slate-600 hover:bg-slate-50"}`}>{words[index]}</button>)}</nav>
       <div className="p-4 sm:p-6">
         {data.stale && <p role="status" className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{words[30]}</p>}

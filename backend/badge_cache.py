@@ -1,5 +1,9 @@
 """Bounded in-process cache for identification badges served by the existing image proxy."""
 import asyncio
+import hashlib
+import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 import re
 import time
 from collections import OrderedDict
@@ -23,6 +27,29 @@ class BadgeCache:
         self.pending = {}
         self.limit = asyncio.Semaphore(6)
 
+    @staticmethod
+    def _local(source, image=None):
+        # Persistence requires explicit approval for each exact provider URL.
+        folder = os.getenv("WNP_BADGE_DIR")
+        allowed = os.getenv("WNP_LICENSED_BADGES", "").split()
+        if not folder or source not in allowed or not BADGE_SOURCE.fullmatch(source):
+            return None
+        path = Path(folder) / (hashlib.sha256(source.encode()).hexdigest()+".png")
+        try:
+            if image is None:
+                if not 0 <= time.time()-path.stat().st_mtime < TTL:
+                    path.unlink(missing_ok=True)
+                    return None
+                with path.open("rb") as stream:
+                    cached = stream.read(MAX_IMAGE_BYTES+1)
+                return cached if cached.startswith(PNG) and len(cached)<=MAX_IMAGE_BYTES else None
+            path.parent.mkdir(parents=True,exist_ok=True)
+            with NamedTemporaryFile(dir=path.parent,delete=False) as tmp:
+                tmp.write(image)
+            os.replace(tmp.name,path)
+        except OSError:
+            return None
+
     async def get(self, source):
         if not BADGE_SOURCE.fullmatch(source):
             return None
@@ -44,6 +71,16 @@ class BadgeCache:
         return await asyncio.shield(task)
 
     async def _download(self, source):
+        if os.getenv("WNP_BADGE_DIR"):
+            cached = await asyncio.to_thread(self._local,source)
+            if cached:
+                return cached
+        image = await self._fetch(source)
+        if image and os.getenv("WNP_BADGE_DIR"):
+            await asyncio.to_thread(self._local,source,image)
+        return image
+
+    async def _fetch(self, source):
         data = bytearray()
         try:
             async with self.limit:

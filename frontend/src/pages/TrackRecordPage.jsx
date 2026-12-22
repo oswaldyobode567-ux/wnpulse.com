@@ -33,7 +33,7 @@ function ResultEncounter({ row }) {
   })}</span>;
 }
 
-const SPORTS = [["all", "Tous les sports", "◉"], ["football", "Football", "⚽"], ["basketball", "Basketball", "🏀"], ["tennis", "Tennis", "🎾"], ["hockey", "Hockey", "🏒"], ["american_football", "Football américain", "🏈"], ["volleyball", "Volleyball", "🏐"], ["baseball", "Baseball", "⚾"], ["mma", "MMA", "🥊"]];
+const SPORTS = [["all", "Tous les sports", "◉"], ["football", "Football", "⚽"], ["basketball", "Basketball", "🏀"], ["tennis", "Tennis", "🎾"], ["hockey", "Hockey", "🏒"], ["american_football", "Football américain", "🏈"], ["volleyball", "Volleyball", "🏐"], ["baseball", "Baseball", "⚾"]];
 const RESULTS = {
   won: {
     text: "Gagné",

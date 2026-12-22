@@ -659,3 +659,30 @@ html[data-wp-theme="light"] .wp-section-title { color: #1e293b; }
  .wp-premium :is(.wp-match-link,.wp-sidebar nav a,.wp-bottom-nav a,.wp-catalogue [role="group"] button,.cb-page button:not(:disabled)):active { transform:scale(.985); }
 }
 @media (prefers-reduced-motion: reduce) { .wp-premium :is(.wp-match-link,.wp-sidebar nav a,.wp-bottom-nav a,.wp-catalogue [role="group"] button,.cb-page button):active { transform:none; } }
+
+.wp-mark { display:inline-block; flex:none; padding:3px; background:white; border-radius:6px; vertical-align:middle; }
+.wp-competition { display:flex; align-items:center; gap:8px; font-weight:700; }
+.wp-premium .wp-match-card .wp-match-teams {
+  margin-block:12px; padding:16px 10px; isolation:isolate; overflow:hidden; border-radius:14px;
+  background:radial-gradient(circle at 50% 45%,transparent 33px,#ffffff21 34px,transparent 35px),
+    linear-gradient(90deg,transparent 49.8%,#ffffff21 50%,transparent 50.2%),
+    repeating-linear-gradient(90deg,#ffffff03 0 34px,transparent 34px 68px),
+    linear-gradient(120deg,#0d253d,#12514f);
+}
+.wp-premium .wp-match-card .wp-match-teams h3 { color:#fff; font-size:14px; }
+.wp-premium .wp-match-teams .wp-versus { top:38px; color:#ffcb90; background:#0b2437; border-radius:50%; padding:8px; }
+.wp-match-link:focus-visible { outline:3px solid #ef8835; outline-offset:3px; }
+.wp-pulse { background:linear-gradient(115deg,#102139,#114845); color:#f8fafc; padding:clamp(14px,3vw,26px); font-size:.875rem; line-height:1.55; font-variant-numeric:tabular-nums; }
+.wp-pulse header,.wp-pulse footer { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; color:#b6eede; }
+.wp-pulse-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; margin-block:12px; overflow-wrap:anywhere; }
+.wp-pulse-grid strong { font-size:clamp(.95rem,2vw,1.25rem); }
+.wp-pulse meter { width:100%; height:12px; }
+.wp-pulse meter::-webkit-meter-bar { background:#ffffff22; border:none; }
+.wp-pulse meter::-webkit-meter-optimum-value { background:#56e4bd; }
+.wp-pulse article+article meter::-webkit-meter-optimum-value { background:#ffb36b; }
+.wp-pulse footer { padding-top:12px; border-top:1px solid #ffffff26; }
+@media(max-width:480px) {
+  .wp-premium .wp-match-card .wp-match-teams { padding:12px 8px; gap:30px; }
+  .wp-premium .wp-match-card .wp-match-teams h3 { font-size:13px; }
+  .wp-pulse-grid { gap:12px; font-size:13px; }
+}

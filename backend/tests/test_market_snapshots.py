@@ -42,3 +42,7 @@ class SnapshotTests(unittest.TestCase):
  def test_no_grade_without_prematch_evidence(self):
   self.ns['_annotate_alternative_results'](self.p,{'result':'won','final_score':'2-0','reconciled_at':'now'})
   self.assertNotIn('result',self.p['markets'][0])
+
+ def test_abstention_does_not_replace_published_snapshot(self):
+  p=dict(self.p,pick=None,has_prediction=False,markets=[],multi_market={"analysis":[{"analysis_only":True}]})
+  self.assertIsNone(self.ns['_market_analysis_snapshot'](p,self.now))

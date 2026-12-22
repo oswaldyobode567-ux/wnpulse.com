@@ -1,0 +1,1 @@
+Monochrome competition identifiers from [Simple Icons 16.41.0](https://www.npmjs.com/package/simple-icons/v/16.41.0), CC0-1.0. Original references [NBA](https://nba.com), [Premier League](https://www.premierleague.com), [Indian Super League](https://indiansuperleague.com). Trademarks remain with their owners. No affiliation implied.
