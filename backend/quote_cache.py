@@ -48,7 +48,7 @@ def _updates(rows):
 async def compact_batch(db, cursor):
     """One indexed page per tick. Ignore recent quotes and stop at end of range."""
     cutoff = (datetime.now(timezone.utc)-timedelta(days=2)).isoformat()
-    query = {"_id":{"$gt":cursor, "$lt":"extra_odds;"}}
+    query = {"_id":{"$gt":cursor, "$lt":"extra_odds;"}, "data":{"$type":"object"}, "fetched_at":{"$lt":cutoff}}
     rows = await db.scores_cache.find(query, {"data":1,"fetched_at":1}).sort("_id",1).limit(24).to_list(length=24)
     eligible = [r for r in rows if isinstance(r.get("fetched_at"),str) and r["fetched_at"] < cutoff]
     updates = await asyncio.to_thread(_updates, eligible)

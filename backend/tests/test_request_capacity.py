@@ -256,3 +256,14 @@ def test_quote_cache_roundtrip_and_scope():
     row = {"_id":"extra_odds:123","fetched_at":"2020-01-01","data":data}
     assert len(_updates([row,dict(row,_id="all_scores"),dict(row,_id="extra_odds:456")]))==1
     assert not _updates([dict(row,data=packed)])
+
+
+def test_public_estimates_keep_model_values_only():
+    row = dict(market="totals",pick="Over 2.5",estimated_win_probability=52.3,
+               estimated_loss_probability=47.7,push_probability=0,
+               bookmakers=["test"],selection_context="test",pick_odds=1.5)
+    items = server._sporting_probabilities([row,dict(row,estimated_win_probability=101),
+            dict(row,estimated_win_probability=None),dict(row,estimated_win_probability=True)])
+    assert len(items)==1 and items[0]["estimated_win_probability"]==52.3
+    assert items[0]["selection_available"] is False
+    assert not set(items[0]).intersection({"bookmakers","selection_context","pick_odds"})

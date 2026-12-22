@@ -10094,7 +10094,7 @@ async def get_match_analysis(match_id: str, request: Request, response: Response
     ai_analysis = await _wn_generate_analysis(match, prediction, language)
     for name, value in _wn_language_headers(language).items():
         response.headers[name] = value
-    return {"match": match, "prediction": prediction, "ai_analysis": ai_analysis}
+    return _viewer_sheet({"match": match, "prediction": prediction, "ai_analysis": ai_analysis})
 
 
 @app.get("/api/data/status")
@@ -13686,6 +13686,31 @@ async def get_discovery_stats(payload: dict = Depends(get_current_user_payload))
             "note":"Comptages dédupliqués par compte, jour, événement et écran ; ce ne sont pas des paiements confirmés."}
 
 
+def _sporting_probabilities(rows):
+    """Allow only model estimates and the labels required to interpret them."""
+    fields = ("market", "market_label", "pick", "team", "pick_point", "probability_basis",
+              "estimated_win_probability", "model_probability", "estimated_loss_probability",
+              "push_probability")
+    out = []
+    for row in rows if isinstance(rows, list) else ():
+        if not isinstance(row, dict) or not isinstance(row.get("pick"), str) or not row["pick"].strip():
+            continue
+        if not isinstance(row.get("market"), str) or not row["market"]:
+            continue
+        win = row.get("estimated_win_probability")
+        if win is None and row.get("probability_basis") in (None, "unconditional"):
+            win = row.get("model_probability")
+        if type(win) not in (int, float) or not 0 <= win <= 100:
+            continue
+        if any(type(row[key]) not in (int, float) or not 0 <= row[key] <= 100
+               for key in fields[6:] if row.get(key) is not None):
+            continue
+        item = {key:row[key] for key in fields if type(row.get(key)) in (str,int,float)}
+        item.update(analysis_only=True, selection_available=False, estimated_win_probability=win)
+        out.append(item)
+    return out
+
+
 def _viewer_sheet(value):
     """Keep the public sporting summary separate from internal market feeds."""
     if isinstance(value, list):
@@ -13695,8 +13720,11 @@ def _viewer_sheet(value):
     private = {"bookmakers", "bookmakers_used", "line_comparison", "selection_context",
                "shadow_analysis", "market_analysis_snapshot", "raw_markets", "markets",
                "market_quotes", "quotes", "num_books"}
-    return {key: _viewer_sheet(item) for key, item in value.items()
-            if key not in private and not (key == "analysis" and isinstance(item, list))}
+    result = {key: _viewer_sheet(item) for key, item in value.items()
+              if key not in private and not (key == "analysis" and isinstance(item, list))}
+    if value.get("pick") and value.get("quote_status") == "fresh":
+        result["has_quote"] = type(value.get("num_books")) in (int,float) and value["num_books"] >= 1
+    return result
 
 
 @app.get("/api/matches/{match_id}")
@@ -13772,7 +13800,13 @@ async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_
             logging.getLogger("winpulse.stats").warning("Market comparison skipped (%s)", type(exc).__name__)
     outer = match if paid or not prediction.get("locked") else _discovery_metadata(match)
     sheet = _merge_match_prediction(outer,prediction)
-    return sheet if admin else _viewer_sheet(sheet)
+    if admin:
+        return sheet
+    public = _viewer_sheet(sheet)
+    model = prediction.get("multi_market")
+    if isinstance(model,dict) and not prediction.get("locked") and prediction.get("pick"):
+        public["prediction"]["multi_market"]["probabilities"] = _sporting_probabilities(model.get("analysis"))
+    return public
 
 
 # ─── Value bets ───────────────────────────────────────────────────────────
