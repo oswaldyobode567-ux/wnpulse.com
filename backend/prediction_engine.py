@@ -26,7 +26,7 @@ MIN_CONFIDENCE = 60.0    # Seuil minimum de score pour publication
 MIN_EDGE = 1.0           # Edge affiche/tri; le filtre Value Bets reste distinct
 MIN_BOOKMAKERS = 1       # Minimum pour analyser un marche disponible
 MIN_BOOKMAKERS_STRONG = 2     # minimum pour une recommandation forte
-MODEL_VERSION = "8.5"
+MODEL_VERSION = "8.6"
 CALIBRATION_MIN_SAMPLE = 30
 
 # ─── Seuils de label et ciblage de "bonnes cotes" ────────────────────────────
@@ -949,12 +949,12 @@ def _stats(legs: List[Dict]) -> Dict:
     }
 
 
-def _flatten_market_picks(matches: List[Dict]) -> List[Dict]:
+def _flatten_market_picks(matches: List[Dict], analyses=None) -> List[Dict]:
     picks = []
     for m in matches:
         if not _is_upcoming(m.get("commence_time", "")):
             continue
-        analyzed = analyze_match(m)
+        analyzed = analyze_match(m) if analyses is None else analyses.get(str(m.get("id")), {})
         for mk in analyzed.get("markets", []):
             if mk.get("source") != "bookmaker" or mk.get("synthetic", False) or mk.get("is_combo", False):
                 continue
@@ -1021,8 +1021,8 @@ def build_combo(matches: List[Dict], legs: int = 3,
             "generated_at": datetime.now(timezone.utc).isoformat()}
 
 
-def build_multi_combos(matches: List[Dict]) -> Dict:
-    all_picks = _flatten_market_picks(matches)
+def build_multi_combos(matches: List[Dict], *, analyses=None) -> Dict:
+    all_picks = _flatten_market_picks(matches,analyses)
 
     safe_pool = sorted(
         [p for p in all_picks if p["confidence"] >= 72],
@@ -1077,8 +1077,8 @@ def build_multi_combos(matches: List[Dict]) -> Dict:
 
 # ─── Super Combos Généraux (tous sports mélangés) ─────────────────────────────
 
-def build_super_combos(matches: List[Dict]) -> Dict:
-    all_picks = _flatten_market_picks(matches)
+def build_super_combos(matches: List[Dict], *, analyses=None) -> Dict:
+    all_picks = _flatten_market_picks(matches,analyses)
     if not all_picks:
         now = datetime.now(timezone.utc).isoformat()
         return {
@@ -1169,7 +1169,7 @@ def build_super_combos(matches: List[Dict]) -> Dict:
 
 # ─── Combos par sport et par tier ────────────────────────────────────────────
 
-def build_ultra_safe_combo(matches: List[Dict], min_legs: int = 2, max_legs: int = 3) -> Dict:
+def build_ultra_safe_combo(matches: List[Dict], min_legs: int = 2, max_legs: int = 3, *, analyses=None) -> Dict:
     """
     Niveau Ultra-Safe : combine 2 a 3 MATCHS DIFFERENTS (pas 2 marches du
     meme match), avec un vrai objectif de cote combinee (>= 1.5), pas
@@ -1195,7 +1195,7 @@ def build_ultra_safe_combo(matches: List[Dict], min_legs: int = 2, max_legs: int
     MIN_TOTAL_ODDS = 1.5
     TARGET_TOTAL_ODDS = 2.5  # objectif "audacieux" mais raisonnable
 
-    all_picks = _flatten_market_picks(matches)
+    all_picks = _flatten_market_picks(matches,analyses)
     single_picks = [p for p in all_picks if p.get("market") != "combo"]
 
     legs: List[Dict] = []
@@ -1310,7 +1310,7 @@ SPORT_FAMILIES = [
     ("tennis", "🎾 Tennis"),
     ("icehockey", "🏒 Hockey"),
     ("baseball", "⚾ Baseball"),
-    ("mma", "🥊 MMA / UFC"),
+    ("volleyball", "🏐 Volleyball"),
 ]
 
 
@@ -1440,6 +1440,10 @@ def _today_quotes(match, market):
                     continue
                 if outcome.get("description") != market.get("team"):
                     continue
+                if market.get("quote_freshness_verified"):
+                    stamp = _hybrid_dt(outcome.get("_quote_updated_at",raw_market.get("last_update") or book.get("last_update")))
+                    if not stamp or not 0 <= (datetime.now(timezone.utc)-stamp).total_seconds() <= 5400:
+                        continue
                 price = _today_number(outcome.get("price"))
                 if price and price > 1:
                     previous = quotes.get(key)
@@ -1456,6 +1460,8 @@ def _today_pool(matches, analyses=None):
             continue
         identity = str(match.get("id") or match.get("match_id") or "")
         analysis = analyses.get(identity) if analyses is not None else None
+        if analyses is not None and not analysis:
+            continue
         if not analysis:
             analysis = analyze_match(match)
         for market in analysis.get("markets", []) or []:
@@ -1473,7 +1479,7 @@ def _today_pool(matches, analyses=None):
             if not (0 < probability < 100 and 0 <= confidence <= 100 and 0 <= stability <= 100 and odds > 1 and books >= 1):
                 continue
             quotes = _today_quotes(match, market)
-            if not quotes:
+            if not quotes or (market.get("quote_freshness_verified") and len(quotes)<3):
                 continue
             quality = round(probability*.50 + stability*.30 + min(100,books*25)*.20, 2)
             candidates.append({**market, **{k:match.get(k) for k in (
@@ -1592,7 +1598,7 @@ def _today_ticket(legs, profile, candidate_count):
 _legacy_build_today_combos_by_sport = build_today_combos_by_sport
 
 
-def build_today_combos_by_sport(matches: List[Dict], _selection_date=None) -> Dict:
+def build_today_combos_by_sport(matches: List[Dict], _selection_date=None, analyses=None) -> Dict:
     local_now = datetime.now(timezone.utc).astimezone(timezone(timedelta(hours=1)))
     selected_day = _selection_date or local_now.date()
     def local_match_day(match):
@@ -1614,7 +1620,7 @@ def build_today_combos_by_sport(matches: List[Dict], _selection_date=None) -> Di
             if family_key == "all" or str(match.get("sport_key") or "").startswith(family_key):
                 next_fixture_dates[family_key] = min(day, next_fixture_dates.get(family_key, day))
 
-    picks = _today_pool(today_matches)
+    picks = _today_pool(today_matches) if analyses is None else _today_pool(today_matches, analyses)
     families = {}
     for family_key,family_label in SPORT_FAMILIES:
         pool = picks if family_key=="all" else [p for p in picks if str(p.get("sport_key") or "").startswith(family_key)]
@@ -1885,7 +1891,7 @@ def combo_market_views(matches, analyses, history, now):
         prediction = analyses.get(identity) or {}
         model = prediction.get("multi_market") or {}
         sport = enrichment_sport(match)
-        if by_team and sport in ("basketball","hockey","baseball","american_football","tennis"):
+        if by_team and sport in ("basketball","hockey","baseball","american_football","tennis","volleyball"):
             insights = {"status":"ready","metric_family":sport}
             for side in ("home","away"):
                 key = entity_name(match.get(side+"_team"),sport)
@@ -1929,7 +1935,7 @@ def _personal_projections(matches, views, profile, now):
         identity = str(match.get("id") or match.get("match_id"))
         for row in combo_market_rows(views.get(identity, {})):
             source = row.get("probability_source")
-            if source not in ("dixon_coles_pilot","recent_form_pilot","observed_score_scenarios_pilot","observed_tennis_form_pilot"):
+            if source not in ("dixon_coles_pilot","recent_form_pilot","observed_score_scenarios_pilot","observed_tennis_form_pilot","observed_volleyball_form_pilot"):
                 continue
             if source != "dixon_coles_pilot" and (_today_number(row.get("evidence_team_games")) or 0) < 6:
                 continue
@@ -3303,7 +3309,7 @@ def _choose_primary(candidates):
         expected=_hybrid_number(c.get('expected_return'))
         if football:
             return (int(c.get('num_books') or 0)>=2,
-                _absolute_win_probability(c), stability, quality,
+                expected if expected is not None else -999., _absolute_win_probability(c), stability, quality,
                 min(int(c.get('num_books') or 0),5), _market_sort_key(c))
         return (quality,min(int(c.get('num_books') or 0),5),stability,
             _absolute_win_probability(c),expected if expected is not None else -999.,_market_sort_key(c))
@@ -3341,7 +3347,7 @@ def observed_score_market_analysis(match, insights, prediction, now=None):
     now = now or datetime.now(timezone.utc)
     sport = enrichment_sport(match)
     kickoff = _hybrid_dt(match.get("commence_time"))
-    if sport not in ("basketball","hockey","american_football","baseball","tennis") or not kickoff or now >= kickoff:
+    if sport not in ("basketball","hockey","american_football","baseball","tennis","volleyball") or not kickoff or now >= kickoff:
         return None
     if not isinstance(insights,dict) or insights.get("status") != "ready" or insights.get("metric_family") != sport:
         return None
@@ -3353,10 +3359,11 @@ def observed_score_market_analysis(match, insights, prediction, now=None):
             if not date or not observed or date >= now or observed > now or now-date>timedelta(days=180) or row.get("conflicting") or (sport!="tennis" and row.get("sport_key")!=match.get("sport_key")) or (sport=="tennis" and _observed_scope({"sport":"tennis","sport_key":row.get("sport_key")})!=_observed_scope({"sport":"tennis","sport_key":match.get("sport_key")})):
                 continue
             h,a=_hybrid_number(row.get("score_home")),_hybrid_number(row.get("score_away"))
-            maximum={"basketball":250,"hockey":30,"american_football":100,"baseball":40,"tennis":3}[sport]
+            maximum={"basketball":250,"hockey":30,"american_football":100,"baseball":40,"tennis":3,"volleyball":3}[sport]
             if sport=="tennis" and (h==a or (match.get("surface") in ("hard","clay","grass","indoor_hard") and row.get("surface")!=match.get("surface"))):continue
             if h is None or a is None or min(h,a)<0 or max(h,a)>maximum or h%1 or a%1 or row.get("venue") not in ("home","away"):
                 continue
+            if sport=="volleyball" and (max(h,a)!=3 or h==a):continue
             key=str(row.get("id") or row.get("_id") or "")
             if not key:continue
             own,other=(int(h),int(a)) if row["venue"]=="home" else (int(a),int(h))
@@ -3364,7 +3371,7 @@ def observed_score_market_analysis(match, insights, prediction, now=None):
         return list(found.values())
     home_rows,away_rows=sample("home"),sample("away")
     if min(len(home_rows),len(away_rows))<6:return None
-    if sport=="tennis":
+    if sport in ("tennis","volleyball"):
         # Only match winner: mixed best-of-three/five set histories do not establish games handicaps.
         h_rate=(sum(a>b for a,b in home_rows)+2)/(len(home_rows)+4)
         a_rate=(sum(a>b for a,b in away_rows)+2)/(len(away_rows)+4)
@@ -3375,8 +3382,8 @@ def observed_score_market_analysis(match, insights, prediction, now=None):
             q=next((row for row in _quoted_market_candidates("h2h",_filtered_bookmakers(match),home,away,sport_key=match.get("sport_key")) if row.get("pick_raw")==team),None)
             at=_quote_timestamp_for(match,q) if q else None
             if not at or not 0<=(now-at).total_seconds()<=21600:q=None
-            analysis.append({**(q or {}),"market":"h2h","market_label":_label_for_market("h2h"),"pick":team,"pick_raw":team,"estimated_win_probability":round(p*100,2),"estimated_loss_probability":round((1-p)*100,2),"push_probability":0,"probability_source":"observed_tennis_form_pilot","probability_validated":False,"analysis_only":True,"selection_available":bool(q),"pick_odds":q.get("pick_odds") if q else None,"best_bookmaker":q.get("best_bookmaker") if q else None,"quote_status":"fresh" if q else "unknown","evidence_team_games":min(len(home_rows),len(away_rows))})
-        return {"version":"team-score-scenarios-20261214","status":"independent_pilot","metric_family":"tennis","model_fixtures":len(home_rows)+len(away_rows),"choices":prediction.get("recommendations") or [],"analysis":sorted(analysis,key=lambda r:-r["estimated_win_probability"]),"performance_improvement_proven":False}
+            analysis.append({**(q or {}),"market":"h2h","market_label":_label_for_market("h2h"),"pick":team,"pick_raw":team,"estimated_win_probability":round(p*100,2),"estimated_loss_probability":round((1-p)*100,2),"push_probability":0,"probability_source":f"observed_{sport}_form_pilot","probability_validated":False,"analysis_only":True,"selection_available":bool(q),"pick_odds":q.get("pick_odds") if q else None,"best_bookmaker":q.get("best_bookmaker") if q else None,"quote_status":"fresh" if q else "unknown","evidence_team_games":min(len(home_rows),len(away_rows))})
+        return {"version":"team-score-scenarios-20261214","status":"independent_pilot","metric_family":sport,"model_fixtures":len(home_rows)+len(away_rows),"choices":prediction.get("recommendations") or [],"analysis":sorted(analysis,key=lambda r:-r["estimated_win_probability"]),"performance_improvement_proven":False}
     # Empirical distributions of scoring and opposing defensive allowance. Each
     # historical team contributes equal distribution weight, independently of quotes.
     def mixture(scored,allowed):
@@ -3438,3 +3445,93 @@ def observed_score_market_analysis(match, insights, prediction, now=None):
         "expected_home_goals":round(expected_home,2),"expected_away_goals":round(expected_away,2),
         "model_fixtures":len(home_rows)+len(away_rows),"performance_improvement_proven":False,
         "choices":ranked,"analysis":sorted(analysis,key=lambda x:-x["estimated_win_probability"])}
+
+
+def real_event(match):
+    """Exclude legacy simulated IDs and combat events from every new batch."""
+    import re
+    return (isinstance(match,dict) and bool(match.get("id"))
+            and not str(match.get("sport_key")).lower().startswith("mma")
+            and not re.fullmatch(r"[a-f0-9]{16}",str(match["id"])))
+
+
+def verified_predictions(matches, real_stats_map, history):
+    """Reuse one batch of pre-match observations for publication and tickets."""
+    from ranking_evaluation import multisport_trial
+    import logging
+    now = datetime.now(timezone.utc)
+    baseline = analyze_all(matches, real_stats_map)
+    views = combo_market_views(matches, {str(p["match_id"]):p for p in baseline}, history, now)
+    for match, pred in zip(matches, baseline):
+        view = views.get(str(match.get("id")), pred)
+        model = dict(view.get("multi_market") or {})
+        try:
+            trial = multisport_trial(_prediction_match_view(match), view, now) if real_event(match) else None
+            candidates = (trial or {}).get("ranked", [])
+            for row in candidates:
+                win, push = row["estimated_win_probability"], row["push_probability"]
+                edge = win - row["market_probability"]
+                row.update(model_probability=win, confidence=win, edge=round(edge,2),
+                           expected_return=round((win*row["pick_odds"]+push)/100-1,4),
+                           wp_score=win, selection_score=win, probability_validated=False)
+                _risk_profile(row, abs(edge))
+                row.update(estimated_loss_probability=round(100-win-push,2),quote_freshness_verified=True)
+            picks = _top_recommendations(candidates)
+        except (ValueError,TypeError,KeyError,ArithmeticError) as exc:
+            logging.getLogger(__name__).warning("Selection deferred %s: %s",match.get("id"),type(exc).__name__)
+            picks = []
+        # Do not carry over a consensus pick, explanation or odds after abstention.
+        keep = ("match_id","sport_key","sport_title","home_team","away_team","commence_time",
+                "is_live","is_finished","shadow_analysis","bookmakers_used","analysis_integrity")
+        base = {k:pred.get(k) for k in keep}
+        pred.clear()
+        pred.update(base, model_version=MODEL_VERSION, is_combo=False, pick=None, pick_odds=None,
+                    confidence=0, label="unknown", has_prediction=bool(picks), markets=picks,
+                    recommendations=picks, official_track_eligible=bool(picks),
+                    analysis_status="available" if picks else "unavailable",
+                    unavailable_reason=None if picks else "insufficient_verified_evidence")
+        if model:
+            pred["multi_market"] = {**model,"choices":picks,
+                "analysis":[{**r,"analysis_only":True} for r in model.get("analysis") or []]}
+        if picks:
+            pred.update(picks[0], sport_probability=picks[0]["estimated_win_probability"])
+            pred["reasoning"] = {
+                "prediction_method":pred["probability_source"],
+                "summary":(f'{pred["pick"]} · estimation interne {pred["confidence"]:.1f} %, '
+                           f'marché hors marge {pred["market_probability"]:.1f} % '
+                           f'({pred["num_books"]} opérateurs).'),
+            }
+            _describe_primary_policy(pred)
+    return baseline
+
+
+def builder_probabilities(prediction):
+    """Provide comparable model estimates only, with missing lines left empty."""
+    model = prediction.get("multi_market") or {}
+    if model.get("limited_sample") or (model.get("recent_evidence") or {}).get("cross_competition"):
+        return {"probs":{}, "expectations":{}}
+    probs, expectations = {}, {}
+    outcomes = model.get("outcomes_1x2")
+    if isinstance(outcomes,list) and len(outcomes)==3 and all(
+            isinstance(v,(int,float)) and 0<=v<=100 for v in outcomes) and abs(sum(outcomes)-100)<.05:
+        probs.update(zip(("home_win","draw","away_win"), outcomes))
+    for row in model.get("analysis") or []:
+        if row.get("synthetic") or (_hybrid_number(row.get("evidence_team_games")) or 0) < 6:
+            continue
+        win = _hybrid_number(row.get("estimated_win_probability"))
+        if win is None or not 0 <= win <= 100:
+            continue
+        market, raw, point = row.get("market"), row.get("pick_raw"), row.get("pick_point")
+        if market == "h2h" and raw:
+            key = {prediction.get("home_team"):"home_win", prediction.get("away_team"):"away_win","Draw":"draw"}.get(raw)
+            if key:
+                probs[key] = win
+        elif market=="totals" and raw=="Over" and point in (1.5,2.5):
+            expectations["over_1_5_pct" if point==1.5 else "over_2_5_pct"] = win
+        elif market=="btts" and raw=="Yes":
+            expectations["btts_yes_pct"] = win
+        elif market=="team_totals" and raw=="Under" and point==.5 and row.get("team"):
+            for side,opponent in (("home","away"),("away","home")):
+                if row["team"] == prediction.get(opponent+"_team"):
+                    expectations[f"clean_sheet_{side}_pct"] = win
+    return {"probs":probs,"expectations":expectations}

@@ -17,42 +17,48 @@ class TodayCache(unittest.IsolatedAsyncioTestCase):
         self.matches=[{"id":"a","commence_time":self.future}]
         self.meta={"updated_at":"base","montante_quotes_updated_at":"targeted"}
         self.count=0
-        self.gate=asyncio.Event()
+        self.thread_gate=__import__("threading").Event()
         async def find_one(*_):return dict(self.meta)
         async def matches(_):return self.matches
         async def hybrid():pass
-        async def build(*_):
+        async def snapshot():
+            return dict(matches=self.matches,combo_inputs=[],source_cache_updated_at=self.meta["updated_at"],
+                        targeted_quotes_updated_at=self.meta["montante_quotes_updated_at"])
+        async def restore(): pass
+        def build(*_):
             self.count+=1
-            await self.gate.wait()
+            self.thread_gate.wait(2)
             return {"families":{"all":{"tiers":{"sure":{"legs":[{"commence_time":self.future,"pick":"test"}]}}}}}
         self.ns=load('server.py',{'_quality_today_data','_today_cached_tickets_current'},{
             "asyncio":asyncio,"datetime":datetime,"timezone":timezone,"time":time,"copy":copy,
+            "_today_restore_task":None,"_restore_today_combo_cache":restore,"_get_prediction_snapshot":snapshot,
+            "_today_combo_executor":None,"logging":__import__("logging"),
             "_today_quality_task":None,"_today_quality_cache":{"at":0.,"source":None,"data":None},
             "_discovery_day":lambda now:now.date().isoformat(),"_parse_iso":lambda v:datetime.fromisoformat(v) if v else None,
             "db":SimpleNamespace(odds_cache=SimpleNamespace(find_one=find_one)),
             "fetch_all_matches":matches,"_get_hybrid_registry":hybrid,
-            "build_today_combos_by_sport":object(),"_run_analysis":build,"_queue_today_archive":lambda *_:None})
+            "build_today_combos_by_sport":build,"_run_analysis":build,"_queue_today_archive":lambda *_:None})
         self.get=self.ns['_quality_today_data']
     async def test_timeout_does_not_cancel_shared_build(self):
         with self.assertRaises(asyncio.TimeoutError):await asyncio.wait_for(self.get(),timeout=.01)
         self.assertEqual(self.count,1)
         self.assertFalse(self.ns['_today_quality_task'].done())
-        self.gate.set()
+        self.thread_gate.set()
         await asyncio.gather(self.get(),self.get())
         self.assertEqual(self.count,1)
     async def test_cached_response_is_isolated_from_masking_and_targeted_refresh(self):
-        self.gate.set()
+        self.thread_gate.set()
         first=await self.get()
         first["families"]["all"]["tiers"]["sure"]["legs"].clear()
         second=await self.get()
         self.assertEqual(len(second["families"]["all"]["tiers"]["sure"]["legs"]),1)
         self.assertEqual(self.count,1)
         self.meta["montante_quotes_updated_at"]="new"
-        self.ns["_today_quality_cache"]["at"]-=11
+        self.ns["_today_quality_cache"]["at"]-=181
         await self.get()
         self.assertEqual(self.count,2)
     async def test_started_ticket_is_never_reused(self):
-        self.gate.set();await self.get()
+        self.thread_gate.set();await self.get()
         self.ns["_today_quality_cache"]["data"]["families"]["all"]["tiers"]["sure"]["legs"][0]["commence_time"]=(self.now-timedelta(seconds=1)).isoformat()
         await self.get()
         self.assertEqual(self.count,2)
@@ -116,13 +122,13 @@ class RenewalCohort(unittest.TestCase):
 
 
 class SubscriptionExample(unittest.IsolatedAsyncioTestCase):
-    async def test_only_settled_wins_are_requested_and_frozen_odds_are_public(self):
+    async def test_all_settled_outcomes_are_requested_and_frozen_odds_are_public(self):
         async def find_one(query, fields, **kwargs):
-            self.assertEqual(query["result"], "won")
+            self.assertEqual(query["result"], {"$in":["won","lost","void"]})
             self.assertTrue(query["is_primary_official"])
             self.assertEqual(query["is_combo"], {"$ne": True})
             self.assertEqual(fields["_id"], 0)
-            return {"pick": "Choix", "pick_odds": 1.7, "official_snapshot": {
+            return {"result":"lost","pick": "Choix", "pick_odds": 1.7, "official_snapshot": {
                 "pick_odds": 1.8, "user_email": "internal@example.test",
             }}
         tree = ast.parse((ROOT / "server.py").read_text())
@@ -132,7 +138,7 @@ class SubscriptionExample(unittest.IsolatedAsyncioTestCase):
                   db=SimpleNamespace(predictions_history=SimpleNamespace(find_one=find_one)))
         exec(compile(ast.Module(body=[route], type_ignores=[]), "preview-regression", "exec"), ns)
         result = await ns["subscription_analysis_example"](SimpleNamespace(headers={}))
-        self.assertEqual(result["example"]["result"], "won")
+        self.assertEqual(result["example"]["result"], "lost")
         self.assertEqual(result["example"]["pick_odds"], 1.8)
         self.assertNotIn("official_snapshot", result["example"])
         self.assertNotIn("user_email", result["example"])

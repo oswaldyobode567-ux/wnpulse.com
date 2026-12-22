@@ -182,6 +182,29 @@ def _find_team_id(mapping: Dict[str, int], team_name: str) -> Optional[int]:
 
 # ─── Forme reelle + H2H reel pour une equipe ─────────────────────────────────
 
+async def _league_table(db, code):
+    """Only total tables for single-group leagues. One read per competition."""
+    if code in ("CL","WC"):
+        return {}
+    cached = await db.real_stats_cache.find_one({"_id":"table_"+code}) or {}
+    now = datetime.now(timezone.utc)
+    at = _display_date(cached.get("at"))
+    if at and timedelta(0) <= now-at < timedelta(hours=6):
+        return cached
+    payload = await _fd_get(f"/competitions/{code}/standings")
+    totals = [t for t in (payload or {}).get("standings",[]) if t.get("type")=="TOTAL" and not t.get("group")]
+    if len(totals)!=1:
+        return {}
+    rows = {}
+    for r in totals[0].get("table",[]):
+        team = (r.get("team") or {}).get("id")
+        if type(team) is int and type(r.get("position")) is int and r["position"]>0 and type(r.get("points")) is int:
+            rows[str(team)] = {"position":r["position"],"points":r["points"]}
+    result = {"at":datetime.now(timezone.utc).isoformat(),"teams":rows}
+    await db.real_stats_cache.update_one({"_id":"table_"+code},{"$set":result},upsert=True)
+    return result
+
+
 async def _get_team_recent_matches(team_id: int, limit: int = 10) -> List[Dict]:
     """Derniers matchs TERMINES d'une equipe, toutes competitions confondues."""
     data = await _fd_get(
@@ -305,6 +328,7 @@ async def refresh_real_stats_cache(db, matches: List[Dict]) -> Dict:
         if not team_map:
             continue
 
+        table = None
         for m in comp_matches:
             home_name = m.get("home_team", "")
             away_name = m.get("away_team", "")
@@ -324,6 +348,16 @@ async def refresh_real_stats_cache(db, matches: List[Dict]) -> Dict:
                 except Exception:
                     pass
 
+            if table is None:
+                try:
+                    table = await _league_table(db,code)
+                except Exception as exc:
+                    logger.warning("Standings deferred %s",type(exc).__name__)
+                    table = {}
+            teams = table.get("teams",{})
+            standings = None
+            if home_id!=away_id and all(str(i) in teams for i in (home_id,away_id)):
+                standings = {"at":table["at"],"home":teams[str(home_id)],"away":teams[str(away_id)]}
             if home_id not in team_matches_fetched:
                 team_matches_fetched[home_id] = await _get_team_recent_matches(home_id)
             if away_id not in team_matches_fetched:
@@ -345,7 +379,7 @@ async def refresh_real_stats_cache(db, matches: List[Dict]) -> Dict:
                     "form_home": form_home,
                     "form_away": form_away,
                     "h2h": h2h,
-                    "competition": code,
+                    "competition": code, "standings": standings,
                     "history_home": _observed_history(home_matches, home_id),
                     "display_home": _display_history(home_matches, home_id),
                     "display_away": _display_history(away_matches, away_id),
@@ -636,6 +670,11 @@ async def get_match_insights(db, match):
     if not doc or doc.get("display_version") != 1:
         alternative = await _apisports_football_insights(db, match, cutoff)
         return alternative or {**empty,"reason":"cache_not_ready"}
+    standings = doc.get("standings") or {}
+    as_of = _display_date(standings.get("at"))
+    if (as_of and as_of < cutoff and now-as_of < timedelta(days=1)
+            and doc.get("competition")==COMPETITION_MAP.get(match.get("sport_key"))):
+        empty["standings"] = standings
     home = _verified_display_rows(doc.get("display_home"),cutoff)
     away = _verified_display_rows(doc.get("display_away"),cutoff)
     def team(rows, venue):
@@ -806,7 +845,7 @@ _TEAM_ALIASES = {"brightonandhovealbion":"brightonhovealbion", "fcbarcelona":"ba
 
 def enrichment_sport(match):
     key = str(match.get("sport_key") or "").lower()
-    return "tennis" if key.startswith("tennis_") else "mma" if key.startswith("mma_") else _as_sport(match)
+    return "tennis" if key.startswith("tennis_") else "volleyball" if key.startswith("volleyball_") else _as_sport(match)
 
 
 def media_sport(match):
@@ -927,6 +966,7 @@ def observed_result(sport,league,home,away,hs,aws,date,source,event_id=None,surf
         if not math.isfinite(hs) or not math.isfinite(aws) or hs<0 or aws<0 or int(hs)!=hs or int(aws)!=aws:return None
         hs,aws=int(hs),int(aws)
     except (ValueError,TypeError,OverflowError):return None
+    if sport=="volleyball" and (max(hs,aws)!=3 or hs==aws):return None
     if sport=="football" and max(hs,aws)>20:return None
     if sport=="tennis" and (hs==aws or max(hs,aws)>3 or min(hs,aws)>2):return None
     now=datetime.now(timezone.utc)
@@ -1142,7 +1182,7 @@ def _summary_observed(rows,sport):
     result={"played":n,"wins":forms.count("W"),"draws":forms.count("D"),"losses":forms.count("L"),"form":forms[:5]}
     if sport=="football":result.update(_display_summary(rows))
     else:
-        prefix="sets" if sport=="tennis" else "points"
+        prefix="sets" if sport in ("tennis","volleyball") else "points"
         result[prefix+"_for"]=round(sum(a for a,b in values)/n,2) if n else None
         result[prefix+"_against"]=round(sum(b for a,b in values)/n,2) if n else None
     return result

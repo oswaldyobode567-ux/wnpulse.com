@@ -1042,7 +1042,7 @@ const SPORT_TABS = [
   { key: "icehockey",  label: "Hockey",     icon: "🏒" },
   { key: "americanfootball", label: "Football américain", icon: "🏈" },
   { key: "baseball",   label: "Baseball",   icon: "⚾" },
-  { key: "mma",        label: "MMA",        icon: "🥊" },
+  { key: "volleyball", label: "Volleyball", icon: "🏐" },
 ];
 const BET_FILTERS = [
   { key: "all",           label: "Tous les marchés" },
@@ -1873,7 +1873,7 @@ function ValidatedBlock({ title, picks, stats }) {
 
 
 
-const HOME_SPORTS = ["soccer","basketball","tennis","icehockey","americanfootball","baseball","mma"];
+const HOME_SPORTS = ["soccer","basketball","tennis","icehockey","americanfootball","baseball","volleyball"];
 function experiencePaid(user){
   return Boolean(user?.is_admin || (user && String(user.subscription_tier || user.subscription || "free").toLowerCase() !== "free"));
 }

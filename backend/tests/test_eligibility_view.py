@@ -45,7 +45,7 @@ class Eligibility(unittest.TestCase):
  def test_refresh_preserves_unrelated_events_and_quote_timestamps(self):
   source=(ROOT/'odds_service.py').read_text()
   fn=source[source.index('async def refresh_montante_quote_window'):]
-  self.assertIn('else:merged.append(row)',fn)
+  self.assertIn('patch[f"data.{index}.bookmakers"]',fn)
   self.assertIn('jobs[:2]',fn);self.assertIn('category="odds"',fn)
   self.assertNotIn('delete_',fn)
  def test_analysis_copy_removes_old_quotes_without_touching_catalogue(self):
@@ -74,7 +74,13 @@ class QuoteWindow(unittest.IsolatedAsyncioTestCase):
   class Collection:
    def __init__(self,value):self.value=value
    async def find_one(self,query):return copy.deepcopy(self.value)
-   async def update_one(self,query,update,**kwargs):self.value.update(copy.deepcopy(update['$set']));return SimpleNamespace(modified_count=1)
+   async def update_one(self,query,update,**kwargs):
+    for key,value in copy.deepcopy(update['$set']).items():
+     if key.startswith("data."):
+      _,index,field=key.split(".")
+      self.value["data"][int(index)][field]=value
+     else:self.value[key]=value
+    return SimpleNamespace(modified_count=1,matched_count=1)
   db=SimpleNamespace(odds_cache=Collection({'_id':'all_matches','updated_at':old,'data':matches}),scores_cache=Collection({}))
   calls=[]
   class Client:

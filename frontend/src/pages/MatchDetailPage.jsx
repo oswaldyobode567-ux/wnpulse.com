@@ -1,3 +1,5 @@
+import { sportBrief } from "@/utils/sportBrief.mjs";
+import { CompetitionMark } from "@/components/MatchPulse";
 import { lineBoard, leadForecasts } from "@/utils/lineBoard.mjs";
 import { MatchInsights, TeamBadge, badgeUrl, badgeUrls, MediaCredits, MarketQuotes, PredictionEvidence, MultiMarketBoard, marketWinProbability, matchMarketOverview } from "@/components/MatchCard";
 import { useMemo, useEffect, useRef, useState } from "react";
@@ -220,7 +222,7 @@ export default function MatchDetailPage() {
         <Card className={`wp-detail-header relative mb-4 overflow-hidden rounded-2xl border-slate-200 bg-gradient-to-br from-white via-white to-orange-50 p-4 shadow-sm sm:p-6 ${data.is_live ? "ring-2 ring-rose-500/40" : ""}`} data-testid="match-header"><StadiumBackdrop/><div className="wp-detail-header-content">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-slate-600">
-              <Badge variant="outline" className="max-w-full whitespace-normal break-words bg-white font-semibold">{i18n.tx(data.sport_title)}</Badge>
+              <CompetitionMark sport={data.sport_key}/><Badge variant="outline" className="max-w-full whitespace-normal break-words bg-white font-semibold">{i18n.tx(data.sport_title)}</Badge>
               <span>·</span>
               <span>{i18n.formatPattern(data.commence_time, "dddd D MMM · HH:mm")}</span>
             </div> {i18n.tx(data.is_live && <span className="inline-flex items-center gap-1 rounded-full bg-rose-500 text-white px-2.5 py-1 text-[11px] font-black uppercase tracking-wider animate-pulse" data-testid="match-live-badge">
@@ -245,13 +247,7 @@ export default function MatchDetailPage() {
         <nav aria-label={i18n.t("Navigation de la rencontre")} className="mb-5 flex gap-2 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2" data-testid="match-section-navigation">
           {[["match-prediction","Pronostic"],...(!locked?[["match-brief","Synthèse"]]:[]),["match-statistics","Statistiques"],...(showMarketBoard?[["match-market-board","Marchés"]]:[]),...(!locked?[["match-analysis","Analyse"]]:[])].map(([id,label])=><a key={id} href={`#${id}`} className="shrink-0 rounded-lg px-4 py-3 text-sm font-bold text-slate-700 hover:bg-orange-50 hover:text-orange-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500">{i18n.t(label)}</a>)}
         </nav>
-        {!locked && <section id="match-brief" className="scroll-mt-24 mb-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5" data-testid="match-editorial-brief"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-extrabold text-slate-900">{showOutcomes ? lead[0] : i18n.t("Synthèse du match")}</h2><span className="text-xs text-slate-500">{i18n.formatPattern(data.commence_time,"DD/MM/YYYY HH:mm")}</span></div><p className="mt-2 text-sm leading-6 text-slate-700">{showOutcomes && i18n.language==="fr" ?
-          <>{Math.abs(outcomes[0]-outcomes[2]) < 5
-            ? `La rencontre entre ${data.home_team} et ${data.away_team} s’annonce serrée. Moins de cinq points de probabilité séparent les deux équipes.`
-            : `${outcomes[0]>outcomes[2] ? data.home_team : data.away_team} a davantage de chances de s’imposer que ${outcomes[0]>outcomes[2] ? data.away_team : data.home_team} selon le modèle.`}
-          {Number.isFinite(model.expected_home_goals) && Number.isFinite(model.expected_away_goals) &&
-            ` Le modèle prévoit en moyenne ${model.expected_home_goals.toLocaleString("fr-FR")} buts pour ${data.home_team} et ${model.expected_away_goals.toLocaleString("fr-FR")} pour ${data.away_team}.`}</>
-          : pickExplanation(i18n,p)}</p>{analysis?.key_factors?.length>0 && <ul className="mt-2 list-disc ps-5 text-sm leading-6 text-slate-700">{analysis.key_factors.slice(0,3).map((factor,index)=><li key={index}>{i18n.tx(factor)}</li>)}</ul>}
+        {!locked && <section id="match-brief" className="scroll-mt-24 mb-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5" data-testid="match-editorial-brief"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-extrabold text-slate-900">{showOutcomes ? lead[0] : i18n.t("Synthèse du match")}</h2><span className="text-xs text-slate-500">{i18n.formatPattern(data.commence_time,"DD/MM/YYYY HH:mm")}</span></div><p className="mt-2 text-sm leading-6 text-slate-700">{(beforeKickoff && sportBrief(i18n.language,data,p,showOutcomes ? outcomes : null)) || pickExplanation(i18n,p)}</p>{analysis?.key_factors?.length>0 && <ul className="mt-2 list-disc ps-5 text-sm leading-6 text-slate-700">{analysis.key_factors.slice(0,3).map((factor,index)=><li key={index}>{i18n.tx(factor)}</li>)}</ul>}
           {showOutcomes && <div className="mt-3 border-t pt-3" data-testid="match-outcomes">
             <p className="text-xs text-slate-600">{lead[2]}</p>
             <div className="mt-2 grid grid-cols-3 gap-2 text-center">{[data.home_team,lead[1],data.away_team].map((name,i)=>
@@ -271,7 +267,6 @@ export default function MatchDetailPage() {
             <div className="mt-2 grid grid-cols-2 gap-3"><Stat label={row.probability_source==="bookmaker_consensus" ? i18n.t("Bookmakers") : previewWords[2]} value={readableNumber(i18n,marketWinProbability(row)," %")} /><Stat label={previewWords[3]} value={row.pick_odds} mono /></div>
             <p className="mt-2 text-xs font-semibold text-slate-600">{row.best_bookmaker}{Number(row.num_books)>0 && <> · {i18n.t("Bookmakers")} : {row.num_books}</>}</p><details className="mt-2 text-sm leading-6 text-slate-600"><summary className="cursor-pointer font-semibold text-orange-700">{i18n.t("Pourquoi cette sélection ?")}</summary><p className="mt-2">{pickExplanation(i18n,row)}</p>{Number.isFinite(row.sport_probability) && <p>{i18n.t("Probabilité du modèle sportif")} : {readableNumber(i18n,row.sport_probability," %")}</p>}{Number.isFinite(row.market_probability) && <p>{i18n.t("Estimation du marché")} : {readableNumber(i18n,row.market_probability," %")}</p>}</details>{row.quote_updated_at && <PublishedQuoteDetails prediction={row} compact />}
           </div>)}
-          {p.multi_market && Number.isFinite(p.multi_market.expected_home_goals) && Number.isFinite(p.multi_market.expected_away_goals) && <p className="mt-3 text-xs text-slate-600">{i18n.t(p.multi_market.metric_family && p.multi_market.metric_family !== "hockey" ? "Points attendus" : "Buts attendus")} : {data.home_team} {readableNumber(i18n,p.multi_market.expected_home_goals)} · {data.away_team} {readableNumber(i18n,p.multi_market.expected_away_goals)}</p>}
         </Card>}
         {/* Prediction summary */}
         {i18n.tx(!p.pick && !p.locked ? <Card className="mb-6 p-5 text-sm text-slate-600" data-testid="prediction-unavailable">{freeWords.unavailable}</Card> : locked ? <Card className="border border-dashed border-orange-300 bg-gradient-to-br from-orange-50 to-rose-50 p-6 mb-6" data-testid="prediction-locked">
@@ -899,7 +894,7 @@ const comparisonText = {
 
 function LineComparison({report,i18n}) {
   const w=comparisonText[i18n.language] || comparisonText.en;
-  const rows=report.ranked.filter(r=>Date.now()-Date.parse(r.quote_updated_at)<=5400000);
+  const rows=report.ranked.filter(r=>Date.parse(r.quote_updated_at)<=Date.now() && Date.now()-Date.parse(r.quote_updated_at)<=5400000).slice(0,3);
   const number=v=>v.toLocaleString(i18n.language,{maximumFractionDigits:2});
   const line=(r,i)=><div key={i} className="border-t border-slate-200 py-3">
     <div className="flex flex-wrap items-baseline justify-between gap-2">

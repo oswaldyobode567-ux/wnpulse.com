@@ -9382,8 +9382,8 @@ async def _invalidate_prediction_cache():
 def _calibration_key(prediction):
     import math
     try:
-        confidence = float(prediction.get("confidence", 0))
-        if not math.isfinite(confidence):
+        confidence = float(prediction.get("estimated_win_probability", prediction.get("confidence")))
+        if not math.isfinite(confidence) or not 0 <= confidence <= 100:
             return None
     except (TypeError, ValueError):
         return None
@@ -9399,8 +9399,8 @@ async def _compute_calibration_map() -> Dict[str, Dict]:
     # New engine versions must build their own evidence. A resolved-only view
     # does not establish performance of still-unresolved selections.
     resolved = await db.predictions_history.find(
-        {"result": {"$in": ["won", "lost"]}, "model_version": MODEL_VERSION},
-        {"confidence": 1, "result": 1, "match_id": 1, "market": 1,
+        {"result": {"$in": ["won", "lost", "void"]}, "model_version": MODEL_VERSION, "is_primary_official":True},
+        {"confidence": 1, "estimated_win_probability":1, "result": 1, "match_id": 1, "market": 1,
          "sport_key": 1, "created_at": 1, "commence_time": 1}
     ).sort("created_at", 1).to_list(length=10000)
     buckets = {}
@@ -9410,14 +9410,19 @@ async def _compute_calibration_map() -> Dict[str, Dict]:
         captured = _parse_iso(row.get("created_at"))
         key = _calibration_key(row)
         # One pre-match observation per fixture/market, not per refresh.
-        identity = (row.get("match_id"), row.get("market"))
+        identity = (row.get("match_id"), row.get("market"), row.get("sport_key"))
         if not key or not identity[0] or not kickoff or not captured or captured >= kickoff or identity in seen:
             continue
         seen.add(identity)
-        item = buckets.setdefault(key, {"wins": 0, "total": 0, "confidence_sum": 0.})
+        # Probability is unconditional. A refund is a non-win for this binary
+        # metric only. The public journal continues to count refunds separately.
+        item = buckets.setdefault(key, {"wins": 0, "voids":0, "total": 0, "confidence_sum": 0., "squared_error":0.})
+        item["voids"] += int(row["result"] == "void")
         item["total"] += 1
         item["wins"] += int(row["result"] == "won")
-        item["confidence_sum"] += float(row["confidence"]) / 100.
+        forecast = float(row.get("estimated_win_probability",row.get("confidence"))) / 100.
+        item["confidence_sum"] += forecast
+        item["squared_error"] += (forecast-int(row["result"]=="won"))**2
     out = {}
     for key, item in buckets.items():
         total = item["total"]
@@ -9427,6 +9432,10 @@ async def _compute_calibration_map() -> Dict[str, Dict]:
         probability = (item["wins"] + prior*20.) / (total+20.)
         out[key] = {"probability": round(probability*100, 1),
                     "wins": item["wins"], "total": total,
+                    "voids":item["voids"], "target":"unconditional_win",
+                    "brier":round(item["squared_error"]/total,5),
+                    "observed_percent":round(100*item["wins"]/total,2),
+                    "forecast_percent":round(100*prior,2),
                     "scope": "sport_market_version", "version": MODEL_VERSION,
                     "status": "descriptive_resolved_only"}
     return out
@@ -9634,6 +9643,14 @@ async def _catalogue_snapshot(compact):
         raise HTTPException(status_code=503, detail="Le catalogue est en cours de préparation.", headers={"Retry-After": "5", "X-Catalogue-Cache": mode})
 
 
+async def _football_history_or_empty(matches):
+    try:
+        return await asyncio.wait_for(get_real_stats_map(db, matches), timeout=4)
+    except Exception as exc:
+        logging.getLogger("winpulse.stats").warning("Football history unavailable (%s)",type(exc).__name__)
+        return {}
+
+
 async def _build_prediction_snapshot(force: bool = False) -> Dict:
     now = time.monotonic()
     async with _prediction_cache_lock:
@@ -9656,13 +9673,13 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
         ) or {}
         source_cache_updated_at = cache_meta.get("updated_at")
         data = cache_meta.get("data")
-        matches = data if isinstance(data, list) else []
-        real_stats, hybrid_models = await asyncio.gather(get_real_stats_map(db, matches), _get_hybrid_registry())
+        matches = [m for m in data if _optional_prediction_engine.real_event(m)] if isinstance(data, list) else []
+        real_stats, hybrid_models = await asyncio.gather(_football_history_or_empty(matches), _get_hybrid_registry())
         real_stats_map = dict(real_stats)
         real_stats_map["__hybrid_models__"] = hybrid_models
-        predictions = await _run_analysis(analyze_all, matches, real_stats_map=real_stats_map)
+        predictions = await _verified_batch(matches, real_stats_map)
         # Keep current market references separate from restored historical alternatives.
-        combo_inputs = [{k:p.get(k) for k in ("match_id","markets","multi_market","recommendations")}
+        combo_inputs = [{k:p.get(k) for k in ("match_id","sport_key","sport_title","home_team","away_team","commence_time","markets","multi_market","recommendations")}
                         for p in predictions]
         try:
             predictions = await _freeze_official_predictions(predictions, defer_analysis_archive=True)
@@ -12270,10 +12287,10 @@ async def _montante_choose_pair(state: Dict, preview: bool = False) -> Dict:
     ]
     diagnostic["events_with_recent_sources"] = len(analysis_matches)
     real_stats, hybrid_models = await asyncio.gather(
-        get_real_stats_map(db, analysis_matches), _get_hybrid_registry(),
+        _football_history_or_empty(analysis_matches), _get_hybrid_registry(),
     )
     stats = {**(real_stats or {}), "__hybrid_models__": hybrid_models}
-    predictions = await _run_analysis(analyze_all, analysis_matches, real_stats_map=stats)
+    predictions = await _verified_batch(analysis_matches, stats)
     candidates = []
     for prediction in predictions:
         if not isinstance(prediction, dict):
@@ -12839,7 +12856,7 @@ async def _personal_combo_snapshot():
         return snapshot
     try:
         task = _ensure_prediction_snapshot_task()
-        if snapshot["matches"] and snapshot["timestamp"] > 0 and age < PREDICTION_CACHE_TTL + 120:
+        if snapshot["matches"] and age < PREDICTION_CACHE_TTL + 120:
             return snapshot
         return dict(await asyncio.wait_for(asyncio.shield(task), timeout=15))
     except Exception as exc:
@@ -12848,13 +12865,23 @@ async def _personal_combo_snapshot():
                             headers={"Retry-After": "2"}) from exc
 
 
+async def _verified_batch(matches, stats):
+    matches = [m for m in matches if _optional_prediction_engine.real_event(m)]
+    try:
+        history = await asyncio.wait_for(_personal_score_history(matches), timeout=2)
+    except Exception as exc:
+        logging.getLogger("winpulse.stats").warning("Observed history unavailable (%s)",type(exc).__name__)
+        history = []
+    return await _run_analysis(_optional_prediction_engine.verified_predictions, matches, stats, history)
+
+
 async def _personal_score_history(matches):
     # A single bounded read of observed scores, never one remote call per game.
     keys = set()
     sports = set()
     for match in matches:
         sport = enrichment_sport(match)
-        if sport in ("basketball", "hockey", "baseball", "american_football", "tennis"):
+        if sport in ("basketball", "hockey", "baseball", "american_football", "tennis", "volleyball"):
             sports.add(sport)
             keys.update(entity_name(match.get(side), sport) for side in ("home_team", "away_team"))
     keys.discard("")
@@ -12901,23 +12928,29 @@ async def generate_personal_combo(preferences:PersonalComboRequest,payload:dict=
 @app.get("/api/combos")
 async def get_combos(payload: dict = Depends(get_current_user_payload)):
     await _require_paid_access(payload)
-    matches = await fetch_all_matches(db)
-    return await _run_analysis(build_multi_combos,matches)
+    snapshot = await _personal_combo_snapshot()
+    analyses = {str(p["match_id"]):p for p in snapshot["combo_inputs"]}
+    matches = snapshot["matches"]
+    return await _run_analysis(build_multi_combos,matches, analyses=analyses)
 
 
 @app.get("/api/combos/super")
 async def get_super_combos(payload: dict = Depends(get_current_user_payload)):
     await _require_paid_access(payload)
-    matches = await fetch_all_matches(db)
-    return await _run_analysis(build_super_combos,matches)
+    snapshot = await _personal_combo_snapshot()
+    analyses = {str(p["match_id"]):p for p in snapshot["combo_inputs"]}
+    matches = snapshot["matches"]
+    return await _run_analysis(build_super_combos,matches, analyses=analyses)
 
 
 @app.get("/api/combos/ultra-safe")
 async def get_ultra_safe_combo(payload: dict = Depends(get_current_user_payload)):
     await _require_paid_access(payload)
-    matches = await fetch_all_matches(db)
+    snapshot = await _personal_combo_snapshot()
+    analyses = {str(p["match_id"]):p for p in snapshot["combo_inputs"]}
+    matches = snapshot["matches"]
     today_matches = [m for m in matches if _is_today_match(m.get("commence_time", ""))]
-    return await _run_analysis(build_ultra_safe_combo,today_matches)
+    return await _run_analysis(build_ultra_safe_combo,today_matches, analyses=analyses)
 
 
 def _prepare_today_combo_tier(tier: dict, tier_key: str, is_paid: bool) -> dict:
@@ -12998,7 +13031,7 @@ def _queue_today_archive(result, matches):
 
 async def _restore_today_combo_cache():
     try:
-        doc = await asyncio.wait_for(db.odds_cache.find_one({"_id": "today_combo_snapshot_v1"}), timeout=2)
+        doc = await asyncio.wait_for(db.odds_cache.find_one({"_id": "today_combo_snapshot_v2"}), timeout=2)
         if not doc or _today_quality_cache["data"] is not None:
             return
         created = _parse_iso(doc.get("created_at"))
@@ -13027,19 +13060,10 @@ async def _quality_today_data():
         return copy.deepcopy(cached)
     if _today_quality_task is None or _today_quality_task.done():
         async def build():
-            current = _prediction_cache
-            if current["matches"] and time.monotonic()-current["timestamp"] < 60:
-                matches = current["matches"]
-                source_stamp = (current.get("source_cache_updated_at"), current.get("targeted_quotes_updated_at"), day)
-                await _get_hybrid_registry()
-            else:
-                doc, _ = await asyncio.gather(
-                    db.odds_cache.find_one({"_id":"all_matches"},{"data":1,"updated_at":1,"montante_quotes_updated_at":1}),
-                    _get_hybrid_registry(),
-                )
-                doc = doc or {}
-                matches = doc.get("data") if isinstance(doc.get("data"), list) else []
-                source_stamp = (doc.get("updated_at"), doc.get("montante_quotes_updated_at"), day)
+            current = await _get_prediction_snapshot()
+            matches = current["matches"]
+            analyses = {str(p["match_id"]):p for p in current["combo_inputs"]}
+            source_stamp = (current.get("source_cache_updated_at"), current.get("targeted_quotes_updated_at"), day)
             upcoming = [m for m in matches if not m.get("is_finished") and not m.get("completed")
                 and (start := _parse_iso(m.get("commence_time"))) and start > datetime.now(timezone.utc)]
             previous = _today_quality_cache
@@ -13049,14 +13073,14 @@ async def _quality_today_data():
                 previous["at"] = time.monotonic()
                 return previous["data"]
             result = await asyncio.get_running_loop().run_in_executor(
-                _today_combo_executor, build_today_combos_by_sport, upcoming
+                _today_combo_executor, build_today_combos_by_sport, upcoming, None, analyses
             )
             built_at = time.monotonic()
             _today_quality_cache.update(at=built_at, built_at=built_at, data=result, source=source_stamp, day=day)
             _queue_today_archive(copy.deepcopy(result),upcoming)
             try:
                 await asyncio.wait_for(db.odds_cache.update_one(
-                    {"_id": "today_combo_snapshot_v1"},
+                    {"_id": "today_combo_snapshot_v2"},
                     {"$set": {"payload": result, "source": list(source_stamp), "day": day,
                               "created_at": datetime.now(timezone.utc).isoformat()}},
                     upsert=True,
@@ -13067,7 +13091,7 @@ async def _quality_today_data():
         _today_quality_task = asyncio.create_task(build())
         # Retrieve errors even if every HTTP waiter has disconnected.
         _today_quality_task.add_done_callback(lambda task: None if task.cancelled() else task.exception())
-    if cached is not None and _today_quality_cache.get("day") == day and age < 180:
+    if valid and age < 180:
         return copy.deepcopy(cached)
     return copy.deepcopy(await asyncio.shield(_today_quality_task))
 
@@ -13261,39 +13285,11 @@ async def get_builder_matches(sport: Optional[str] = None, payload: Optional[dic
 @app.get("/api/builder/stats/{match_id}")
 async def get_builder_match_stats(match_id: str, payload: dict = Depends(get_current_user_payload)):
     await _require_paid_access(payload)
-    matches = await fetch_all_matches(db)
-    match = next((m for m in matches if str(m.get("id")) == str(match_id)), None)
-    if not match:
+    snapshot = await _get_prediction_snapshot()
+    prediction = next((p for p in snapshot["predictions"] if str(p.get("match_id"))==match_id),None)
+    if prediction is None:
         raise HTTPException(status_code=404, detail="Match introuvable")
-
-    real_stats_map = await get_real_stats_map(db, [match])
-    analyzed = analyze_match(match, real_stats_map=real_stats_map)
-    implied = analyzed.get("implied_probs", {})
-    home = analyzed.get("home_team", "")
-    away = analyzed.get("away_team", "")
-
-    probs = {
-        "home_win": implied.get(home, 0),
-        "draw": implied.get("Draw", 0),
-        "away_win": implied.get(away, 0),
-    }
-
-    def _pct_for(market_key: str, pick_contains: str) -> float:
-        for mk in analyzed.get("markets", []):
-            if mk.get("market") == market_key and pick_contains.lower() in (mk.get("pick") or "").lower():
-                odds = mk.get("pick_odds")
-                return round(100 / odds, 1) if odds else 0
-        return 0
-
-    expectations = {
-        "btts_yes_pct": _pct_for("syn_btts", "oui") or _pct_for("btts", "oui"),
-        "over_2_5_pct": _pct_for("syn_over_25", "plus de"),
-        "over_1_5_pct": _pct_for("syn_over_15", "plus de"),
-        "clean_sheet_home_pct": _pct_for("syn_clean_sheet_home", home),
-        "clean_sheet_away_pct": _pct_for("syn_clean_sheet_away", away),
-    }
-
-    return {"probs": probs, "expectations": expectations}
+    return _optional_prediction_engine.builder_probabilities(prediction)
 
 
 class SaveComboPayload(BaseModel):
@@ -13629,7 +13625,7 @@ async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_
     # recommendations intact; expose independent score probabilities separately.
     if paid and prediction and not prediction.get("is_finished") and not prediction.get("is_live"):
         try:
-            if enrichment_sport(match) in ("basketball","hockey","american_football","baseball","tennis"):
+            if not prediction.get("multi_market") and enrichment_sport(match) in ("basketball","hockey","american_football","baseball","tennis","volleyball"):
                 insights = await asyncio.wait_for(_optional_stats_service.observed_insights(db,match),timeout=3)
                 model = _optional_prediction_engine.observed_score_market_analysis(match,insights,prediction)
                 if model: prediction["multi_market"] = model
@@ -15653,6 +15649,9 @@ def _market_analysis_snapshot(prediction, now):
     kickoff = _parse_iso(prediction.get("commence_time"))
     if not kickoff or now >= kickoff:
         return None
+    # An abstention on a later refresh must not erase published alternatives.
+    if prediction.get("has_prediction") is False and not prediction.get("recommendations"):
+        return None
     snapshot = {"captured_at": now.isoformat(), "commence_time": kickoff.isoformat()}
     for field in ("markets", "recommendations"):
         if isinstance(prediction.get(field), list) and prediction[field]:
@@ -15783,7 +15782,9 @@ async def _freeze_official_predictions(predictions, defer_analysis_archive=False
             for field in _OFFICIAL_ARCHIVE_FIELDS:
                 if field not in ('match_id','home_team','away_team','sport_key','sport_title','commence_time'):
                     row[field]=frozen.get(field)
-            row.update(is_primary_official=True,official_frozen_at=frozen['official_frozen_at'],
+            if contract(p)!=contract(frozen):
+                row.pop("reasoning",None)
+            row.update(has_prediction=True, analysis_status="available", unavailable_reason=None, is_primary_official=True,official_frozen_at=frozen['official_frozen_at'],
                 official_event_id=frozen['official_event_id'],track_policy=_OFFICIAL_POLICY)
         result.append(row)
     if analysis_updates:
@@ -15796,9 +15797,9 @@ async def _freeze_official_predictions(predictions, defer_analysis_archive=False
 
 async def _save_predictions_to_history(matches: List[Dict]):
     try:
-        real_stats_map=dict(await get_real_stats_map(db,matches))
+        real_stats_map=dict(await _football_history_or_empty(matches))
         real_stats_map['__hybrid_models__']=await _get_hybrid_registry()
-        await _freeze_official_predictions(await _run_analysis(analyze_all,matches,real_stats_map=real_stats_map))
+        await _freeze_official_predictions(await _verified_batch(matches,real_stats_map))
     except Exception as exc:
         logging.getLogger('winpulse.official').warning('Official archive deferred (%s)',type(exc).__name__)
 
@@ -17809,7 +17810,7 @@ class ExperiencePreferencesInput(BaseModel):
 
 
 def _experience_preferences(value: Dict) -> Dict:
-    allowed_sports = {"soccer", "basketball", "tennis", "icehockey", "americanfootball", "baseball", "cricket", "rugby", "mma", "volleyball", "handball"}
+    allowed_sports = {"soccer", "basketball", "tennis", "icehockey", "americanfootball", "baseball", "cricket", "rugby", "volleyball", "handball"}
     sports = list(dict.fromkeys(str(x) for x in value.get("sports", []) if str(x) in allowed_sports))[:12]
     leagues = list(dict.fromkeys(str(x).strip()[:160] for x in value.get("leagues", []) if isinstance(x, str) and x.strip()))[:20]
     filters = []

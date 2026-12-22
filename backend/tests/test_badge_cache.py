@@ -34,3 +34,17 @@ class BadgeCacheTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0)
             self.assertIsNone(await cache.get(source))
             self.assertEqual(fetch.await_count, 2)
+
+    async def test_only_licensed_sources_persist_between_instances(self):
+        import tempfile
+        import os
+        from pathlib import Path
+        source = "https://crests.football-data.org/1.png"
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ,
+                WNP_BADGE_DIR=folder,WNP_LICENSED_BADGES=source):
+            with patch.object(BadgeCache,"_fetch",return_value=PNG+b"test") as fetch:
+                await BadgeCache().get(source)
+                self.assertEqual(await BadgeCache().get(source),PNG+b"test")
+                fetch.assert_awaited_once()
+                await BadgeCache().get("https://crests.football-data.org/2.png")
+                self.assertEqual(len(list(Path(folder).glob("*.png"))),1)

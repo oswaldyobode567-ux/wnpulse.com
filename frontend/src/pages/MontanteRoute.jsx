@@ -1,3 +1,4 @@
+import { initialEuro, cycleMoney, toCycleUnits } from "@/utils/montanteEuro.mjs";
 import { loadComboData } from "@/lib/comboRequest";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigationType, Link } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
@@ -132,7 +133,7 @@ export default function MontantePage() {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [days, setDays] = useState(10);
-  const [initialCapital, setInitialCapital] = useState("10000");
+  const [initialCapital, setInitialCapital] = useState(String(initialEuro));
   const capitalWords = useMontanteCapitalCopy();
   const [restartConfirmed, setRestartConfirmed] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -227,7 +228,7 @@ export default function MontantePage() {
         ...(kind !== "sync" ? {
           params: {
             days,
-            initial_bankroll: Number(initialCapital)
+            initial_bankroll: toCycleUnits(initialCapital)
           }
         } : {})
       });
@@ -305,7 +306,7 @@ export default function MontantePage() {
           <input type="number" min="0.01" step="0.01" inputMode="decimal" value={initialCapital}
             disabled={Boolean(busy)} onChange={e=>setInitialCapital(e.target.value)}
             className="min-h-11 w-36 rounded-xl border border-neutral-300 bg-white px-3 font-mono text-base text-slate-900"
-            aria-label={capitalWords.initial} data-testid="montante-initial-capital" /><span className="text-xs">FCFA</span>
+            aria-label={capitalWords.initial} data-testid="montante-initial-capital" /><span className="text-xs">EUR</span>
         </label>
         {i18n.tx(data?.status === "NONE" ? <Button onClick={() => adminAction("start")} disabled={Boolean(busy)} className="bg-orange-600 text-white hover:bg-orange-700"><Play className="me-2 h-4 w-4" />{i18n.t("D\xE9marrer")}</Button> : <Button onClick={() => adminAction("sync")} disabled={Boolean(busy)} className="bg-slate-900 text-white hover:bg-slate-800"><Radar className="me-2 h-4 w-4" />{i18n.tx(busy === "sync" ? "Contrôle…" : "Synchroniser les résultats")}</Button>)}
         {i18n.tx(data?.status !== "NONE" && <details className="w-full rounded-xl border border-neutral-200 p-3"><summary className="cursor-pointer text-xs font-semibold text-slate-600">{i18n.t("Lancer une nouvelle s\xE9rie")}</summary><p className="mt-2 text-xs text-slate-500">{i18n.t("La s\xE9rie actuelle sera archiv\xE9e sur le serveur et remplac\xE9e.")}</p><label className="mt-3 flex items-center gap-2 text-xs text-slate-600">{i18n.rich("{{v0}}Remplacer la s\xE9rie actuelle", {
@@ -395,7 +396,7 @@ function MontanteCapitalPanel({data,premium}) {
   const w = useMontanteCapitalCopy();
   const initial = numeric(data.initial_bankroll);
   const balance = numeric(data.theoretical_bankroll);
-  const money = value=>numeric(value) === null ? "—" : `${format(i18n,value,2)} FCFA`;
+  const money = value=>numeric(value) === null ? "—" : cycleMoney(value,i18n.locale);
   const metrics = [[w.initial,initial],[w.balance,balance],[w.change,balance !== null && initial !== null ? balance-initial:null],
     [w.next,data.status === "ACTIVE" ? balance:0]];
   const projected = numeric(data.capital_summary?.if_both_win);
@@ -409,7 +410,7 @@ function MontanteCapitalPanel({data,premium}) {
 function MontanteCapitalStep({row}) {
   const i18n = usePageLanguage();
   const w = useMontanteCapitalCopy();
-  return <div className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-2" data-testid="montante-capital-step">{[[w.stake,row.stake_before],[w.profit,row.profit],[w.after,row.bankroll_after],[w.odds,row.combined_odds]].map(([label,value],i)=><p key={label} className="min-w-0 text-xs leading-6 text-slate-500">{label}<bdi className="block break-words font-mono text-sm font-bold text-slate-900">{numeric(value) === null ? "—" : `${format(i18n,value,i === 3 ? 3:2)}${i === 3 ? "":" FCFA"}`}</bdi></p>)}</div>;
+  return <div className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 p-3 sm:grid-cols-2" data-testid="montante-capital-step">{[[w.stake,row.stake_before],[w.profit,row.profit],[w.after,row.bankroll_after],[w.odds,row.combined_odds]].map(([label,value],i)=><p key={label} className="min-w-0 text-xs leading-6 text-slate-500">{label}<bdi className="block break-words font-mono text-sm font-bold text-slate-900">{numeric(value) === null ? "—" : i === 3 ? format(i18n,value,3) : cycleMoney(value,i18n.locale)}</bdi></p>)}</div>;
 }
 function MontanteSelectionReport() {
   const i18n = usePageLanguage();
@@ -556,7 +557,7 @@ function MontanteArchives({ revision }) {
         <div className="mt-4 space-y-4">
           {list(cycle.history).map((step, index) => <section key={index} className="rounded-xl bg-slate-50 p-3">
             <div className="mb-2 flex items-center justify-between gap-2"><strong>{i18n.t("Étape")} {step.day}</strong><ResultBadge status={step.status} /></div>
-            <p className="mb-2 text-sm">{i18n.t("Capital théorique après étape")} : {format(i18n, step.bankroll_after, 0)} FCFA</p>
+            <p className="mb-2 text-sm">{i18n.t("Capital théorique après étape")} : {cycleMoney(step.bankroll_after,i18n.locale)}</p>
             {cycle.picks_locked ? <p className="text-sm text-slate-500">{i18n.t("Détails réservés aux abonnés")}</p> : list(step.picks).map((pick, n) => <p key={n} className="mb-2 break-words text-sm leading-relaxed"><strong>{pick.home_team} vs {pick.away_team}</strong><br />{i18n.bet(str(pick.pick))} · {i18n.t("Cote")} {format(i18n, pick.odds, 2)}<br />{dateLabel(i18n, pick.start_time)}</p>)}
           </section>)}
           {list(cycle.current_picks).length > 0 && <div><p className="mb-2 font-semibold">{i18n.t("Dernières sélections enregistrées")}</p>{list(cycle.current_picks).map((pick, n) => <p key={n} className="mb-2 break-words text-sm">{pick.home_team} vs {pick.away_team} · {i18n.bet(str(pick.pick))} · {pick.odds}</p>)}</div>}

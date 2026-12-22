@@ -295,7 +295,7 @@ def multisport_trial(match, prediction, now):
     if model.get("limited_sample") or (model.get("recent_evidence") or {}).get("cross_competition"):
         return None
     families = {"soccer": "football", "basketball": "basketball", "icehockey": "hockey",
-                "americanfootball": "american_football", "baseball": "baseball", "tennis": "tennis"}
+                "americanfootball": "american_football", "baseball": "baseball", "tennis": "tennis", "volleyball":"volleyball"}
     family = families.get(sport.split("_")[0])
     if not family or model.get("metric_family", family) != family:
         return None
@@ -304,8 +304,8 @@ def multisport_trial(match, prediction, now):
     if family == "football":
         allowed |= {"draw_no_bet", "double_chance", "btts"}
         sources = {"recent_form_pilot", "dixon_coles_pilot"}
-    elif family == "tennis":
-        allowed, sources = {"h2h"}, {"observed_tennis_form_pilot"}
+    elif family in ("tennis","volleyball"):
+        allowed, sources = {"h2h"}, {f"observed_{family}_form_pilot"}
     elif family == "american_football":
         allowed.remove("h2h")
     books = _fresh_football_quotes({**match, "bookmakers": _filtered_bookmakers(match)}, now)
@@ -351,7 +351,8 @@ def multisport_trial(match, prediction, now):
         frozen = select_candidate([candidate], match, now)
         if frozen:
             frozen["market_probability"] = round(implied*(100-push)/100, 2)
-            ranked[key] = frozen
+            ranked[key] = {**q, **frozen, "quote_status":"fresh",
+                           "evidence_team_games":r["evidence_team_games"]}
     ordered = sorted((v for k,v in ranked.items() if k not in conflict),
                      key=lambda v:(-v["estimated_win_probability"],-v["num_books"],str(contract(v))))
     return {"match_id":match["id"], "sport_key":sport, "captured_at":now.isoformat(),

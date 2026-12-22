@@ -28,8 +28,8 @@ const SPORT_TABS = [{
   key: "icehockey",
   label: "Hockey"
 }, {
-  key: "mma",
-  label: "MMA"
+  key: "volleyball",
+  label: "Volleyball"
 }, {
   key: "other",
   label: "Autres"
@@ -101,7 +101,7 @@ function sportKey(match) {
   if (/basket|nba|wnba/.test(value)) return "basketball";
   if (/tennis|\batp\b|\bwta\b/.test(value)) return "tennis";
   if (/hockey|\bnhl\b/.test(value)) return "icehockey";
-  if (/\bmma\b|\bufc\b/.test(value)) return "mma";
+  if (/volley/i.test(value)) return "volleyball";
   return "other";
 }
 function countryName(match) {

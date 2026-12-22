@@ -210,7 +210,6 @@ SUPPORTED_SPORTS = [
     {"key": "tennis", "label": "Tennis", "icon": "CircleDot", "group": "tennis"},
     {"key": "icehockey_nhl", "label": "Hockey NHL", "icon": "Snowflake", "group": "hockey"},
     {"key": "baseball_mlb", "label": "Baseball MLB", "icon": "Target", "group": "baseball"},
-    {"key": "mma_mixed_martial_arts", "label": "MMA", "icon": "Swords", "group": "mma"},
     {"key": "americanfootball_nfl", "label": "Football américain NFL", "icon": "Goal", "group": "american_football"},
 ]
 
@@ -284,7 +283,6 @@ REAL_SPORT_KEYS = [
     # ═══ BASEBALL ═══
     "baseball_mlb",
     # ═══ MMA ═══
-    "mma_mixed_martial_arts",
     # ═══ FOOTBALL AMÉRICAIN ═══
     "americanfootball_nfl",
 ]
@@ -350,6 +348,7 @@ def _sport_group_from_key(sport_key: str) -> str:
         return "hockey"
     if key.startswith("baseball"):
         return "baseball"
+    if key.startswith("volleyball_"): return "volleyball"
     if key.startswith("mma"):
         return "mma"
     if key.startswith("americanfootball") or key.startswith("american_football"):
@@ -652,7 +651,7 @@ async def _discover_active_sport_keys() -> List[str]:
                 # etre presentes dans le catalogue alors que le flag active est
                 # temporairement incoherent avec la disponibilite des rencontres.
                 key = str(sport.get("key") or "").strip()
-                if key.startswith(("soccer_", "basketball_", "tennis_", "icehockey_", "baseball_", "mma_", "americanfootball_")):
+                if key.startswith(("soccer_", "basketball_", "tennis_", "icehockey_", "baseball_", "volleyball_", "americanfootball_")):
                     keys.append(key)
             return sorted(set(keys))
     except Exception as exc:
@@ -1209,7 +1208,8 @@ async def fetch_all_matches(db) -> List[Dict]:
     cache=await db.odds_cache.find_one({"_id":"all_matches"})
     if not cache: return []
     data=cache.get("data",[])
-    return data if isinstance(data,list) else []
+    from prediction_engine import real_event
+    return [m for m in data if real_event(m)] if isinstance(data,list) else []
 
 
 async def _force_fetch_and_cache(db) -> List[Dict]:
@@ -1233,9 +1233,7 @@ async def _force_fetch_and_cache(db) -> List[Dict]:
     if not ODDS_API_KEY:
         if previous_matches:
             return previous_matches
-        matches = get_all_mock_matches()
-        await _save_to_cache(db, matches)
-        return matches
+        return []
 
     discovered = await _discover_active_sport_keys()
     african_keys = [key for key in discovered if key.startswith("soccer_")
@@ -1258,7 +1256,7 @@ async def _force_fetch_and_cache(db) -> List[Dict]:
     groups: Dict[str, List[str]] = {}
     for sk in sport_keys:
         groups.setdefault(_sport_group_from_key(sk), []).append(sk)
-    preferred_order = ["football", "basketball", "tennis", "hockey", "baseball", "mma", "american_football", "other"]
+    preferred_order = ["football", "basketball", "tennis", "hockey", "baseball", "volleyball", "american_football", "other"]
     ordered_keys: List[str] = []
     while any(groups.get(g) for g in preferred_order):
         for g in preferred_order:
@@ -1317,7 +1315,7 @@ async def _force_fetch_and_cache(db) -> List[Dict]:
     # aucun événement pour cette famille. Les événements expirés seront ensuite
     # éliminés par la fenêtre temporelle normale.
     new_groups = {_sport_group_from_match(m) for m in matches}
-    preserve_groups = {"football", "basketball", "tennis", "hockey", "baseball", "mma", "american_football"}
+    preserve_groups = {"football", "basketball", "tennis", "hockey", "baseball", "volleyball", "american_football"}
     missing_groups = preserve_groups - new_groups
     if missing_groups and previous_matches:
         preserved = [m for m in previous_matches if _sport_group_from_match(m) in missing_groups]
@@ -1330,8 +1328,6 @@ async def _force_fetch_and_cache(db) -> List[Dict]:
         if previous_matches:
             logger.error("Refresh sans données : conservation intégrale du cache précédent")
             matches = previous_matches
-        elif os.environ.get("ALLOW_MOCK_ODDS", "false").lower() in {"1", "true", "yes"}:
-            matches = get_all_mock_matches()
         else:
             logger.error("Refresh sans données et sans cache précédent")
             return []
@@ -1504,7 +1500,7 @@ async def fetch_live_scores(db) -> List[Dict]:
     old = await db.scores_cache.find_one({"_id": "live_scores"})
     catalogue = (odds_cache or {}).get("data", [])
     old_rows = (old or {}).get("data", [])
-    sports = ("soccer_", "basketball_", "tennis_", "icehockey_", "baseball_", "mma_", "americanfootball_")
+    sports = ("soccer_", "basketball_", "tennis_", "icehockey_", "baseball_", "volleyball_", "americanfootball_")
 
     def competition(row):
         key = row.get("sport_key") if isinstance(row, dict) else None
