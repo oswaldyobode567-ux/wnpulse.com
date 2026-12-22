@@ -9635,9 +9635,27 @@ async def _get_prediction_snapshot(force: bool = False) -> Dict:
     return await asyncio.shield(_ensure_prediction_snapshot_task())
 
 
-async def _keep_catalogue_warm():
+_quote_compaction_task = None
+
+
+async def _compact_quotes_after_startup():
     from quote_cache import compact_batch
     cursor = "extra_odds:"
+    failures = 0
+    await asyncio.sleep(45)
+    while cursor:
+        try:
+            cursor = await asyncio.wait_for(compact_batch(db, cursor), timeout=45)
+            failures = 0
+        except Exception as exc:
+            failures += 1
+            logging.getLogger("winpulse.catalogue").warning("Quote compression delayed (%s)", type(exc).__name__)
+            if failures >= 4:
+                return
+        await asyncio.sleep(30 * failures if failures else 4)
+
+
+async def _keep_catalogue_warm():
     # Local Mongo cache only. No provider calls or additional odds credits.
     while True:
         started = time.monotonic()
@@ -9650,12 +9668,6 @@ async def _keep_catalogue_warm():
         except Exception as exc:
             logging.getLogger("winpulse.catalogue").warning("Catalogue warmup failed: %s", type(exc).__name__)
         await asyncio.sleep(30)
-        if cursor and not cold and time.monotonic()-started < 35:
-            try:
-                cursor = await asyncio.wait_for(compact_batch(db, cursor), timeout=5)
-            except Exception as exc:
-                logging.getLogger("winpulse.catalogue").warning("Quote compression stopped (%s)",type(exc).__name__)
-                cursor = None
 
 
 async def _catalogue_snapshot(compact):
@@ -17770,7 +17782,8 @@ async def startup_event():
 
     # Recovery is queued; API readiness does not wait on external scores.
     _queue_track_results()
-    global _catalogue_warm_task
+    global _catalogue_warm_task, _quote_compaction_task
+    _quote_compaction_task = asyncio.create_task(_compact_quotes_after_startup())
     _catalogue_warm_task = asyncio.create_task(_keep_catalogue_warm())
     _track_refresh_task()
     global _today_warm_task
@@ -17862,7 +17875,7 @@ async def _recover_odds_after_startup():
 
 @app.on_event("shutdown")
 async def shutdown_event():
-    for task in (_catalogue_warm_task, _prediction_snapshot_task, _today_warm_task, _today_restore_task, _today_quality_task):
+    for task in (_quote_compaction_task, _catalogue_warm_task, _prediction_snapshot_task, _today_warm_task, _today_restore_task, _today_quality_task):
         if task and not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
