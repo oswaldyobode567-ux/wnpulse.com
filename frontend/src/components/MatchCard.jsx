@@ -1,3 +1,4 @@
+import { fanCopy } from "@/lib/fanCopy.mjs";
 import { CompetitionMark, MatchPulse } from "./MatchPulse";
 import ObservedTrends from "@/components/ObservedTrends";
 import { useMatchShareBasket } from "@/contexts/MatchShareBasket";
@@ -414,7 +415,7 @@ export default function MatchCard({ match, isAdmin, isFree, onUpgrade }) {
   const confidence = marketWinProbability(display);
   const hasConfidence = Boolean(display.pick) && confidence !== null && confidence >= 0 && confidence <= 100;
   const edge = primary ? null : finiteNumber(pred.edge);
-  const probabilityLabel = t(primary ? "Confiance du moteur" : "Probabilité estimée");
+  const probabilityLabel = t("Probabilité estimée");
 
   return <Card className={`wp-match-card ${isLive ? 'wp-match-live' : ''}`} data-testid="match-card" data-navigation-match-id={event.id || event.match_id}>
     <Link to={`/app/match/${event.id}`} className="wp-match-link" data-testid="match-card-link">
@@ -433,12 +434,12 @@ export default function MatchCard({ match, isAdmin, isFree, onUpgrade }) {
       {!locked && (pred.pick ? <div className="wp-pick-panel">
         <div className="wp-pick-heading"><span>{display.market_label ? translateBetText(display.market_label,t,formatNumber) : t("Pronostic")}</span><span>{t("Cote")}</span></div>
         <div className="wp-pick-main"><strong><bdi>{translateBetText(display.pick,t,formatNumber,teams)}</bdi></strong><bdi className="wp-odds">{formatOdds(display.pick_odds,formatNumber)}</bdi></div>
-        {display.best_bookmaker && <p className="wp-bookmaker">{t("chez {{bookmaker}}",{bookmaker:display.best_bookmaker})}</p>}
+        {isAdmin && display.best_bookmaker && <p className="wp-bookmaker">{t("chez {{bookmaker}}",{bookmaker:display.best_bookmaker})}</p>}
       </div> : <div className="wp-pick-panel" data-testid="match-selection-unavailable"><p className="font-semibold text-slate-700">{t("Sélection indisponible")}</p><p className="mt-1 text-sm text-slate-500">{t("Aucune sélection exploitable dans les données reçues pour cette rencontre.")}</p></div>)}
       {locked && <div className="wp-pick-panel wp-pick-locked"><Lock className="h-4 w-4" aria-hidden="true"/><span>{t("Pick verrouillé")}</span><span className="wp-pro-chip">PRO</span></div>}
       <div className="wp-match-bottom">{!locked && !primary && pred.label && <PredictionEvidence prediction={pred} compact/>}{hasConfidence && !locked && <span className="wp-confidence" data-testid="match-confidence"><span>{probabilityLabel}</span><bdi>{formatNumber(confidence/100,{style:'percent',maximumFractionDigits:0})}</bdi></span>}</div>
       {hasConfidence && !locked && <ConfidenceBar value={confidence} label={probabilityLabel}/>}
-      {!locked && !primary && !unavailable && pred.risk_policy_version && <div className="flex flex-wrap items-center gap-2 text-xs leading-5 text-slate-600" data-testid="match-model-evidence">
+      {isAdmin && !locked && !primary && !unavailable && pred.risk_policy_version && <div className="flex flex-wrap items-center gap-2 text-xs leading-5 text-slate-600" data-testid="match-model-evidence">
 
         {pred.hybrid_applied && <span className="rounded-full border border-orange-200 px-2 py-0.5" title={t("Estimation expérimentale : amélioration des résultats non démontrée.")}>{t(pred.hybrid_validation === "retrospective_only" ? "Hybride · test historique" : "Modèle pilote")}</span>}
       </div>}
@@ -1033,14 +1034,14 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
     {row===alternative && <p className="mb-3 rounded-xl bg-indigo-50 p-2 text-xs font-bold text-indigo-800">{marketHeading[2]}</p>}<div className="flex flex-wrap items-start justify-between gap-2"><span className="text-xs font-bold uppercase tracking-wide text-indigo-700">{w.families[row.market] || row.market_label}</span></div>
     <h3 className="mt-3 break-words text-base font-extrabold leading-6 text-slate-900">{translateBetText(row.pick,t,formatNumber)}</h3>{row.alternative_result_confirmed && resultWords[row.result] && <p className={`mt-2 text-xs font-bold ${row.result==="won"?"text-emerald-700":row.result==="lost"?"text-red-700":"text-slate-600"}`}>{resultWords[row.result]}</p>}
     <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs text-slate-600">{[[w.win, probability(row,"estimated_win_probability")],[w.push, probability(row,"push_probability")],[w.loss, probability(row,"estimated_loss_probability")]].map(([label,value])=><div key={label} className="min-w-0"><span className="block break-words leading-4">{label}</span><bdi className="mt-1 block text-sm font-extrabold text-slate-900">{percent(value)}</bdi></div>)}</div>
-    {(!theoretical || (scorePilot && row.selection_available === true && row.quote_status === "fresh" && row.best_bookmaker)) && row.pick_odds != null && row.selection_available !== false ? <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3"><span className="text-xs text-slate-500">{w.odds} · {row.best_bookmaker}{row.quote_status !== "fresh" && <span className="block text-xs text-slate-500">{({fr:"Heure non vérifiée",en:"Time not verified",es:"Hora no verificada",pt:"Hora não verificada",de:"Zeit nicht verifiziert",ar:"الوقت غير مؤكد"})[language] || "Time not verified"}</span>}</span><bdi className="font-mono text-2xl font-black text-orange-600">{formatOdds(row.pick_odds,formatNumber)}</bdi></div> : theoretical ? <span className="mt-3 block text-xs text-slate-500">{w.noQuote}</span> : null}
+    {(!theoretical || (scorePilot && row.selection_available === true && row.quote_status === "fresh" && row.best_bookmaker)) && row.pick_odds != null && row.selection_available !== false ? <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3"><span className="text-xs text-slate-500">{w.odds}{user?.is_admin && <> · {row.best_bookmaker}</>}{row.quote_status !== "fresh" && <span className="block text-xs text-slate-500">{({fr:"Heure non vérifiée",en:"Time not verified",es:"Hora no verificada",pt:"Hora não verificada",de:"Zeit nicht verifiziert",ar:"الوقت غير مؤكد"})[language] || "Time not verified"}</span>}</span><bdi className="font-mono text-2xl font-black text-orange-600">{formatOdds(row.pick_odds,formatNumber)}</bdi></div> : theoretical ? <span className="mt-3 block text-xs text-slate-500">{w.noQuote}</span> : null}
     {user?.is_admin && !theoretical && row.selection_available!==false && finiteNumber(row.pick_odds)>1 && <AdminShareActions isAdmin={true} item={shareItem(row)} kind={row.alternative_result_confirmed?"results":"picks"}/>}
   </article>;
   return <AdminShareProvider sharedAcrossMatches isAdmin={Boolean(user?.is_admin)} items={choices.filter(row=>row.selection_available!==false && finiteNumber(row.pick_odds)>1).map(shareItem)}><section className="mb-6 min-w-0 rounded-3xl border border-indigo-100 bg-gradient-to-b from-indigo-50/60 to-white p-4 sm:p-6" data-testid="multi-market-board">
     <h2 className="text-xl font-extrabold tracking-tight text-slate-900">{w.title}</h2>
     {prediction.analysis_snapshot?.archived && <p className="my-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900" data-testid="archived-market-analysis">{detailWords.archived}</p>}
     <AdminShareToolbar/>
-    {model?.limited_sample && <p data-testid="cup-sample-note" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-950">
+    {user?.is_admin && model?.limited_sample && <p data-testid="cup-sample-note" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-950">
       {({fr:"Estimations provisoires sur cinq matchs de coupe par équipe. Ces calculs sont exclus des pronostics et des combinés.",
         en:"Preliminary estimates based on five cup matches per team. Excluded from picks and combos.",
         es:"Estimaciones provisionales basadas en cinco partidos de copa por equipo. Excluidas de pronósticos y combinadas.",
@@ -1048,13 +1049,13 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
         de:"Vorläufige Schätzungen aus fünf Pokalspielen je Team. Von Tipps und Kombis ausgeschlossen.",
         ar:"تقديرات أولية مبنية على خمس مباريات كأس لكل فريق، ولا تُستخدم في الترشيحات أو التجميعات."})[language] || "Preliminary estimates · 5 matches per team"}
     </p>}
-    {scorePilot && <p className="mt-3 text-xs text-slate-600">{t("Estimations indépendantes à partir des scores historiques, modèle expérimental. Les cotes affichées correspondent aux marchés observés.")}</p>}
+    {(scorePilot || model?.limited_sample) && <p className="mb-3 text-xs text-amber-800">{fanCopy(language).provisional}</p>}
     {hasModel && model.metric_family !== "tennis" && <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl bg-white p-4 text-xs text-slate-500">{[[scorePilot&&model.metric_family!=="hockey"?t("Points attendus à domicile"):w.homeGoals,model.expected_home_goals],[scorePilot&&model.metric_family!=="hockey"?t("Points attendus à l’extérieur"):w.awayGoals,model.expected_away_goals]].map(([label,value])=><div key={label}><span>{label}</span><bdi className="mt-1 block text-xl font-extrabold text-slate-900">{number(value)}</bdi></div>)}</div>}
     <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label={w.title}>{["all",...families].map(key=><button key={key} type="button" aria-pressed={family===key} onClick={()=>setFamily(key)} className={`min-h-11 max-w-full rounded-xl border px-3 py-2 text-sm font-semibold ${family===key ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-200 bg-white text-slate-700"}`}>{key==="all" ? w.all : w.families[key] || key}</button>)}</div>
     <h3 className="mt-5 text-sm font-bold text-slate-700">{preferred && (preferred.analysis_only || preferred.selection_available===false || !(finiteNumber(preferred.pick_odds)>1)) ? w.analysis : w.choices}</h3><div className="mt-3 grid min-w-0 gap-2">{choices.filter(row=>family==="all" || row.market===family).map((row,i)=>renderRow(row,i))}</div>
     {!choices.some(row=>family==="all" || row.market===family) && <p className="mt-3 text-sm text-slate-500">{w.empty}</p>}
     {visibleAnalysis.length > 0 && <details open={family !== "all" || model?.limited_sample || !choices.length || undefined} className="mt-5 rounded-2xl border border-slate-200 bg-white p-3"><summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-slate-800">{w.analysis} ({visibleAnalysis.length})</summary><div className="mt-3 grid min-w-0 gap-2">{visibleAnalysis.map((row,i)=>renderRow(row,i,true))}</div></details>}
-    {hasModel && <details className="mt-4 border-t border-slate-200 pt-3"><summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-slate-700">{profileWords.method}</summary><p className="mt-2 text-xs leading-6 text-slate-600">{profileWords.experimental}</p><p className="mt-2 text-xs text-slate-600">{profileWords.history} : {number(model.model_fixtures)}</p>{model.latest_fixture_at && <p className="mt-2 text-xs text-slate-600">{profileWords.updated} : {String(model.latest_fixture_at).slice(0,10)}</p>}</details>}<details className="mt-2 text-xs leading-6 text-slate-600"><summary className="cursor-pointer">{profileWords.method}</summary>{w.note}</details>
+    {user?.is_admin && <>{hasModel && <details className="mt-4 border-t border-slate-200 pt-3"><summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-slate-700">{profileWords.method}</summary><p className="mt-2 text-xs leading-6 text-slate-600">{profileWords.experimental}</p><p className="mt-2 text-xs text-slate-600">{profileWords.history} : {number(model.model_fixtures)}</p>{model.latest_fixture_at && <p className="mt-2 text-xs text-slate-600">{profileWords.updated} : {String(model.latest_fixture_at).slice(0,10)}</p>}</details>}<details className="mt-2 text-xs leading-6 text-slate-600"><summary className="cursor-pointer">{profileWords.method}</summary>{w.note}</details></>}
   </section></AdminShareProvider>;
 }
 

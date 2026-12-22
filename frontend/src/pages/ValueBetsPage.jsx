@@ -1,3 +1,4 @@
+import { fanCopy } from "@/lib/fanCopy.mjs";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "@/lib/api";
@@ -139,6 +140,7 @@ function ValueBetCard({
   bet
 }) {
   const i18n = usePageLanguage();
+  const {user} = useAuth();
   const copy = retentionCopy(i18n);
   const kickoff = kickoffLabels(i18n, matchTimestamp(bet.commence_time || bet.start_time));
   const {
@@ -155,12 +157,12 @@ function ValueBetCard({
             <p className="text-xs font-bold uppercase tracking-wider text-orange-600 break-words">{i18n.tx(bet.sport_title || "Compétition non communiquée")}</p>
             {i18n.tx(bet.country && <p className="mt-1 text-xs text-slate-500">{i18n.tx(bet.country)}</p>)}
           </div>
-          <Badge className={positive ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-slate-50 text-slate-700"}>
+          {user?.is_admin && <Badge className={positive ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-slate-50 text-slate-700"}>
             {i18n.tx(edge === null ? "Écart non communiqué" : i18n.t("{{v0}}{{v1}} points", {
             v0: positive ? "+" : "",
             v1: numberFormat(i18n).format(edge)
           }))}
-          </Badge>
+          </Badge>}
         </div>
         <div className="mt-3 text-xs font-semibold text-slate-600">{bet.phase === "live" ? copy.live : matchTimestamp(bet.commence_time) !== null && matchTimestamp(bet.commence_time) <= Date.now() ? copy.started : copy.upcoming}</div>
         <h2 className="mt-4 break-words font-heading text-xl font-extrabold leading-snug text-slate-900">
@@ -186,15 +188,16 @@ function ValueBetCard({
           <p>{bet.quote_available && finiteNumber(bet.current_odds) > 1 ? `${copy.lastOdds} : ${oddsFormat(i18n).format(bet.current_odds)}` : copy.missing}</p>
           {bet.quote_available && !bet.value_currently_detected && <p className="text-amber-700">{copy.lostEdge}</p>}
         </div>}
-        <dl className="mt-5 grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
+        <dl className="mt-5 grid grid-cols-1 gap-3 min-[400px]:grid-cols-1">
           <div className="rounded-lg bg-slate-50 p-3"><dt className="text-xs text-slate-600">{i18n.t("Estimation WinPulse")}</dt><dd className="mt-1 font-mono text-base font-bold text-slate-900">{i18n.tx(metric(i18n, probability))}</dd></div>
-          <div className="rounded-lg bg-slate-50 p-3"><dt className="text-xs text-slate-600">{i18n.t("Probabilit\xE9 implicite de la cote")}</dt><dd className="mt-1 font-mono text-base font-bold text-slate-900">{i18n.tx(metric(i18n, implied))}</dd></div>
+
         </dl>
         <details className="group mt-5 border-t border-neutral-100 pt-4">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-slate-800 [&::-webkit-details-marker]:hidden">{i18n.t("Comprendre ce pronostic")}<ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
           </summary>
           <div className="mt-2 space-y-3 text-sm leading-relaxed text-slate-600">
             <p>{i18n.tx(marketExplanation(i18n, bet))}</p>
+            {user?.is_admin && <>
             {i18n.tx(edge !== null ? <p>{i18n.rich("WinPulse affiche une estimation de {{v0}}. La cote de {{v1}} correspond \xE0 {{v2}} en probabilit\xE9 implicite : l\u2019\xE9cart est de {{v3}}. {{v4}}", {
               v0: <strong>{i18n.tx(metric(i18n, probability))}</strong>,
               v1: <strong>{i18n.tx(oddsFormat(i18n).format(odds))}</strong>,
@@ -202,7 +205,7 @@ function ValueBetCard({
               v3: <strong>{i18n.tx(metric(i18n, edge, " points"))}</strong>,
               v4: i18n.tx(positive ? "Cela signale une opportunité possible si l’estimation est fiable." : "Ces chiffres ne montrent pas d’avantage positif à cette cote.")
             })}</p> : <p>{i18n.t("Il manque une cote ou une probabilit\xE9 valide pour expliquer l\u2019\xE9cart de cette s\xE9lection.")}</p>)}
-            <p className="text-xs text-slate-500">{i18n.t("L\u2019\xE9cart de probabilit\xE9 n\u2019est pas un pourcentage de gain. Les cotes \xE9voluent et l\u2019estimation peut \xEAtre erron\xE9e. Pour un march\xE9 avec remboursement, la probabilit\xE9 implicite ne d\xE9crit pas \xE0 elle seule toutes les issues de r\xE8glement.")}</p>
+            <p className="text-xs text-slate-500">{i18n.t("L\u2019\xE9cart de probabilit\xE9 n\u2019est pas un pourcentage de gain. Les cotes \xE9voluent et l\u2019estimation peut \xEAtre erron\xE9e. Pour un march\xE9 avec remboursement, la probabilit\xE9 implicite ne d\xE9crit pas \xE0 elle seule toutes les issues de r\xE8glement.")}</p> </>}
           </div>
         </details>
       </div>
@@ -283,12 +286,12 @@ export default function ValueBetsPage() {
           <div>
             <div className="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-orange-600"><Target className="h-4 w-4" aria-hidden="true" />{i18n.t("D\xE9tecteur de value bets")}</div>
             <h1 className="font-heading text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">{i18n.t("Des opportunit\xE9s \xE0 examiner")}</h1>
-            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-600">{i18n.t("Retrouve la rencontre, son horaire, le march\xE9 conseill\xE9 et les chiffres qui expliquent chaque s\xE9lection.")}</p>
+          <p className="mt-2 text-sm text-slate-600">{fanCopy(i18n.language).offer}</p>
           </div>
           {i18n.tx(!authLoading && !locked && <Button variant="outline" onClick={() => setReloadKey(value => value + 1)} disabled={current.status === "loading"} data-testid="value-bets-refresh"><RefreshCw className="me-2 h-4 w-4" aria-hidden="true" />{i18n.t("Actualiser")}</Button>)}
         </div>
 
-        <Card className="mb-6 border-orange-200 bg-orange-50/40 p-5">
+        {user?.is_admin ? <Card className="mb-6 border-orange-200 bg-orange-50/40 p-5">
           <div className="flex items-start gap-3">
             <Info className="mt-0.5 h-5 w-5 shrink-0 text-orange-600" aria-hidden="true" />
             <div className="text-sm leading-relaxed text-slate-700">
@@ -303,12 +306,12 @@ export default function ValueBetsPage() {
               </details>
             </div>
           </div>
-        </Card>
+        </Card> : <p className="my-4 text-sm text-slate-600">{fanCopy(i18n.language).risk}</p>}
 
         {i18n.tx(authLoading || !locked && current.status === "loading" && !current.bets.length ? <div className="grid gap-5 md:grid-cols-2" role="status" aria-label={i18n.t("Chargement des sélections")}><Skeleton className="h-80" /><Skeleton className="h-80" /></div> : locked ? <Card className="border-dashed border-orange-200 bg-white p-8 text-center" data-testid="value-bets-locked">
             <Lock className="mx-auto mb-3 h-10 w-10 text-orange-500" aria-hidden="true" />
             <h2 className="mb-2 font-heading text-2xl font-extrabold text-slate-900">{i18n.t("Les value bets sont r\xE9serv\xE9s \xE0 Pro")}</h2>
-            <p className="mx-auto mb-5 max-w-xl text-sm leading-relaxed text-slate-600">{i18n.t("Acc\xE8de aux rencontres, dates, march\xE9s et explications des s\xE9lections avec ton abonnement Pro.")}</p>
+            <p className="my-3 text-sm text-slate-600">{fanCopy(i18n.language).offer}</p>
             {i18n.tx(user ? <Button asChild className="wp-gradient-warm border-0 text-white" data-testid="upgrade-value-bets-btn"><Link to="/app/abonnement"><Sparkles className="me-2 h-4 w-4" aria-hidden="true" />{i18n.t("Découvrir l’offre Pro")}</Link></Button> : <Button asChild className="wp-gradient-warm border-0 text-white"><Link to="/register">{i18n.t("Cr\xE9er mon compte")}</Link></Button>)}
           </Card> : current.status === "error" && !current.bets.length ? <Card className="border-amber-200 bg-white p-8 text-center" role="alert">
             <p className="mb-4 text-sm text-slate-700">{i18n.tx(current.message)}</p>
@@ -344,7 +347,6 @@ export default function ValueBetsPage() {
       </div>
     </AppLayout>;
 }
-
 
 function ValueResults({ report, i18n }) {
   const rate = value => value == null ? "—" : i18n.formatNumber(value / 100, { style: "percent", maximumFractionDigits: 1 });

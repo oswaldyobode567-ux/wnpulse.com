@@ -1,3 +1,4 @@
+import { fanCopy } from "@/lib/fanCopy.mjs";
 import { marketWinProbability } from "@/components/MatchCard";
 import { probabilityWords, estimateMessage, winPercent } from "@/lib/comboProbability.mjs";
 import TicketShare from "@/components/TicketShare";
@@ -156,9 +157,8 @@ function explainMarket(i18n, pick) {
     }
     return i18n.t("Le pari porte sur le total indiqué. Vérifie les règles de la ligne et de la période choisies.");
   }
-  if (/vainqueur|victoire|h2h|1x2/.test(market)) return /^(nul|draw|match nul)$/.test(choice) ? i18n.t("La sélection prévoit un match nul sur la période couverte.") : i18n.t("Le moteur retient {{v0}} comme vainqueur sur la p\xE9riode couverte.", {
-    v0: i18n.bet(pick.pick)
-  });
+  if (/vainqueur|victoire|h2h|1x2/.test(market)) return /^(nul|draw|match nul)$/.test(choice) ? i18n.t("La sélection prévoit un match nul sur la période couverte.") : i18n.bet(pick.pick);
+
   return i18n.t("Lis cette sélection avec son marché et sa période. La fiche du match présente les informations disponibles.");
 }
 function normalizeCatalogue(payload) {
@@ -350,9 +350,9 @@ function ticketMessage(i18n, name, picks) {
     v9: p.synthetic ? i18n.t(" · Marché estimé, cote à confirmer") : ""
   })), i18n.t("Cote cumul\xE9e : {{v0}}", {
     v0: format(i18n, metrics.totalOdds)
-  }), metrics.confidence !== null ? i18n.t("Confiance moyenne du moteur : {{v0}} % (indicateur, pas un taux de r\xE9ussite)", {
-    v0: format(i18n, metrics.confidence, 1)
-  }) : i18n.t("Confiance moyenne non disponible"), i18n.t("Sélections et cotes à vérifier avant les rencontres."), "https://wnpulse.com"].join("\n\n");
+  }), metrics.confidence !== null ? fanCopy(i18n.language).average + " · " + format(i18n, metrics.confidence, 1) + " %"
+
+  : i18n.t("Confiance moyenne non disponible"), i18n.t("Sélections et cotes à vérifier avant les rencontres."), "https://wnpulse.com"].join("\n\n");
 }
 function normalizeSaved(payload) {
   if (!record(payload) || !Array.isArray(payload.combos)) throw new Error("INVALID_SAVED");
@@ -1203,7 +1203,7 @@ export default function ComboBuilderPage() {
               <div id="cb-ticket-content" hidden={mobile && !ticketOpen} className="cb-ticket-content">
                 {i18n.tx(!selectedPicks.length ? <div className="cb-ticket-empty"><Plus aria-hidden="true" /><h3>{i18n.t("Ton ticket commence ici")}</h3><p>{i18n.t("Ajoute une option sur une rencontre. Tu peux remplacer ton choix sans ajouter deux paris sur le m\xEAme match.")}</p></div> : <>
                   <div className="cb-ticket-total"><span>{i18n.t("Cote cumul\xE9e")}</span><strong data-testid="builder-total-odds">{metrics.totalOdds === null ? probabilityWords(i18n)[1] : format(i18n, metrics.totalOdds)}</strong><p>{metrics.totalOdds === null ? probabilityWords(i18n)[2] : i18n.t("Produit des cotes des s\xE9lections du ticket.")}</p></div>
-                  <dl className="cb-ticket-metrics"><div><dt>{i18n.t("Confiance moyenne du moteur")}</dt><dd>{i18n.tx(metrics.confidence === null ? "Non disponible" : `${format(i18n, metrics.confidence, 1)} %`)}</dd></div><div><dt>{i18n.t("Estimation sous hypothèse d’indépendance")}</dt><dd>{metrics.independenceEstimate == null ? "—" : `${format(i18n, metrics.independenceEstimate, 1)} %`}</dd></div><div><dt>{i18n.t("Sports repr\xE9sent\xE9s")}</dt><dd>{i18n.tx(metrics.sports)}</dd></div></dl><p className="cb-small-note">{i18n.t("La confiance moyenne ne repr\xE9sente pas la probabilit\xE9 que le combin\xE9 passe.")}</p>
+                  <dl className="cb-ticket-metrics"><div><dt>{fanCopy(i18n.language).average}</dt><dd>{i18n.tx(metrics.confidence === null ? "Non disponible" : `${format(i18n, metrics.confidence, 1)} %`)}</dd></div><div><dt>{i18n.t("Estimation sous hypothèse d’indépendance")}</dt><dd>{metrics.independenceEstimate == null ? "—" : `${format(i18n, metrics.independenceEstimate, 1)} %`}</dd></div><div><dt>{i18n.t("Sports repr\xE9sent\xE9s")}</dt><dd>{i18n.tx(metrics.sports)}</dd></div></dl><p className="cb-small-note">{i18n.t("La confiance moyenne ne repr\xE9sente pas la probabilit\xE9 que le combin\xE9 passe.")}</p>
                   <div className="cb-ticket-list" data-testid="builder-legs-list">{i18n.tx(selectedPicks.map((pick, index) => {
                       const outdated = !pick._available || dateValue(pick.commence_time) === null || dateValue(pick.commence_time) <= now;
                       return <div key={pick._key} className={`cb-ticket-leg${outdated ? " cb-ticket-leg--warning" : ""}`}><div className="cb-leg-number">{i18n.tx(index + 1)}</div><div><p>{pick.home_team} <span>{i18n.t("contre")}</span> {pick.away_team}</p><p>{i18n.bet(pick.market_label)} · <strong>{i18n.bet(pick.pick)}</strong></p><p>{i18n.rich("{{v0}} \xB7 Cote {{v1}}", {

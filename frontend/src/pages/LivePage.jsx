@@ -1,3 +1,4 @@
+import { fanCopy } from "@/lib/fanCopy.mjs";
 // WNPulse Live : scores et diffusions vidéo réunis dans ce fichier.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppLayout, { usePageLanguage } from "@/components/AppLayout";
@@ -16,19 +17,9 @@ const LIVE_CACHE_KEY = "winpulse_live_scores_v2";
 const LIVE_CACHE_MAX_AGE_MS = 5 * 60_000;
 const LIVE_WARMUP_MAX_MS = 90_000;
 function scoresErrorMessage(i18n, code, status) {
-  const messages = {
-    provider_not_configured: i18n.t("Le service de scores n’est pas configuré. Contactez l’équipe WinPulse."),
-    provider_access_denied: i18n.t("Le fournisseur refuse l’accès aux scores. L’équipe WinPulse doit vérifier sa configuration."),
-    provider_quota_exhausted: i18n.t("Le quota du fournisseur de scores est épuisé. L’équipe WinPulse doit rétablir le service."),
-    provider_rate_limited: i18n.t("Le fournisseur limite les demandes. Une nouvelle tentative sera effectuée automatiquement."),
-    provider_timeout: i18n.t("Le fournisseur de scores met trop de temps à répondre. Nouvelle tentative automatique à venir."),
-    scores_cache_unavailable: i18n.t("Le service de scores est temporairement indisponible. Nouvelle tentative automatique à venir."),
-    sport_not_supported: i18n.t("Les scores de ces compétitions ne sont pas disponibles auprès du fournisseur.")
-  };
-  if (messages[code]) return messages[code];
+
   if (status === 401 || status === 403) return i18n.t("Votre session a expiré ou l’accès est refusé. Reconnectez-vous pour réessayer.");
-  if (status === 404) return i18n.t("Le service de scores n’est pas disponible sur cette version du serveur.");
-  if (code === "ECONNABORTED" || code === "ETIMEDOUT") return i18n.t("Le serveur met trop de temps à répondre. Nouvelle tentative automatique à venir.");
+
   return i18n.t("Les scores ne peuvent pas être actualisés pour le moment. Nouvelle tentative automatique à venir.");
 }
 function readCachedScores() {
@@ -79,6 +70,7 @@ function formatTime(i18n, value, format) {
 }
 export default function LivePage() {
   const i18n = usePageLanguage();
+  const {user} = useAuth();
   const [initialCache] = useState(readCachedScores);
   const [scores, setScores] = useState(initialCache?.scores || []);
   const [sportFilter,setSportFilter]=useState("all");
@@ -265,7 +257,7 @@ export default function LivePage() {
         </Badge>
 
         <div className="ms-auto">
-          <LiveDataBadge />
+          {user?.is_admin && <LiveDataBadge />}
         </div>
       </div>
 
@@ -279,7 +271,7 @@ export default function LivePage() {
         <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} />
         {i18n.tx(refreshing || awaitingRefresh ? "Actualisation en cours…" : "Actualiser")}
       </button>
-      {i18n.tx(awaitingRefresh && <p className="mt-2 text-xs text-slate-500" role="status">{i18n.t("Le fournisseur pr\xE9pare les scores. La page se mettra \xE0 jour automatiquement.")}</p>)}
+      {i18n.tx(awaitingRefresh && <p className="mt-2 text-xs text-slate-500" role="status">{fanCopy(i18n.language).scores}</p>)}
       {i18n.tx(error && <p className="mt-2 text-sm text-amber-700" role="alert">{i18n.tx(error)}</p>)}
     </div>
 

@@ -1,5 +1,6 @@
 """JWT + bcrypt authentication utilities."""
 import os
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -31,6 +32,7 @@ def verify_password(password: str, hashed: str) -> bool:
 def create_access_token(user_id: str, email: str) -> str:
     payload = {
         "sub": user_id,
+        "jti": uuid.uuid4().hex,
         "email": email,
         "exp": datetime.now(timezone.utc) + timedelta(hours=JWT_EXPIRE_HOURS),
         "iat": datetime.now(timezone.utc),

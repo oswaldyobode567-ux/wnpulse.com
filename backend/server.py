@@ -40,7 +40,11 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from pymongo import ReturnDocument, UpdateOne
 from pymongo.errors import DuplicateKeyError, BulkWriteError
 
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from request_capacity import CompactCatalogue, password_work
 from auth import (
+    decode_token,
     hash_password, verify_password, create_access_token,
     get_current_user_payload, get_optional_user_payload,
 )
@@ -634,6 +638,8 @@ _COMMON_PASSWORDS = {
 }
 
 def _password_security_error(password: str, email_addr: str = "") -> Optional[str]:
+    if len(password.encode("utf-8")) > 72:
+        return "Le mot de passe doit tenir dans 72 octets UTF-8"
     if len(password) < 10:
         return "Le mot de passe doit contenir au moins 10 caractères"
     lowered = password.casefold()
@@ -679,7 +685,7 @@ def _identifier_hash(value: str) -> str:
 async def _consume_security_limit(
     scope: str, identifier: str, *, limit: int, window_seconds: int, detail: str = "Trop de tentatives. Réessaie plus tard."
 ) -> None:
-    """Rate limiting MongoDB partagé entre replicas. Échec DB => fail-open pour disponibilité."""
+    """Rate limiting MongoDB partagé entre replicas. Authentification suspendue si le compteur est indisponible."""
     now = datetime.now(timezone.utc)
     bucket = int(now.timestamp()) // max(1, window_seconds)
     identifier_hash = _identifier_hash(identifier)
@@ -704,6 +710,8 @@ async def _consume_security_limit(
     except HTTPException:
         raise
     except Exception:
+        if scope.startswith(("register_", "login_", "forgot_", "reset_", "social_")):
+            raise HTTPException(503, "AUTH_UNAVAILABLE", headers={"Retry-After": "5"}) from None
         return
 
 
@@ -861,12 +869,15 @@ async def _validate_registered_session(token: str) -> tuple[bool, str]:
     Pour Admin, aucune comparaison avec active_session_hash : plusieurs
     navigateurs/appareils peuvent rester connectés en parallèle.
     """
-    if not token:
-        return True, ""
+    claims = decode_token(token)
+    if not claims:
+        return False, "INVALID_TOKEN"
 
     token_hash = _auth_token_hash(token)
-    session = await db.auth_sessions.find_one({"_id": token_hash})
-    if not session or session.get("revoked") is True:
+    session = await db.auth_sessions.find_one(
+        {"_id": token_hash}, {"user_id": 1, "revoked": 1, "last_seen_at": 1}
+    )
+    if not session or session.get("revoked") is True or session.get("user_id") != claims["sub"]:
         return False, "SESSION_REVOKED"
 
     user = await db.users.find_one(
@@ -8884,6 +8895,27 @@ async def get_named_language_catalogue(language: str, request: Request):
 
 
 
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith("/api/auth/"):
+        # FastAPI includes the raw input by default, even for password fields.
+        return JSONResponse(status_code=422, content={"detail": [
+            {"loc": error["loc"], "type": error["type"], "msg": "Invalid input"}
+            for error in exc.errors()
+        ]})
+    return await request_validation_exception_handler(request, exc)
+
+
+def _session_error(request, status_code, code):
+    headers = {"Cache-Control": "no-store", "Vary": "Origin", "X-Content-Type-Options": "nosniff"}
+    origin = request.headers.get("origin")
+    if origin and origin in CORS_ORIGINS:
+        headers.update({"Access-Control-Allow-Origin": origin, "Access-Control-Allow-Credentials": "true"})
+    if status_code == 503:
+        headers["Retry-After"] = "5"
+    return JSONResponse({"detail": code}, status_code=status_code, headers=headers)
+
+
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
     # Anti-partage de compte : tout JWT présenté doit correspondre à une
@@ -8897,22 +8929,9 @@ async def security_middleware(request: Request, call_next):
                 try:
                     session_ok, session_code = await _validate_registered_session(bearer_token)
                 except Exception:
-                    # Fail-open uniquement en cas de panne Mongo transitoire :
-                    # l'auth JWT habituelle continue de protéger la requête.
-                    session_ok, session_code = True, ""
-
+                    return _session_error(request, 503, "SESSION_UNAVAILABLE")
                 if not session_ok:
-                    return JSONResponse(
-                        status_code=401,
-                        content={
-                            "detail": session_code or "SESSION_REVOKED",
-                            "message": (
-                                "Ce compte a été connecté sur un autre appareil ou navigateur. "
-                                "Reconnecte-toi pour continuer."
-                            ),
-                        },
-                        headers={"Cache-Control": "no-store, max-age=0"},
-                    )
+                    return _session_error(request, 401, session_code or "SESSION_REVOKED")
 
     # Limite les gros corps de requête JSON/form avant parsing.
     content_length = request.headers.get("content-length")
@@ -9044,7 +9063,7 @@ async def _create_account(payload: RegisterPayload, request: Request, identity=N
         "email": email_addr,
         "name": display_name,
         "full_name": display_name,
-        "password_hash": hash_password(payload.password),
+        "password_hash": await password_work(hash_password, payload.password),
         "created_at": datetime.now(timezone.utc).isoformat(),
         "subscription": "elite" if is_admin else "free",
         "is_admin": is_admin,
@@ -9091,7 +9110,7 @@ async def login(payload: LoginPayload, request: Request):
     await _consume_security_limit("login_email", email_addr, limit=10, window_seconds=900)
 
     user = await db.users.find_one({"email": email_addr})
-    if not user or not verify_password(payload.password, user.get("password_hash", "")):
+    if not user or not await password_work(verify_password, payload.password, user.get("password_hash", "")):
         # Message volontairement générique pour éviter l'énumération de comptes.
         raise HTTPException(status_code=401, detail="Email ou mot de passe incorrect")
 
@@ -9232,9 +9251,11 @@ async def reset_password(payload: ResetPasswordPayload, request: Request):
         raise HTTPException(status_code=400, detail=password_error)
 
     # Empêche de remettre exactement le mot de passe actuel sans consommer le lien.
-    if verify_password(payload.new_password, user.get("password_hash", "")):
+    if await password_work(verify_password, payload.new_password, user.get("password_hash", "")):
         raise HTTPException(status_code=400, detail="Choisis un nouveau mot de passe différent de l'ancien")
 
+    new_hash = await password_work(hash_password, payload.new_password)
+    now = datetime.now(timezone.utc)
     # Consommation atomique : deux clics simultanés ne peuvent pas réutiliser le même lien.
     consumed = await db.password_reset_tokens.find_one_and_update(
         {
@@ -9252,7 +9273,7 @@ async def reset_password(payload: ResetPasswordPayload, request: Request):
         {"id": user["id"]},
         {
             "$set": {
-                "password_hash": hash_password(payload.new_password),
+                "password_hash": new_hash,
                 "password_changed_at": now.isoformat(),
             }
         },
@@ -9860,19 +9881,47 @@ def _log_dashboard_builder_coverage(matches, predictions):
         "Dashboard cached builder coverage: %s eligible, %s changed, example=%s", eligible, changed, sample)
 
 
+_public_catalogue = CompactCatalogue()
+_member_catalogue = CompactCatalogue()
+
+
 @app.get("/api/matches")
-async def get_matches(response: Response, payload: Optional[dict] = Depends(get_optional_user_payload), compact: bool = False):
+async def get_matches(request: Request, response: Response,
+                      payload: Optional[dict] = Depends(get_optional_user_payload), compact: bool = False):
     started = time.monotonic()
     snapshot, cache_mode = await _catalogue_snapshot(compact)
     prepared = time.monotonic()
+    # Always check the current entitlement before selecting an audience.
+    is_paid = await _has_paid_access(payload)
+    manifest = None if is_paid else await _discovery_manifest(snapshot)
+
+    def render():
+        return _render_matches(snapshot, manifest or {}, is_paid, compact)
+
+    if compact:
+        cache = _member_catalogue if is_paid else _public_catalogue
+        result = await cache.response(snapshot.get("timestamp"), manifest, render,
+                                      request.headers.get("accept-encoding", ""))
+        response = result
+    else:
+        response.headers["Cache-Control"] = "private, no-store"
+        result = render()
+    duration = (time.monotonic() - started) * 1000
+    response.headers["X-Catalogue-Cache"] = cache_mode
+    response.headers["Server-Timing"] = f"catalogue;dur={duration:.1f};desc=\"{cache_mode}\", snapshot;dur={(prepared-started)*1000:.1f}"
+    if cache_mode == "cold" or duration > 1500:
+        logging.getLogger("winpulse.catalogue").info("Catalogue %s: %.0f ms (%d matches)", cache_mode, duration, len(snapshot["matches"]))
+    return result
+
+
+def _render_matches(snapshot, manifest, is_paid, compact):
+    """Only shared sports data. Never pass a user, token or request to this renderer."""
     matches = [m for m in snapshot["matches"] if not _match_is_finished(m)]
     predictions = _apply_calibration(
         [dict(p) for p in snapshot["predictions"]],
         snapshot["calibration"],
     )
     pred_by_id = {p.get("match_id"): p for p in predictions}
-    is_paid = await _has_paid_access(payload)
-    manifest = await _discovery_manifest(snapshot) if not is_paid else {}
     builder_analyses = {_discovery_match_id(p): p for p in snapshot["predictions"]} if is_paid else {}
     now = datetime.now(timezone.utc)
     merged = []
@@ -9894,11 +9943,6 @@ async def get_matches(response: Response, payload: Optional[dict] = Depends(get_
         if compact:
             outer = {key:value for key,value in outer.items() if key != "bookmakers"}
         merged.append(_merge_match_prediction(outer, pred))
-    duration = (time.monotonic() - started) * 1000
-    response.headers["X-Catalogue-Cache"] = cache_mode
-    response.headers["Server-Timing"] = f"catalogue;dur={duration:.1f};desc=\"{cache_mode}\", snapshot;dur={(prepared-started)*1000:.1f}"
-    if cache_mode == "cold" or duration > 1500:
-        logging.getLogger("winpulse.catalogue").info("Catalogue %s: %.0f ms (%d matches)", cache_mode, duration, len(merged))
     return merged
 
 
@@ -11962,8 +12006,26 @@ async def _montante_view_for_payload(state: Optional[Dict], payload: dict) -> Di
 
     # Les diagnostics internes et contrôles opérationnels restent Admin-only.
     if not is_admin:
-        public.pop("diagnostic", None)
-        public.pop("last_result_sync", None)
+        for field in ("diagnostic", "last_result_sync", "selection_policy", "selection_version",
+                      "minimum_matches_per_step", "result_sync_interval_minutes", "waiting_reason"):
+            public.pop(field, None)
+        if isinstance(public.get("selection_summary"), dict):
+            public["selection_summary"] = {"combined_odds": public["selection_summary"].get("combined_odds")}
+        fields = {"match_id", "history_signature", "home_team", "away_team", "sport_key", "sport_title",
+                  "league", "market", "market_label", "start_time", "commence_time", "pick", "odds",
+                  "odds_verified_at", "model_probability", "result", "status", "score_home", "score_away"}
+
+        def public_picks(rows):
+            return [{k: v for k, v in item.items() if k in fields} for item in rows if isinstance(item, dict)]
+
+        public["current_picks"] = public_picks(current_picks)
+        for item in history:
+            item["picks"] = public_picks(item.get("picks") or [])
+            item.pop("selection_summary", None)
+            item.pop("diagnostic", None)
+        settlement = public.get("last_settlement_check")
+        if isinstance(settlement, dict):
+            settlement["details"] = public_picks(settlement.get("details") or [])
 
     if not has_paid_access:
         # Free : même nombre de picks, zéro fuite du contenu premium.
