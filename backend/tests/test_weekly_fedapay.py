@@ -11,7 +11,7 @@ class WeeklyFedaPayTests(unittest.TestCase):
         names = {
             "WINPULSE_MONTHLY_PRICE_XOF", "SUBSCRIPTION_PLANS", "WEEKLY_FEDAPAY_PLAN",
             "EUROPE_PAYMENT_COUNTRIES", "AFRICA_PAYMENT_COUNTRIES", "_payment_country",
-            "_canonical_subscription_plans", "_fedapay_weekly_available", "_regional_plans",
+            "_canonical_subscription_plans", "_regional_plans",
             "_regional_payment_config", "_fedapay_configured",
         }
         nodes = [
@@ -28,16 +28,18 @@ class WeeklyFedaPayTests(unittest.TestCase):
         exec(compile(ast.Module(body=nodes, type_ignores=[]), "payment-config", "exec"), self.scope)
 
     @patch.dict(os.environ, {"FEDAPAY_WEEKLY_COUNTRIES": " bj, TG, FR "})
-    def test_weekly_plan_is_only_available_in_configured_african_countries(self):
+    def test_monthly_only_even_if_old_weekly_country_setting_remains(self):
         config = self.scope["_regional_payment_config"]
         get_plans = self.scope["_regional_plans"]
-        for country in ("BJ", "TG"):
+        for country in self.scope["AFRICA_PAYMENT_COUNTRIES"]:
             offer = config(country)
             self.assertEqual((offer["plan_id"], offer["amount_minor"], offer["duration_days"]),
-                             ("pro-weekly", 2000, 7))
-            weekly, monthly = get_plans(country)
-            self.assertEqual(weekly["price_fcfa"], 2000)
+                             ("pro", 10500, 30))
+            monthly, = get_plans(country)
+            self.assertEqual(monthly["id"], "pro")
             self.assertEqual(monthly["price_fcfa"], 10500)
+        self.assertEqual(self.scope["WEEKLY_FEDAPAY_PLAN"]["duration_days"], 7)
+        self.assertEqual(config("FR")["amount_minor"], 2500)
         self.assertEqual(config("ML")["plan_id"], "pro")
         self.assertEqual(config("FR")["currency"], "EUR")
         self.assertEqual(config("FR")["duration_days"], 30)
