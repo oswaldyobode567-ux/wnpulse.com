@@ -14423,7 +14423,10 @@ def _track_highlight_period(date_value: Optional[str], time_zone: str, now: date
 
 def _verified_public_win(row, now):
     """Only show a verified pre-match publication, with the original price and final score."""
-    if row.get("result") != "won" or row.get("is_combo") or row.get("official_track_eligible") is False:
+    # _official_history_rows already chose the published pick. The legacy
+    # official_track_eligible flag is a risk threshold, not settlement proof.
+    if (row.get("result") != "won" or row.get("is_combo") or row.get("analysis_only")
+            or row.get("synthetic") or row.get("source") == "synthetic"):
         return None
     start = _track_datetime(row.get("commence_time"))
     published = _official_capture(row)
@@ -14530,7 +14533,7 @@ _track_recent_task = None
 _TRACK_HISTORY_PROJECTION = {key: 1 for key in (
     "id", "signature", "match_id", "home_team", "away_team", "sport_title", "sport_key",
     "commence_time", "created_at", "reconciled_at", "official_frozen_at", "is_primary_official",
-    "official_track_eligible", "is_combo", "analysis_only", "source", "result", "pick", "pick_odds",
+    "official_track_eligible", "is_combo", "analysis_only", "source", "synthetic", "result", "pick", "pick_odds",
     "market", "market_label", "pick_raw", "pick_point", "confidence", "label", "model_version", "final_score",
     "home_logo", "away_logo", "home_media", "away_media", "home_image_candidates", "away_image_candidates",
 )}

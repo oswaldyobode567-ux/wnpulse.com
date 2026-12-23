@@ -131,7 +131,7 @@ class SubscriptionExample(unittest.IsolatedAsyncioTestCase):
             result="won", final_score="2-1", created_at=(self.now-timedelta(hours=6)).isoformat(),
             commence_time=(self.now-timedelta(hours=5)).isoformat(),
             reconciled_at=(self.now-timedelta(hours=2)).isoformat(),
-            official_snapshot={"pick_odds":1.8, "user_email":"internal@example.test"})
+            official_snapshot={"pick_odds":1.8, "user_email":"internal@example.test", "official_track_eligible":False})
 
     def test_only_real_winners_at_the_frozen_price(self):
         valid, = self.api._subscription_wins([self.row],self.now)
@@ -139,6 +139,7 @@ class SubscriptionExample(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(valid["result_verified"])
         self.assertFalse({"user_email","official_snapshot"} & valid.keys())
         for fields in [dict(result="lost"),dict(result="void"),dict(result="pending"),dict(is_combo=True),
+                       dict(analysis_only=True),dict(synthetic=True),dict(source="synthetic"),
                        dict(final_score=""),dict(final_score="TBD"),dict(reconciled_at=None),
                        dict(reconciled_at=self.row["created_at"]),dict(created_at=self.row["commence_time"]),
                        dict(reconciled_at=(self.now+timedelta(days=1)).isoformat()),
