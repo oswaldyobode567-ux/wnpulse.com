@@ -14578,7 +14578,7 @@ async def _refresh_track_rows(recent=False):
         cursor = cursor.sort("commence_time", -1).limit(200)
     else:
         cursor = cursor.batch_size(1000)
-    rows = await asyncio.wait_for(cursor.to_list(length=200 if recent else None), timeout=30 if recent else 180)
+    rows = await asyncio.wait_for(cursor.to_list(length=200 if recent else None), timeout=30 if recent else 480)
     cache = (time.monotonic(), rows, await asyncio.to_thread(_official_history_rows, rows))
     if recent:
         _track_recent_cache = cache
@@ -14634,18 +14634,38 @@ async def _track_read_optional(query):
 
 _track_analytics_cache = {}
 _period_reads = PublicReads(capacity=3, concurrency=2)
+_week_reads = PublicReads(capacity=20, concurrency=2)
+
+
+async def _analytics_week(day):
+    """Fetch one complete UTC week of scores. Exclude all media and blobs."""
+    lower = day.isoformat()[:10]
+    upper = (day+timedelta(days=7)).isoformat()[:10]
+    async def load():
+        query = {"commence_time": {"$gte": lower, "$lt": upper},
+                 "result": {"$in": ["won", "lost", "void", "pending"]}}
+        fields = {k: 1 for k in _TRACK_HISTORY_PROJECTION
+                  if not k.endswith(("_media", "_logo", "_image_candidates"))}
+        cursor = db.predictions_history.find(query, fields).batch_size(1000)
+        return await asyncio.wait_for(cursor.to_list(length=None), timeout=120)
+    return await _week_reads.get(lower, 180, load)
 
 
 async def _period_rows(days, cutoff, now):
-    # Share a single history read across all periods. Never use a partial journal.
-    # The costly official deduplication runs once per period across all sports.
     async def load():
         full = _track_rows_cache
-        if not full or time.monotonic() - full[0] >= 90:
-            task = _track_refresh_task()
-            if not full:
-                full = await asyncio.shield(task)
-        rows = full[1]
+        if full and time.monotonic()-full[0] < 90:
+            rows = full[1]
+        else:
+            # One day on either side covers stored UTC offsets. Calendar boundaries
+            # let 7, 30 and 90 day requests share complete reads and never overlap.
+            start = cutoff.date() - timedelta(days=1)
+            start -= timedelta(days=start.weekday())
+            end = now.date()+timedelta(days=1)
+            weeks = [start+timedelta(days=d) for d in range(0,(end-start).days+1,7)]
+            rows = []
+            for week in reversed(weeks):
+                rows.extend(await _analytics_week(week))
         def select():
             return _official_history_rows([r for r in rows if
                 (stamp := _track_datetime(r.get("commence_time"))) and cutoff <= stamp <= now])
@@ -14673,7 +14693,6 @@ async def track_record_analytics(days: int = 30, sport: str = "all"):
     overall = {"won":0,"lost":0,"void":0}
     summary_key = f"verified_summary_v1:{days}:{requested}"
     if not _track_rows_cache:
-        _track_refresh_task()
         prior = await _track_read_optional(db.system_meta.find_one({"_id": summary_key}))
         stamp = _track_datetime(prior.get("to"))
         if stamp and now-timedelta(minutes=30) < stamp <= now and prior.get("data"):

@@ -171,6 +171,22 @@ class SubscriptionExample(unittest.IsolatedAsyncioTestCase):
                    created_at=(self.now-timedelta(days=41)).isoformat())
         await db.predictions_history.insert_many(rows+[old])
         with patch.object(self.api,"db",db),patch.object(self.api,"_track_rows_cache",None), \
-                patch.object(self.api,"_period_reads",self.api.PublicReads()),patch.object(self.api,"_track_analytics_cache",{}):
+                patch.object(self.api,"_period_reads",self.api.PublicReads()),patch.object(self.api,"_week_reads",self.api.PublicReads()),patch.object(self.api,"_track_analytics_cache",{}):
             data=await self.api.track_record_analytics(30,"all")
         self.assertEqual(data["coverage"],dict(total=2,settled=1,pending=1,percent=50.0))
+
+    async def test_week_cache_shared_across_periods_without_partial_or_duplicate_results(self):
+        from unittest.mock import patch
+        from mongomock_motor import AsyncMongoMockClient
+        db = AsyncMongoMockClient().test
+        for ago in (0, 3, 8, 24, 35, 91):
+            def prior(key):
+                return (datetime.fromisoformat(self.row[key])-timedelta(days=ago)).isoformat()
+            await db.predictions_history.insert_one(dict(self.row, match_id=str(ago), signature=str(ago),
+                commence_time=prior("commence_time"), created_at=prior("created_at")))
+        with patch.object(self.api,"db",db),patch.object(self.api,"_track_rows_cache",None), \
+                patch.object(self.api,"_week_reads",self.api.PublicReads()),patch.object(self.api,"_period_reads",self.api.PublicReads()):
+            for days,count in ((7,2),(30,4),(90,5)):
+                rows = await self.api._period_rows(days,self.now-timedelta(days=days),self.now)
+                self.assertEqual(len(rows),count)
+                self.assertEqual(len(set(r["signature"] for r in rows)),count)
