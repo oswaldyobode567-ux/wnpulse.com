@@ -42,6 +42,7 @@ from pymongo.errors import DuplicateKeyError, BulkWriteError
 
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
+from fedapay_recovery import reconcile as reconcile_fedapay, TERMINAL as FEDAPAY_TERMINAL
 from request_capacity import CompactCatalogue, PublicReads, password_work
 from auth import (
     decode_token,
@@ -10626,6 +10627,16 @@ async def _activate_verified_fedapay_payment(transaction: Dict) -> Dict:
     if req.get("fedapay_transaction_id") is not None and str(req.get("fedapay_transaction_id")) != str(tx_id):
         raise HTTPException(status_code=409, detail="ID de transaction FedaPay incoherent")
 
+    if req.get("payment_environment") not in (None, FEDAPAY_ENV):
+        raise HTTPException(status_code=409, detail="Environnement FedaPay incoherent")
+    currency = transaction.get("currency")
+    if isinstance(currency, dict):
+        currency = currency.get("iso")
+    if currency and str(currency).upper() != "XOF":
+        raise HTTPException(status_code=409, detail="Devise FedaPay incoherente")
+    if req.get("status") == "rejected" or req.get("payment_status") in ("refunded", "reversed", "chargeback"):
+        raise HTTPException(status_code=409, detail="Paiement annule ou rembourse")
+
     plan = next((p for p in [*SUBSCRIPTION_PLANS, WEEKLY_FEDAPAY_PLAN] if p["id"] == req.get("plan_id")), None)
     if not plan:
         raise HTTPException(status_code=409, detail="Plan d'abonnement introuvable")
@@ -10636,7 +10647,8 @@ async def _activate_verified_fedapay_payment(transaction: Dict) -> Dict:
     except (TypeError, ValueError):
         raise HTTPException(status_code=409, detail="Montant FedaPay invalide")
 
-    if paid_amount != expected_amount or expected_amount != int(plan["price_fcfa"]):
+    if (isinstance(transaction["amount"], float) and not transaction["amount"].is_integer()
+            or paid_amount != expected_amount or expected_amount != int(plan["price_fcfa"])):
         raise HTTPException(status_code=409, detail="Montant FedaPay different du montant WinPulse attendu")
 
     metadata = _fedapay_custom_metadata(transaction)
@@ -10697,17 +10709,19 @@ async def _activate_verified_fedapay_payment(transaction: Dict) -> Dict:
     if not activation_expires_at:
         raise HTTPException(status_code=500, detail="Impossible de reserver la date d'expiration de l'abonnement")
 
-    await db.users.update_one(
+    updated_user = await db.users.update_one(
         {"id": req["user_id"]},
         {"$set": {
             "subscription": "pro" if plan["id"] == WEEKLY_FEDAPAY_PLAN["id"] else plan["id"],
         }, "$max": {"subscription_expires_at": activation_expires_at}},
     )
 
+    if not updated_user.matched_count:
+        raise HTTPException(status_code=404, detail="Utilisateur WinPulse introuvable")
+
     now_iso = datetime.now(timezone.utc).isoformat()
-    was_applied = bool(req.get("activation_applied"))
-    await db.subscription_requests.update_one(
-        {"reference": reference},
+    finalized = await db.subscription_requests.update_one(
+        {"_id": req["_id"], "activation_applied": {"$ne": True}},
         {"$set": {
             "status": "approved",
             "payment_status": "approved",
@@ -10722,6 +10736,7 @@ async def _activate_verified_fedapay_payment(transaction: Dict) -> Dict:
         }},
     )
 
+    was_applied = not finalized.modified_count
     if not was_applied:
         await send_subscription_activated_email(
             req["user_email"],
@@ -10822,7 +10837,6 @@ async def _create_fedapay_subscription_payment(
         await db.subscription_requests.update_one(
             {"reference": reference},
             {"$set": {
-                "payment_status": "pending",
                 "payment_url": payment_url,
                 "fedapay_token_created_at": datetime.now(timezone.utc).isoformat(),
             }},
@@ -11039,7 +11053,7 @@ async def get_subscription_payment_status(
         "subscription": user.get("subscription", "free") if user else "free",
         "subscription_expires_at": user.get("subscription_expires_at") if user else None,
         "activated": (req.get("status") == "approved" and
-            str(req.get("payment_status") or "").lower() not in {"refunded", "reversed", "chargeback", "declined", "canceled", "cancelled", "failed", "expired"} and (
+            str(req.get("payment_status") or "").lower() not in FEDAPAY_TERMINAL and (
             req.get("payment_provider") != "fedapay" or (
                 req.get("activation_applied") is True and bool(req.get("fedapay_verified_at"))
             ))),
@@ -11115,9 +11129,12 @@ async def fedapay_webhook(request: Request):
         elif merchant_reference:
             transaction = await _fedapay_retrieve_by_merchant_reference(str(merchant_reference))
 
-        if event_name == "transaction.approved":
-            if not transaction:
-                raise HTTPException(status_code=409, detail="Transaction FedaPay introuvable")
+        verified_status = str((transaction or {}).get("status") or "").strip().lower()
+        if event_name == "transaction.approved" and not verified_status:
+            raise HTTPException(status_code=503, detail="Transaction FedaPay indisponible")
+        if event_name == "transaction.approved" and verified_status == "pending":
+            raise HTTPException(status_code=503, detail="Confirmation FedaPay en attente")
+        if event_name.startswith("transaction.") and verified_status == "approved":
             settlement = await _activate_verified_fedapay_payment(transaction)
         else:
             settlement = {"ok": True, "activated": False, "event": event_name}
@@ -17386,6 +17403,8 @@ async def _run_daily_health_audit() -> Dict:
         expected_jobs = {"odds_full_refresh", "results_reconcile", "montante_result_sync", "subscription_sweep"}
         if HEALTH_MONITOR_ENABLED:
             expected_jobs.add("site_health_audit")
+        if _fedapay_configured():
+            expected_jobs.add("fedapay_recovery")
         missing_jobs = sorted(expected_jobs.difference(jobs)) if ENABLE_INTERNAL_SCHEDULER else []
         if not ENABLE_INTERNAL_SCHEDULER:
             checks.append(_health_result(
@@ -17719,6 +17738,13 @@ async def _scheduled_montante_result_sync():
     )
 
 
+async def _scheduled_fedapay_recovery():
+    async def run():
+        await reconcile_fedapay(db, FEDAPAY_ENV, _fedapay_retrieve_transaction,
+                                _activate_verified_fedapay_payment, _fedapay_reference_from_transaction)
+    await _run_with_scheduler_lease("fedapay_recovery", run, lease_seconds=300)
+
+
 async def _scheduled_subscription_sweep():
     return await _run_with_scheduler_lease("subscription_sweep", _sweep_expired_subscriptions, lease_seconds=3300)
 
@@ -17868,6 +17894,10 @@ async def startup_event():
             coalesce=True,
             max_instances=1,
         )
+        if _fedapay_configured():
+            scheduler.add_job(_scheduled_fedapay_recovery, "interval", minutes=1, id="fedapay_recovery",
+                              replace_existing=True, coalesce=True, max_instances=1,
+                              next_run_time=datetime.now(timezone.utc) + timedelta(seconds=20))
         scheduler.add_job(_scheduled_subscription_sweep, "cron", minute=30, id="subscription_sweep", replace_existing=True, coalesce=True, max_instances=1)
         if HEALTH_MONITOR_ENABLED:
             scheduler.add_job(
