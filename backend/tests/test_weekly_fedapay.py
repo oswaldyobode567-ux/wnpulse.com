@@ -12,7 +12,7 @@ class WeeklyFedaPayTests(unittest.TestCase):
             "WINPULSE_MONTHLY_PRICE_XOF", "SUBSCRIPTION_PLANS", "WEEKLY_FEDAPAY_PLAN",
             "EUROPE_PAYMENT_COUNTRIES", "AFRICA_PAYMENT_COUNTRIES", "_payment_country",
             "_canonical_subscription_plans", "_regional_plans",
-            "_regional_payment_config", "_fedapay_configured",
+            "_regional_payment_config", "PAYMENT_WHATSAPP_NUMBER", "_fedapay_configured",
         }
         nodes = [
             node for node in tree.body

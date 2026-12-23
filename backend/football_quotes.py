@@ -1,0 +1,157 @@
+"""Bounded pre-match recovery for confirmed football fixtures lacking odds."""
+import logging
+import math
+import os
+import time
+import re
+from datetime import datetime, timedelta, timezone
+
+import httpx
+
+import odds_service as odds
+import stats_service as stats
+
+log = logging.getLogger("winpulse.football_quotes")
+
+
+def _team(value):
+    # The two feeds can differ on club suffixes. Never use substring/fuzzy matching.
+    key = odds._normalize_team_name(value)
+    return {"alahlisaudifc": "alahli", "alnassrclub": "alnassr",
+            "alnassrfc": "alnassr", "alnassrriyadh": "alnassr", "alahlijeddah": "alahli"}.get(key, key)
+
+
+def _fixture_id(match, fixtures):
+    kickoff = odds._result_dt(match["commence_time"])
+    home, away = (_team(match[side + "_team"]) for side in ("home", "away"))
+    if not home or not away or home == away:
+        return None
+    ids = set()
+    for row in fixtures or ():
+        fixture, teams = row.get("fixture") or {}, row.get("teams") or {}
+        if (fixture.get("status") or {}).get("short") != "NS" or odds._result_dt(fixture.get("date")) != kickoff:
+            continue
+        if "saudi" in match["sport_key"] and (row.get("league") or {}).get("country") != "Saudi-Arabia":
+            continue
+        if (_team((teams.get("home") or {}).get("name")), _team((teams.get("away") or {}).get("name"))) == (home, away):
+            ids.add(fixture.get("id"))
+    return next(iter(ids)) if len(ids) == 1 else None
+
+
+def _price(raw):
+    try:
+        price = float(raw)
+        return price if math.isfinite(price) and price > 1 else None
+    except (ValueError, TypeError):
+        return None
+
+
+def _sports_quotes(match, fixture_id, rows, now):
+    """Only paired 90-minute lines, with the provider's original update time."""
+    books = []
+    for row in rows or ():
+        fixture = row.get("fixture") or {}
+        updated = odds._result_dt(row.get("update"))
+        if (fixture.get("id") != fixture_id or not updated or not now - timedelta(hours=12) <= updated <= now
+                or odds._result_dt(fixture.get("date")) != odds._result_dt(match["commence_time"])):
+            continue
+        for book in row.get("bookmakers") or ():
+            if not book.get("name"):
+                continue
+            markets = []
+            for bet in book.get("bets") or ():
+                name = bet.get("name")
+                if name not in ("Match Winner", "Both Teams Score", "Goals Over/Under"):
+                    continue
+                values = {item.get("value"): _price(item.get("odd")) for item in bet.get("values") or ()}
+                if name == "Match Winner":
+                    key, labels = "h2h", {"Home": match["home_team"], "Draw": "Draw", "Away": match["away_team"]}
+                elif name == "Both Teams Score":
+                    key, labels = "btts", {"Yes": "Yes", "No": "No"}
+                else:
+                    key, labels = "totals", {"Over 2.5": "Over", "Under 2.5": "Under"}
+                if all(values.get(label) for label in labels):
+                    outcomes = [{"name": title, "price": values[label], **({"point": 2.5} if key == "totals" else {})}
+                                for label, title in labels.items()]
+                    markets.append({"key": key, "outcomes": outcomes, "last_update": updated.isoformat()})
+            if markets:
+                books.append({"key": odds._normalize_bookmaker_key(book["name"]), "title": book["name"],
+                              "markets": markets, "last_update": updated.isoformat()})
+    return books
+
+
+async def _fallback(db, match, now):
+    # Share API-Sports limits, backoff and counters with the existing stats jobs.
+    day = odds._result_dt(match["commence_time"]).astimezone(timezone.utc).date().isoformat()
+    fixtures = await stats._as_request(db, "football", "/fixtures", {"date": day})
+    fixture_id = _fixture_id(match, fixtures)
+    if not fixture_id:
+        log.warning("Football quotes %s: API-Sports fixtures=%s, no unique scheduled match",
+                    match["id"], len(fixtures) if fixtures is not None else "unavailable")
+        return []
+    rows = await stats._as_request(db, "football", "/odds", {"fixture": fixture_id})
+    books = _sports_quotes(match, fixture_id, rows, now)
+    log.warning("Football quotes %s: API-Sports books=%d", match["id"], len(books))
+    return books
+
+
+async def _retry(match, bookmakers):
+    event_id = match["id"][5:]
+    raw = await odds._fetch_odds_api_io_odds(event_id, bookmakers, all_markets=True)
+    if not isinstance(raw, dict):
+        return []
+    if (str(raw.get("id")) != event_id or raw.get("home") != match["home_team"]
+            or raw.get("away") != match["away_team"]
+            or odds._result_dt(raw.get("date")) != odds._result_dt(match["commence_time"])
+            or str(raw.get("status") or "pending").lower() not in ("pending", "scheduled", "notstarted", "upcoming", "not_started")):
+        log.warning("Football quotes %s: event not confirmed", match["id"])
+        return []
+    converted = odds._convert_odds_api_io_event(raw, raw)
+    books = (converted or {}).get("bookmakers", [])
+    log.warning("Football quotes %s: odds-api.io books=%d usable=%d", match["id"], len(raw.get("bookmakers") or {}), len(books))
+    return books
+
+
+async def recover_football_quotes(db):
+    now = datetime.now(timezone.utc)
+    cache = await db.odds_cache.find_one({"_id": "all_matches"}, {"data": 1, "updated_at": 1}) or {}
+    candidates = []
+    for index, match in enumerate(cache.get("data") or []):
+        kickoff = odds._result_dt(match.get("commence_time"))
+        if (match.get("schedule_only") and not match.get("bookmakers") and re.fullmatch(r"oaio-\d+", str(match.get("id")))
+                and str(match.get("sport_key")).startswith("soccer_") and kickoff
+                and now + timedelta(minutes=2) < kickoff <= now + timedelta(hours=8)):
+            candidates.append((kickoff, index, match))
+    if not candidates:
+        return []
+    bookmakers = None
+    if odds.ODDS_API_IO_KEY and int(os.getenv("ODDS_API_IO_MAX_CALLS", "92")) > 0 and time.monotonic() >= odds._oaio_odds_blocked_until:
+        async with httpx.AsyncClient(timeout=8) as client:
+            bookmakers = await odds._oaio_selected_bookmakers(client)
+    changes, recovered = {}, []
+    for pos, (kickoff, index, match) in enumerate(sorted(candidates)[:3]):
+        try:
+            books = await _retry(match, bookmakers) if bookmakers else []
+            source = "odds-api.io"
+            if not books and pos == 0 and stats.API_SPORTS_KEY:
+                books = await _fallback(db, match, now)
+                source = "API-Sports"
+            if not books or kickoff <= datetime.now(timezone.utc):
+                continue
+            enriched = {**match, "bookmakers": books, "quote_source": source}
+            enriched.pop("schedule_only", None)
+            odds._annotate_bookmakers([enriched])
+            recovered.append(enriched)
+            changes[f"data.{index}"] = enriched
+        except Exception as exc:
+            log.warning("Football quotes %s failed (%s)", match["id"], type(exc).__name__)
+    if not recovered:
+        return []
+    # Keep other sports and concurrent refreshes intact. No upsert or full-cache overwrite.
+    changes["updated_at"] = datetime.now(timezone.utc).isoformat()
+    result = await db.odds_cache.update_one({"_id": "all_matches", "updated_at": cache.get("updated_at")},
+                                            {"$set": changes})
+    if not result.modified_count:
+        return []
+    log.warning("Football quotes restored for %s", [m["id"] for m in recovered])
+    return recovered

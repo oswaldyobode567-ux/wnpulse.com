@@ -10308,23 +10308,27 @@ def _regional_plans(country=""):
     if country not in EUROPE_PAYMENT_COUNTRIES:
         return [{**plan, "currency": "XOF", "amount_minor": plan["price_xof"]} for plan in plans]
     return [
-        {**{key: value for key, value in plan.items() if key not in {"price_fcfa", "price_xof"}},
-         "price": 25, "currency": "EUR", "amount_minor": 2500}
-        for plan in plans
+        {"id": plan_id, "name": f"WinPulse Pro · {label}", "currency": "EUR",
+         "price": amount, "amount_minor": amount * 100, "features": plans[0]["features"],
+         "duration_days": 30 if not months else None, "duration_months": months, "period": label}
+        for plan_id, label, amount, months in (
+            ("pro", "30 jours", 25, 0), ("pro-6m", "6 mois", 89, 6), ("pro-12m", "12 mois", 149, 12)
+        )
     ]
 
 
 def _regional_payment_config(country=""):
     country = _payment_country(country)
     if country in EUROPE_PAYMENT_COUNTRIES:
+        plans = _regional_plans(country)
         ready = (
-            country == "FR"
-            and os.environ.get("WERO_PRO_CONFIRMED", "").strip().lower() == "true"
-            and bool(os.environ.get("WERO_ALIAS", "").strip())
+            os.environ.get("WERO_PRO_CONFIRMED", "").strip().lower() == "true"
+            and os.environ.get("WERO_ALIAS", "").replace(" ", "") == PAYMENT_WHATSAPP_NUMBER.replace(" ", "")
             and bool(os.environ.get("WERO_RECIPIENT_NAME", "").strip())
         )
-        return {"country": country, "currency": "EUR", "amount_minor": 2500,
+        return {"country": country, "currency": "EUR", "amount_minor": plans[0]["amount_minor"],
                 "duration_days": 30, "plan_id": "pro", "provider": "manual_wero" if ready else None,
+                "plans": [{k: v for k, v in plan.items() if k != "features"} for plan in plans],
                 "enabled": ready, "fedapay_enabled": False, "stripe_enabled": False}
     plan = _regional_plans(country)[0]
     return {"country": country, "currency": "XOF", "amount_minor": plan["amount_minor"],
@@ -10336,19 +10340,53 @@ def _regional_payment_config(country=""):
 
 
 async def _create_wero_subscription_request(user, plan, country, payer_name, payer_phone, journey_id):
-    reference = _generate_reference()
-    details = {"alias": os.environ["WERO_ALIAS"].strip(),
-               "recipient": os.environ["WERO_RECIPIENT_NAME"].strip()}
-    await db.subscription_requests.insert_one({
-        "reference": reference, "user_id": user["id"], "user_email": user["email"],
-        "plan_id": plan["id"], "plan_name": plan["name"], "currency": "EUR", "amount_minor": 2500,
-        "duration_days": 30, "country": country,
-        "payer_name": payer_name.strip(), "payer_phone": payer_phone.strip(),
-        "payment_provider": "manual_wero", "payment_status": "awaiting_transfer", "status": "pending",
-        "payment_details": details, "created_at": datetime.now(timezone.utc).isoformat(),
-        **({"journey_id": journey_id} if journey_id else {}),
-    })
-    return {"reference": reference, "plan": plan, "payment_provider": "manual_wero", "payment_details": details}
+    details = {"alias": PAYMENT_WHATSAPP_NUMBER, "recipient": os.environ["WERO_RECIPIENT_NAME"].strip()}
+    # A return from a banking app or an interrupted checkout must keep the original reference.
+    request = await db.subscription_requests.find_one(
+        {"user_id": user["id"], "country": country, "plan_id": plan["id"], "status": "pending",
+         "payment_provider": "manual_wero", "amount_minor": plan["amount_minor"],
+         "payment_details": details, "payer_name": payer_name.strip(),
+         "created_at": {"$gte": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()}},
+        sort=[("created_at", -1)])
+    if not request:
+        reference = _generate_reference()
+        while await db.subscription_requests.find_one({"reference": reference}, {"_id": 1}):
+            reference = _generate_reference()
+        request = {
+            "reference": reference, "user_id": user["id"], "user_email": user["email"],
+            "plan_id": plan["id"], "plan_name": plan["name"], "currency": "EUR",
+            "amount_minor": plan["amount_minor"], "duration_days": plan["duration_days"],
+            "duration_months": plan["duration_months"], "country": country,
+            "payer_name": payer_name.strip(), "payer_phone": payer_phone.strip(),
+            "payment_provider": "manual_wero", "payment_status": "awaiting_transfer", "status": "pending",
+            "payment_details": details, "created_at": datetime.now(timezone.utc).isoformat(),
+            **({"journey_id": journey_id} if journey_id else {}),
+        }
+        await db.subscription_requests.insert_one(request)
+    return _wero_checkout_details(request, plan)
+
+
+def _wero_checkout_details(request, plan):
+    return {"reference": request["reference"], "plan": plan, "payment_provider": "manual_wero",
+            "payment_details": request["payment_details"], "declared": bool(request.get("customer_declared_at"))}
+
+
+@app.get("/api/subscription/wero/pending")
+async def pending_wero_payment(country: str, payload: dict = Depends(get_current_user_payload)):
+    country = _payment_country(country)
+    if _regional_payment_config(country)["provider"] != "manual_wero":
+        return None
+    request = await db.subscription_requests.find_one(
+        {"user_id": payload["sub"], "payment_provider": "manual_wero", "country": country,
+         "status": "pending", "payment_details.alias": PAYMENT_WHATSAPP_NUMBER,
+         "payment_details.recipient": os.environ["WERO_RECIPIENT_NAME"].strip(),
+         "created_at": {"$gte": (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()}},
+        sort=[("created_at", -1)])
+    if request:
+        for plan in _regional_plans(country):
+            if plan["id"] == request["plan_id"] and plan["amount_minor"] == request["amount_minor"]:
+                return _wero_checkout_details(request, plan)
+    return None
 
 
 class WeroDeclarationPayload(BaseModel):
@@ -10359,11 +10397,14 @@ class WeroDeclarationPayload(BaseModel):
 async def declare_wero_subscription_payment(body: WeroDeclarationPayload, payload: dict = Depends(get_current_user_payload)):
     result = await db.subscription_requests.update_one(
         {"reference": body.reference, "user_id": payload["sub"],
-         "payment_provider": "manual_wero", "status": "pending"},
+         "payment_provider": "manual_wero", "status": "pending", "payment_status": "awaiting_transfer"},
         {"$set": {"customer_declared_at": datetime.now(timezone.utc).isoformat(),
                   "payment_status": "customer_declared"}},
     )
-    if result.matched_count == 0:
+    if not result.matched_count and not await db.subscription_requests.find_one({
+        "reference": body.reference, "user_id": payload["sub"], "payment_provider": "manual_wero",
+        "status": "pending", "customer_declared_at": {"$exists": True},
+    }):
         raise HTTPException(status_code=404, detail="Demande de paiement en attente introuvable.")
     return {"reference": body.reference, "status": "pending_verification"}
 
@@ -10586,7 +10627,7 @@ def _fedapay_signature_valid(raw_body: bytes, signature_header: str) -> bool:
     return any(secrets.compare_digest(expected, candidate) for candidate in signatures)
 
 
-def _subscription_expiry_for_payment(user: Dict, days: int) -> str:
+def _subscription_expiry_for_payment(user: Dict, days: int, months: int = 0) -> str:
     """Renouvellement : prolonge depuis l'expiration courante si elle est future."""
     now = datetime.now(timezone.utc)
     base = now
@@ -10600,6 +10641,11 @@ def _subscription_expiry_for_payment(user: Dict, days: int) -> str:
                 base = current_dt
         except Exception:
             pass
+    if months:
+        from calendar import monthrange
+        year, month = divmod(base.year * 12 + base.month - 1 + months, 12)
+        day = min(base.day, monthrange(year, month + 1)[1])
+        return base.replace(year=year, month=month + 1, day=day).isoformat()
     return (base + timedelta(days=max(1, int(days)))).isoformat()
 
 
@@ -11713,10 +11759,13 @@ async def admin_auto_follower_run(
 @app.get("/api/admin/subscription-requests")
 async def admin_list_subscription_requests(
     status_filter: str = "pending",
+    reference: str = "",
     payload: dict = Depends(get_current_user_payload),
 ):
     await _require_admin(payload)
     query = {} if status_filter == "all" else {"status": status_filter}
+    if reference.strip():
+        query["reference"] = reference.strip().upper()
     requests = await db.subscription_requests.find(query).sort("created_at", -1).to_list(length=200)
     contacts = {}
     if status_filter in ("pending", "all"):
@@ -11738,6 +11787,43 @@ async def admin_list_subscription_requests(
     return requests
 
 
+async def _approve_wero_payment(req, admin_id):
+    if not req.get("customer_declared_at") or req.get("status") != "pending":
+        raise HTTPException(status_code=409, detail="Aucun virement déclaré en attente de vérification.")
+    plan = next((p for p in _regional_plans(req["country"]) if p["id"] == req["plan_id"]), None)
+    if (not plan or plan["currency"] != "EUR" or req.get("currency") != "EUR"
+            or req.get("amount_minor") != plan["amount_minor"]
+            or req.get("duration_days") != plan["duration_days"]
+            or req.get("duration_months", 0) != plan["duration_months"]):
+        raise HTTPException(status_code=409, detail="Le montant ou la durée de cette demande doit être vérifié.")
+    user = await db.users.find_one({"id": req["user_id"]})
+    if not user:
+        raise HTTPException(status_code=404, detail="Compte introuvable")
+    # Reserve one expiry before granting access. Retries after a partial write reuse it.
+    if not req.get("activation_expires_at"):
+        expires = _subscription_expiry_for_payment(user, plan["duration_days"], plan["duration_months"])
+        req = await db.subscription_requests.find_one_and_update(
+            {"_id": req["_id"], "status": "pending", "payment_status": "customer_declared",
+             "activation_expires_at": {"$exists": False}},
+            {"$set": {"activation_expires_at": expires, "verified_by": admin_id,
+                      "wero_verified_at": datetime.now(timezone.utc).isoformat()}},
+            return_document=ReturnDocument.AFTER)
+    if not req or not req.get("wero_verified_at"):
+        raise HTTPException(status_code=409, detail="Cette demande a déjà été traitée ou est en cours de validation.")
+    expires = req["activation_expires_at"]
+    updated = await db.users.update_one({"id": req["user_id"]},
+        {"$set": {"subscription": "pro"}, "$max": {"subscription_expires_at": expires}})
+    if not updated.matched_count:
+        raise HTTPException(status_code=404, detail="Compte introuvable")
+    finalized = await db.subscription_requests.update_one(
+        {"_id": req["_id"], "status": "pending", "activation_applied": {"$ne": True}},
+        {"$set": {"status": "approved", "payment_status": "approved", "activation_applied": True,
+                  "paid_at": req["wero_verified_at"], "approved_at": datetime.now(timezone.utc).isoformat()}})
+    if finalized.modified_count:
+        await send_subscription_activated_email(req["user_email"], plan["name"], expires)
+    return {"ok": True, "detail": "Virement Wero vérifié", "expires_at": expires}
+
+
 @app.post("/api/admin/subscription-requests/{reference}/approve")
 async def admin_approve_subscription_request(
     reference: str,
@@ -11755,8 +11841,8 @@ async def admin_approve_subscription_request(
             detail="Paiement FedaPay non verifie : l'activation manuelle est bloquee pour cette demande.",
         )
 
-    if req.get("payment_provider") == "manual_wero" and not req.get("customer_declared_at"):
-        raise HTTPException(status_code=409, detail="Le client doit déclarer son paiement avant la vérification bancaire.")
+    if req.get("payment_provider") == "manual_wero":
+        return await _approve_wero_payment(req, payload["sub"])
     plan = next((p for p in SUBSCRIPTION_PLANS if p["id"] == req["plan_id"]), None)
     duration_days = plan["duration_days"] if plan else 30
     expires_at = _compute_expiry(duration_days)
@@ -11792,13 +11878,13 @@ async def admin_reject_subscription_request(
     req = await db.subscription_requests.find_one({"reference": reference})
     if not req:
         raise HTTPException(status_code=404, detail="Demande introuvable")
-    await db.subscription_requests.update_one(
-        {"reference": reference},
-        {"$set": {
-            "status": "rejected",
-            "rejected_at": datetime.now(timezone.utc).isoformat(),
-        }},
+    rejected = await db.subscription_requests.update_one(
+        {"_id": req["_id"], "status": "pending", "activation_expires_at": {"$exists": False}},
+        {"$set": {"status": "rejected", "rejected_at": datetime.now(timezone.utc).isoformat(),
+                  **({"payment_status": "rejected"} if req.get("payment_provider") == "manual_wero" else {})}},
     )
+    if not rejected.matched_count:
+        raise HTTPException(status_code=409, detail="Cette demande a déjà été traitée ou est en cours de validation.")
     return {"ok": True, "detail": "Demande rejetee"}
 
 
@@ -17758,6 +17844,17 @@ async def _scheduled_apisports_refresh():
         logging.getLogger("winpulse.stats_service").warning("API-Sports lancement impossible: %s", type(exc).__name__)
 
 
+async def _scheduled_football_quotes():
+    from football_quotes import recover_football_quotes
+
+    async def run():
+        recovered = await recover_football_quotes(db)
+        if recovered:
+            await _invalidate_prediction_cache()
+            await _save_predictions_to_history(recovered)
+    return await _run_with_scheduler_lease("football_quotes", run, lease_seconds=600)
+
+
 async def _scheduled_full_refresh():
     return await _run_with_scheduler_lease("odds_full_refresh", _full_refresh_and_track, lease_seconds=3500)
 
@@ -17923,6 +18020,9 @@ async def startup_event():
             coalesce=True,
             max_instances=1,
         )
+        scheduler.add_job(_scheduled_football_quotes, "interval", minutes=30, id="football_quotes",
+                          next_run_time=datetime.now(timezone.utc) + timedelta(seconds=25),
+                          replace_existing=True, coalesce=True, max_instances=1)
         scheduler.add_job(_scheduled_apisports_refresh, "interval", minutes=30, id="apisports_refresh", replace_existing=True, coalesce=True, max_instances=1)
         scheduler.add_job(_scheduled_football_stats_refresh, "interval", minutes=30,
                           id="football_stats_refresh", replace_existing=True, coalesce=True, max_instances=1)
@@ -18437,6 +18537,8 @@ def _quality_payment_metrics(rows, now, days, registrations=None):
         valid = row.get("status") == "approved" and paid and paid <= now and str(row.get("payment_status") or "").lower() not in {"refunded", "reversed", "chargeback", "cancelled", "canceled", "declined", "failed"}
         if provider == "fedapay":
             valid = valid and row.get("activation_applied") is True and bool(row.get("fedapay_verified_at"))
+        elif provider == "manual_wero":
+            valid = valid and row.get("activation_applied") is True and bool(row.get("wero_verified_at"))
         elif provider not in ("manual_momo", "manual_legacy"):
             valid = False
         if valid:
@@ -18471,10 +18573,13 @@ def _quality_payment_metrics(rows, now, days, registrations=None):
                 if i == 0 and timedelta(days=29, hours=23) <= expiry - paid <= timedelta(days=30, hours=1):
                     first_due += 1
                     first_renewed += int(renewed_in_window)
+    euro_cents = 0
     revenue = 0; amount_missing = 0; fedapay = manual = unknown_environment = 0
     for _, row in paid_period:
         amount = _quality_number(row.get("amount_fcfa"))
-        if str(row.get("currency") or "XOF").upper() != "XOF" or amount is None or amount < 0:
+        if row.get("currency") == "EUR" and isinstance(row.get("amount_minor"), int) and row["amount_minor"] > 0:
+            euro_cents += row["amount_minor"]
+        elif str(row.get("currency") or "XOF").upper() != "XOF" or amount is None or amount < 0:
             amount_missing += 1
         else:
             revenue += amount
@@ -18491,7 +18596,7 @@ def _quality_payment_metrics(rows, now, days, registrations=None):
         "checkout_to_paid_percent": round(100*attempt_paid/len(attempts), 1) if attempts else None,
         "confirmed_payments": len(paid_period), "verified_fedapay": fedapay, "manual_approved": manual,
         "fedapay_unknown_environment": unknown_environment,
-        "confirmed_amount_xof": round(revenue, 2), "payments_missing_amount": amount_missing,
+        "confirmed_amount_eur": euro_cents / 100, "confirmed_amount_xof": round(revenue, 2), "payments_missing_amount": amount_missing,
         "first_buyers": len(first_buyers), "repeat_purchases": repeated,
         "renewal_cycles_due": due, "renewal_cycles_renewed": renewed,
         "renewal_percent": round(100*renewed/due, 1) if due else None,
@@ -18512,7 +18617,7 @@ async def quality_business(days: int = 30, payload: dict = Depends(get_current_u
     if cached and time.monotonic()-cached["at"] < 30:
         return copy.deepcopy(cached["data"])
     now = datetime.now(timezone.utc); cutoff = now - timedelta(days=days)
-    fields = {key: 1 for key in ("reference", "user_id", "payment_provider", "status", "payment_status", "created_at", "paid_at", "approved_at", "amount_fcfa", "currency", "activation_applied", "fedapay_verified_at", "activation_expires_at", "health_monitor_run_id", "payment_environment")}
+    fields = {key: 1 for key in ("reference", "user_id", "payment_provider", "status", "payment_status", "created_at", "paid_at", "approved_at", "amount_fcfa", "currency", "amount_minor", "wero_verified_at", "activation_applied", "fedapay_verified_at", "activation_expires_at", "health_monitor_run_id", "payment_environment")}
     try:
         rows = [row async for row in db.subscription_requests.find({}, fields).max_time_ms(8000)]
         registered = {}

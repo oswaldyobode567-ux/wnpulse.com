@@ -1,0 +1,74 @@
+"""Pre-match recovery never substitutes fictitious selections for absent quotes."""
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, patch
+
+from mongomock_motor import AsyncMongoMockClient
+
+import football_quotes as quotes
+import odds_service as odds
+import prediction_engine
+
+
+class FootballQuotesTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.db = AsyncMongoMockClient().test
+        self.now = datetime.now(timezone.utc)
+        self.start = (self.now + timedelta(hours=2)).isoformat()
+        self.match = {"id": "oaio-1234", "sport_key": "soccer_saudi_arabia_super_cup",
+                      "sport_title": "Saudi Arabia - Super Cup", "commence_time": self.start,
+                      "home_team": "Al Ahli Saudi FC", "away_team": "Al Nassr Club",
+                      "schedule_only": True, "bookmakers": []}
+        self.fixture = {"fixture": {"id": 77, "date": self.start, "status": {"short": "NS"}},
+                        "league": {"country": "Saudi-Arabia"},
+                        "teams": {"home": {"name": "Al-Ahli Jeddah"}, "away": {"name": "Al-Nassr FC"}}}
+        self.quotes = {"fixture": self.fixture["fixture"], "update": self.now.isoformat(),
+                       "bookmakers": [{"name": "Example", "bets": [{"name": "Match Winner", "values": [
+                           {"value": "Home", "odd": "2.3"}, {"value": "Draw", "odd": "3.2"},
+                           {"value": "Away", "odd": "3.1"}]}]}]}
+        self.enterContext(patch.object(odds, "ODDS_API_IO_KEY", ""))
+        self.enterContext(patch.object(quotes.stats, "API_SPORTS_KEY", "test"))
+        await self.db.odds_cache.insert_one({"_id": "all_matches", "updated_at": "rev1",
+                                             "data": [{"id": "other"}, self.match]})
+
+    async def test_recovers_exact_fixture_and_preserves_identity_and_other_matches(self):
+        with patch.object(quotes.stats, "_as_request", AsyncMock(side_effect=[[self.fixture], [self.quotes]])) as req:
+            recovered, = await quotes.recover_football_quotes(self.db)
+            self.assertEqual(req.await_args.args[-1], {"fixture": 77})
+            self.assertEqual(await quotes.recover_football_quotes(self.db), [])
+            self.assertEqual(req.await_count, 2)
+        self.assertNotIn("schedule_only", recovered)
+        self.assertEqual(recovered["id"], self.match["id"])
+        self.assertEqual((await self.db.odds_cache.find_one({}))["data"], [{"id": "other"}, recovered])
+        self.assertTrue(prediction_engine.analyze_match(recovered)["pick"])
+
+    async def test_no_guessing_fixture_or_prices(self):
+        for change in ({"teams": {"home": {"name": "Al Ahli U21"}, "away": {"name": "Al Nassr"}}},
+                       {"fixture": {**self.fixture["fixture"], "date": self.now.isoformat()}},
+                       {"league": {"country": "Egypt"}}):
+            self.assertIsNone(quotes._fixture_id(self.match, [{**self.fixture, **change}]))
+        for change in ({"fixture": {"id": 88}}, {"update": (self.now - timedelta(days=1)).isoformat()}):
+            self.assertEqual(quotes._sports_quotes(self.match, 77, [{**self.quotes, **change}], self.now), [])
+        with patch.object(quotes.stats, "_as_request", AsyncMock(return_value=None)):
+            self.assertEqual(await quotes.recover_football_quotes(self.db), [])
+            self.assertEqual((await self.db.odds_cache.find_one({}))["updated_at"], "rev1")
+
+    async def test_skip_started_games_and_lost_cache_race(self):
+        async def change_revision(*args):
+            await self.db.odds_cache.update_one({}, {"$set": {"updated_at": "rev2"}})
+            return [{"key": "example", "markets": []}]
+        with patch.object(quotes, "_fallback", change_revision):
+            self.assertEqual(await quotes.recover_football_quotes(self.db), [])
+        await self.db.odds_cache.update_one({}, {"$set": {"data.1.commence_time": self.now.isoformat()}})
+        with patch.object(quotes, "_fallback", AsyncMock()) as fetch:
+            self.assertEqual(await quotes.recover_football_quotes(self.db), [])
+            fetch.assert_not_called()
+
+    async def test_retry_uses_the_same_event_only(self):
+        raw = {"id": 1234, "home": self.match["home_team"], "away": self.match["away_team"],
+               "date": self.start, "bookmakers": {"Example": [{"name": "ML", "odds": [
+                   {"home": "2.3", "away": "3.1", "draw": "3.2"}]}]}}
+        with patch.object(odds, "_fetch_odds_api_io_odds", AsyncMock(return_value=raw)):
+            self.assertTrue(await quotes._retry(self.match, "Example"))
+            raw["id"] = 4321
+            self.assertFalse(await quotes._retry(self.match, "Example"))

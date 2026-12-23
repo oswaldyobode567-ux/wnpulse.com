@@ -122,6 +122,8 @@ ODDS_API_IO_LEAGUES = [
     "denmark-superligaen",
     "brazil-brasileiro-serie-b",
     "italy-coppa-italia",
+    "saudi-arabia-super-cup",
+    "saudi-arabia-pro-league",
     # UEFA : les tours de barrage sont des slugs distincts et doivent être
     # interrogés explicitement, sinon des matchs européens actifs disparaissent.
     "international-clubs-uefa-champions-league-qualification",
@@ -812,7 +814,7 @@ def _calendar_fixture(slug, event, sport="football"):
         return None
     key = {"football":"soccer_minor_leagues","ice-hockey":"icehockey_minor_leagues",
            "basketball":"basketball_minor_leagues"}[sport]
-    if sport=="football" and _cup_priority(slug)<3:
+    if sport=="football" and (_cup_priority(slug)<3 or slug == "saudi-arabia-pro-league"):
         key = "soccer_"+slug.replace("-","_")
     return {"id":f"oaio-{event['id']}", "sport_key":key,
             "sport_title":league["name"],"commence_time":event["date"],
@@ -867,7 +869,7 @@ async def _oaio_selected_bookmakers(client) -> str:
 _oaio_odds_blocked_until = 0.0
 
 
-async def _fetch_odds_api_io_odds(event_id, bookmakers) -> Optional[Dict]:
+async def _fetch_odds_api_io_odds(event_id, bookmakers, *, all_markets=False) -> Optional[Dict]:
     """
     Recupere les cotes pour un evenement donne via odds-api.io.
     """
@@ -875,8 +877,9 @@ async def _fetch_odds_api_io_odds(event_id, bookmakers) -> Optional[Dict]:
     if not ODDS_API_IO_KEY or time.monotonic() < _oaio_odds_blocked_until:
         return None
     url = f"{ODDS_API_IO_BASE}/odds"
-    params = {"apiKey": ODDS_API_IO_KEY, "eventId": event_id, "bookmakers": bookmakers,
-              "markets": "ML,Totals,Goals Over/Under,Both Teams To Score,Draw No Bet"}
+    params = {"apiKey": ODDS_API_IO_KEY, "eventId": event_id, "bookmakers": bookmakers}
+    if not all_markets:
+        params["markets"] = "ML,Totals,Goals Over/Under,Both Teams To Score,Draw No Bet"
     try:
         async with httpx.AsyncClient(timeout=15.0) as http:
             r = await http.get(url, params=params)
@@ -1181,7 +1184,7 @@ async def _fetch_odds_api_io_matches(db=None) -> List[Dict]:
             calls_used += 1
             converted = _convert_odds_api_io_event(evt, odds_data, sport=sport)
             if converted:
-                if sport=="football" and _cup_priority(league_slug)<3:
+                if sport=="football" and (_cup_priority(league_slug)<3 or league_slug == "saudi-arabia-pro-league"):
                     converted["sport_key"]="soccer_"+league_slug.replace("-","_")
                 converted_ids.add(str(event_id))
                 out.append(converted)

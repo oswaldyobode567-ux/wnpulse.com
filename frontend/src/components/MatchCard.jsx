@@ -1,3 +1,4 @@
+import { fixtureStatus } from "@/lib/fixtureStatus.mjs";
 import MatchBrief from "./MatchBrief";
 import collegeMarks from "@/lib/collegeMarks.json";
 import { fanCopy } from "@/lib/fanCopy.mjs";
@@ -403,8 +404,9 @@ function ConfidenceBar({ value, label }) {
 }
 
 export default function MatchCard({ match, isAdmin, isFree, onUpgrade }) {
-  const { t, formatDate, formatNumber } = useMatchLanguage();
+  const { t, formatDate, formatNumber, language } = useMatchLanguage();
   const event = match || {};
+  const pendingOdds = fixtureStatus(event, language);
   const pred = event.prediction || {};
   const isFinished = Boolean(pred.is_finished || event.is_finished || event.completed);
   const isLive = !isFinished && Boolean(pred.is_live || event.is_live);
@@ -437,7 +439,7 @@ export default function MatchCard({ match, isAdmin, isFree, onUpgrade }) {
         <div className="wp-pick-heading"><span>{display.market_label ? translateBetText(display.market_label,t,formatNumber) : t("Pronostic")}</span><span>{t("Cote")}</span></div>
         <div className="wp-pick-main"><strong><bdi>{translateBetText(display.pick,t,formatNumber,teams)}</bdi></strong><bdi className="wp-odds">{formatOdds(display.pick_odds,formatNumber)}</bdi></div>
         {isAdmin && display.best_bookmaker && <p className="wp-bookmaker">{t("chez {{bookmaker}}",{bookmaker:display.best_bookmaker})}</p>}
-      </div> : <div className="wp-pick-panel" data-testid="match-selection-unavailable"><p className="font-semibold text-slate-700">{t("Sélection indisponible")}</p><p className="mt-1 text-sm text-slate-500">{t("Aucune sélection exploitable dans les données reçues pour cette rencontre.")}</p></div>)}
+      </div> : <div className="wp-pick-panel" data-testid="match-selection-unavailable"><p className="font-semibold text-slate-700">{pendingOdds?.[0] || t("Sélection indisponible")}</p><p className="mt-1 text-sm text-slate-500">{pendingOdds?.[1] || t("Aucune sélection exploitable dans les données reçues pour cette rencontre.")}</p></div>)}
       {locked && <div className="wp-pick-panel wp-pick-locked"><Lock className="h-4 w-4" aria-hidden="true"/><span>{t("Pick verrouillé")}</span><span className="wp-pro-chip">PRO</span></div>}
       <div className="wp-match-bottom">{!locked && !primary && pred.label && <PredictionEvidence prediction={pred} compact/>}{hasConfidence && !locked && <span className="wp-confidence" data-testid="match-confidence"><span>{probabilityLabel}</span><bdi>{formatNumber(confidence/100,{style:'percent',maximumFractionDigits:0})}</bdi></span>}</div>
       {hasConfidence && !locked && <ConfidenceBar value={confidence} label={probabilityLabel}/>}

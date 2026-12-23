@@ -1,3 +1,4 @@
+import { fixtureStatus } from "@/lib/fixtureStatus.mjs";
 import { matchStory } from "@/lib/matchStory.mjs";
 import { fanCopy, sportsText } from "@/lib/fanCopy.mjs";
 import { sportBrief } from "@/utils/sportBrief.mjs";
@@ -113,6 +114,7 @@ export default function MatchDetailPage() {
   const isAdmin = Boolean(user?.is_admin);
   const fan = fanCopy(i18n.language);
   const freeWords = discoveryCopy(i18n.language);
+  const pendingOdds = fixtureStatus(data, i18n.language);
   const detailWords = DETAIL_VISUAL_COPY[i18n.language] || DETAIL_VISUAL_COPY.fr;
   useEffect(() => {
     if (data?.prediction?.free_daily_pick && !data.prediction.locked && user?.id) discoveryEvent("analysis_view", "match_detail");
@@ -265,7 +267,7 @@ export default function MatchDetailPage() {
         {beforeKickoff && !locked && p.line_comparison && <LineComparison report={p.line_comparison} i18n={i18n}/>}
         <div className="wp-detail-grid"><aside className="wp-detail-pick scroll-mt-24" id="match-prediction">
 
-        {!locked && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary" data-overview-mode={overview.mode}>
+        {!locked && !pendingOdds && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary" data-overview-mode={overview.mode}>
       {isAdmin && <ModelPrices match={data} language={i18n.language}/>}
           <h2 className="mb-3 text-sm font-extrabold text-slate-700">{fan.picks}</h2>
           {overview.mode !== "current" && <p className="mb-3 text-xs text-slate-600">{preview.length ? overviewCopy[2] : overviewCopy[3]}</p>}
@@ -277,7 +279,13 @@ export default function MatchDetailPage() {
           </div>)}
         </Card>}
         {/* Prediction summary */}
-        {i18n.tx(!p.pick && !p.locked ? <Card className="mb-6 p-5 text-sm text-slate-600" data-testid="prediction-unavailable">{freeWords.unavailable}</Card> : locked ? <Card className="border border-dashed border-orange-300 bg-gradient-to-br from-orange-50 to-rose-50 p-6 mb-6" data-testid="prediction-locked">
+        {i18n.tx(!p.pick && !p.locked ? <Card className="mb-6 p-5 text-sm text-slate-600" data-testid="prediction-unavailable">
+          {pendingOdds ? <>
+            <h2 className="font-bold text-slate-900">{pendingOdds[0]}</h2>
+            <p className="mt-2 leading-6">{pendingOdds[1]}</p>
+            <Button className="mt-3" variant="outline" onClick={() => setMatchRetry(n => n + 1)}>{pendingOdds[2]}</Button>
+          </> : freeWords.unavailable}
+        </Card> : locked ? <Card className="border border-dashed border-orange-300 bg-gradient-to-br from-orange-50 to-rose-50 p-6 mb-6" data-testid="prediction-locked">
             <div className="flex items-start justify-between gap-4 mb-4">
               <div className="flex items-start gap-3">
                 <div className="h-10 w-10 rounded-xl wp-gradient-warm grid place-items-center text-white flex-shrink-0">
@@ -340,7 +348,7 @@ export default function MatchDetailPage() {
               <Brain className="h-5 w-5 text-orange-600" />
               <h2 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Analyse du match")}</h2>
             </div>
-            {i18n.tx(!analysis && !locked && <Button size="sm" className="wp-gradient-warm text-white border-0 hover:opacity-90" onClick={fetchAnalysis} disabled={loadingAnalysis} data-testid="run-analysis-btn">
+            {i18n.tx(!analysis && !locked && !pendingOdds && <Button size="sm" className="wp-gradient-warm text-white border-0 hover:opacity-90" onClick={fetchAnalysis} disabled={loadingAnalysis} data-testid="run-analysis-btn">
                 {i18n.tx(loadingAnalysis ? <Loader2 className="h-4 w-4 animate-spin" /> : analysisError ? "Réessayer" : "Enrichir l’explication")}
               </Button>)}
           </div>

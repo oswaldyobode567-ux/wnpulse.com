@@ -234,7 +234,10 @@ export default function AdminPage() {
   const [autoFollowerRunning, setAutoFollowerRunning] = useState(false);
 
   const statsRequest = useAdminData("/admin/stats");
-  const paymentsRequest = useAdminData(`/admin/subscription-requests?status_filter=${statusFilter}`, activeTab === "payments");
+  const [referenceFilter, setReferenceFilter] = useState("");
+  const ref = referenceFilter.trim().toUpperCase();
+  const validRef = /^PE-[A-F0-9]{8}$/.test(ref);
+  const paymentsRequest = useAdminData(`/admin/subscription-requests?status_filter=${statusFilter}${validRef ? "&reference=" + ref : ""}`, activeTab === "payments");
   const usersRequest = useAdminData("/admin/users", activeTab === "users");
   const blastRequest = useAdminData("/admin/whatsapp-blast", activeTab === "auto-follower");
   const { data: stats } = statsRequest;
@@ -244,7 +247,12 @@ export default function AdminPage() {
   const [paymentContactMessage,setPaymentContactMessage] = useState(PAYMENT_SUPPORT_MESSAGE);
   const { data: blast, reload: loadBlast } = blastRequest;
 
-  const confirmPayment = async (ref) => {
+  const confirmPayment = async (payment) => {
+    const ref = payment.reference;
+    if (payment.payment_provider === "manual_wero") {
+      const amount = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(payment.amount_minor / 100);
+      if (!window.confirm(`Wero · ${ref} · ${payment.plan_name}\n${payment.user_email}\n\nAs-tu vérifié sur le compte bancaire la réception de ${amount} de ${payment.payer_name} pour cette référence ? Une capture seule ne suffit pas. Confirmer activera l’accès Pro.`)) return;
+    }
     setActionLoading(ref);
     try {
       await api.post(`/admin/subscription-requests/${ref}/approve`);
@@ -398,8 +406,14 @@ export default function AdminPage() {
           <TabsContent value="enrichment"><VisualAssetsPanel /><EnrichmentPanel /></TabsContent>
           <TabsContent value="payments">
             <Card className="bg-white border-neutral-200">
-              <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between gap-4">
+              <div className="px-5 py-4 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-4">
                 <h2 className="font-heading font-bold text-slate-900">{ui("Demandes d’abonnement")}</h2>
+                <label className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                  {ui("Référence")}
+                  <input type="search" dir="ltr" placeholder="PE-1234ABCD" value={referenceFilter}
+                    onChange={event => setReferenceFilter(event.target.value)} data-testid="payment-reference-filter"
+                    className="min-h-10 w-44 rounded-lg border border-slate-300 px-3 font-mono uppercase" />
+                </label>
                 <Select value={statusFilter} onValueChange={setStatusFilter}>
                   <SelectTrigger className="w-40" data-testid="payment-status-filter">
                     <SelectValue />
@@ -413,7 +427,7 @@ export default function AdminPage() {
               </div>
               {statusFilter === "pending" && !paymentsRequest.loading && !paymentsRequest.error && <div className="space-y-3 border-b border-neutral-200 bg-slate-50 px-5 py-4"><p className="text-sm font-semibold">{paymentGroups.length} {ui("Dossiers")} · {payments.length} {ui("Tentatives")} · {paymentGroups.filter(g=>canContact(g.contact)).length} {ui("Contact autorisé")}</p><label className="block text-xs font-semibold text-slate-600">{ui("Message WhatsApp à préparer")}<textarea value={paymentContactMessage} onChange={e=>setPaymentContactMessage(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-3 text-sm" rows={3} /></label></div>}
               <div className="divide-y divide-neutral-100">
-                {paymentsRequest.loading || paymentsRequest.error ? <AdminLoadState resource={paymentsRequest} label={ui("Paiements indisponibles.")} /> : payments.length === 0 ? (
+                {ref && !validRef ? <p className="p-5 text-sm text-slate-600">{ui("Référence")} · PE-1234ABCD</p> : paymentsRequest.loading || paymentsRequest.error ? <AdminLoadState resource={paymentsRequest} label={ui("Paiements indisponibles.")} /> : payments.length === 0 ? (
                   <div className="px-5 py-12 text-center text-slate-500">{ui("Aucun paiement")}</div>
                 ) : paymentGroups.map(group => (
                   <section key={group.key} data-testid="payment-contact-group" className="px-3 py-2">
@@ -423,8 +437,8 @@ export default function AdminPage() {
                     </div>}
                     <details open={group.rows.length === 1 || statusFilter !== "pending" ? true : undefined}><summary className="cursor-pointer px-2 py-2 text-xs text-slate-600">{ui("Transactions")} · {group.rows.length}</summary>
                     {group.rows.map((p) => (
-                  <div key={p.reference || p.id} className="px-5 py-4 flex items-center justify-between gap-4" data-testid={`payment-row-${p.reference}`}>
-                    <div className="min-w-0 flex-1">
+                  <div key={p.reference || p.id} className="px-5 py-4 flex flex-wrap items-center justify-between gap-4" data-testid={`payment-row-${p.reference}`}>
+                    <div className="min-w-0 basis-full break-words md:flex-1">
                       <div className="flex items-center gap-2 mb-1">
                         <span className="font-mono font-bold text-sm text-slate-900">{p.reference}</span>
                         <Badge className={cn("border", STATUS_CLS[p.status])}>{p.status}</Badge>
@@ -433,7 +447,7 @@ export default function AdminPage() {
                         {p.user_email} · {p.created_at ? dayjs(p.created_at).format("DD MMM HH:mm") : "—"}
                       </div>
                     </div>
-                    {p.payment_provider === "manual_wero" && <div className="text-xs text-slate-600"><p>Wero · {p.customer_declared_at ? ui("Paiement déclaré à vérifier sur le compte bancaire") : ui("Virement attendu")}</p><p>{p.payer_name} · {p.payer_phone}</p></div>}
+                    {p.payment_provider === "manual_wero" && <div className="text-xs text-slate-600"><p>Wero · {p.status === "approved" ? ui("Confirmé") : p.status === "rejected" ? ui("Refusé") : p.customer_declared_at ? ui("Paiement déclaré à vérifier sur le compte bancaire") : ui("Virement attendu")}</p><p>{p.payer_name} · {p.payer_phone}</p></div>}
                     <div className="font-bold text-slate-900 font-mono">
                       {p.currency === "EUR" ? new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(Number(p.amount_minor || 0) / 100) : `${formatFcfa(p.amount_fcfa, p.amount_xof, p.amount)} FCFA`}
                     </div>
@@ -443,9 +457,9 @@ export default function AdminPage() {
                         <Button
                           size="sm"
                           className="bg-emerald-600 hover:bg-emerald-700"
-                          onClick={() => confirmPayment(p.reference)}
+                          onClick={() => confirmPayment(p)}
                           disabled={actionLoading === p.reference || (p.payment_provider === "manual_wero" && !p.customer_declared_at)}
-                          title={p.payment_provider === "manual_wero" ? "Confirmer après vérification de la réception des 25 € sur le compte bancaire" : undefined}
+                          title={p.payment_provider === "manual_wero" ? "Confirmer après vérification de la réception du montant sur le compte bancaire" : undefined}
                           data-testid={`confirm-btn-${p.reference}`}
                         >
                           {actionLoading === p.reference ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
@@ -968,7 +982,7 @@ function QualityControlPanel() {
    <p className="mt-4 text-xs leading-6 text-slate-500">{w[44]}<br />{w[34]}</p><p className="mt-3 border-t border-slate-200 pt-3 text-xs leading-6 text-slate-500">{w[10]} : {date(audit?.started_at)} · {audit?.overall_status ? statuses[audit.overall_status] || w[38] : w[7]}</p></div>
   <div className="flex flex-wrap gap-2">{[7, 30, 90].map(n => <button type="button" key={n} aria-pressed={days === n} onClick={() => setDays(n)} className={`min-h-11 rounded-xl border px-4 text-sm font-bold ${days === n ? 'border-orange-300 bg-orange-50 text-orange-800' : 'border-slate-200 text-slate-600'}`}>{n} {w[13]}</button>)}</div>
   {!data ? <p role="status" className="text-sm text-slate-500">{visible.loading ? w[11] : w[12]}</p> : <><div className="grid grid-cols-2 gap-3 lg:grid-cols-3" data-testid="quality-business">
-   {metric(w[45], number(data.navigation?.pro_views))}{metric(w[46], number(data.navigation?.checkout_openings))}{metric(w[14], number(data.checkout_requests))}{metric(w[15], number(data.confirmed_payments), `${w[31]} : ${number(data.verified_fedapay)} · ${w[32]} : ${number(data.manual_approved)}`)}{metric(w[16], `${number(data.confirmed_amount_xof)} XOF`)}{metric(w[17], number(data.first_buyers))}{metric(w[18], number(data.repeat_purchases))}{metric(w[19], percent(data.renewal_percent), `${w[40]} : ${number(data.renewal_cycles_due)} · ${w[41]} : ${number(data.renewal_cycles_renewed)}`)}{metric(i18n.t("Premier renouvellement après 30 jours"), percent(data.first_30d_renewal_percent), `${number(data.first_30d_renewed)} / ${number(data.first_30d_due)} · ${i18n.t("Fenêtre de 7 jours terminée")}`)}{metric(w[20], percent(data.signup_to_paid_percent), `${w[22]} : ${number(data.new_registrations)} · ${w[23]} : ${number(data.new_registrations_paid)}`)}{metric(w[21], percent(data.checkout_to_paid_percent), `${number(data.checkout_requests_paid)} / ${number(data.checkout_requests)}`)}
+   {metric(w[45], number(data.navigation?.pro_views))}{metric(w[46], number(data.navigation?.checkout_openings))}{metric(w[14], number(data.checkout_requests))}{metric(w[15], number(data.confirmed_payments), `${w[31]} : ${number(data.verified_fedapay)} · ${w[32]} : ${number(data.manual_approved)}`)}{metric(w[16], `${number(data.confirmed_amount_xof)} XOF`, data.confirmed_amount_eur ? `${number(data.confirmed_amount_eur)} EUR` : undefined)}{metric(w[17], number(data.first_buyers))}{metric(w[18], number(data.repeat_purchases))}{metric(w[19], percent(data.renewal_percent), `${w[40]} : ${number(data.renewal_cycles_due)} · ${w[41]} : ${number(data.renewal_cycles_renewed)}`)}{metric(i18n.t("Premier renouvellement après 30 jours"), percent(data.first_30d_renewal_percent), `${number(data.first_30d_renewed)} / ${number(data.first_30d_due)} · ${i18n.t("Fenêtre de 7 jours terminée")}`)}{metric(w[20], percent(data.signup_to_paid_percent), `${w[22]} : ${number(data.new_registrations)} · ${w[23]} : ${number(data.new_registrations_paid)}`)}{metric(w[21], percent(data.checkout_to_paid_percent), `${number(data.checkout_requests_paid)} / ${number(data.checkout_requests)}`)}
   </div><div className="rounded-2xl border border-slate-200 bg-white p-4 text-xs leading-6 text-slate-500"><h3 className="mb-2 text-base font-bold text-slate-900">{w[24]}</h3><p>{w[25]}</p><p className="mt-2">{w[47]}</p><p className="mt-2">{w[26]}</p><p className="mt-2">{w[27]}</p><p className="mt-2">{w[28]}<br />{w[48]} : {date(data.renewal_from)} → {date(data.renewal_to)}</p><p className="mt-3">{w[29]} : {number(data.payments_missing_expiry)}<br />{w[30]} : {number(data.fedapay_unknown_environment)}<br />{w[42]} : {number(data.payments_missing_amount)}</p></div></>}
  </section>;
 }

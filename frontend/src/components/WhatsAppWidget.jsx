@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { MessageCircle, X, ChevronRight, Sparkles, Send } from "lucide-react";
 
-const WHATSAPP_NUMBER = "33767971752"; // +33 7 67 97 17 52
+import { SUPPORT_PHONE as WHATSAPP_NUMBER } from "@/lib/wero.mjs";
 const COPY = {
   "fr": {
     "open": "Ouvrir le chat WhatsApp",
