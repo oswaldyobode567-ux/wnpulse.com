@@ -7,8 +7,8 @@ import requests
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://prognosis-bet-1.preview.emergentagent.com").rstrip("/")
 API = f"{BASE_URL}/api"
 
-ADMIN_EMAIL = "admin@winpulse.app"
-ADMIN_PASSWORD = "BetMojo2026!"
+ADMIN_EMAIL = os.environ.get("WNPULSE_TEST_ADMIN_EMAIL")
+ADMIN_PASSWORD = os.environ.get("WNPULSE_TEST_ADMIN_PASSWORD")
 
 
 @pytest.fixture(scope="session")
@@ -20,6 +20,8 @@ def session():
 
 @pytest.fixture(scope="session")
 def admin_token(session):
+    if not ADMIN_EMAIL or not ADMIN_PASSWORD:
+        pytest.skip("Set dedicated WinPulse test account credentials to run this integration test")
     r = session.post(f"{API}/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}, timeout=20)
     assert r.status_code == 200, f"Admin login failed: {r.status_code} {r.text}"
     data = r.json()
@@ -93,6 +95,8 @@ class TestRealOdds:
 # ---------- Admin auth ----------
 class TestAdminAuth:
     def test_admin_login(self, session):
+        if not ADMIN_EMAIL or not ADMIN_PASSWORD:
+            pytest.skip("Set dedicated WinPulse test account credentials to run this integration test")
         r = session.post(f"{API}/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD}, timeout=15)
         assert r.status_code == 200
         assert r.json()["user"]["is_admin"] is True
@@ -121,6 +125,8 @@ class TestAdminEndpoints:
         assert isinstance(data["revenue_xof"], (int, float))
 
     def test_admin_list_users(self, session, admin_headers):
+        if not ADMIN_EMAIL or not ADMIN_PASSWORD:
+            pytest.skip("Set dedicated WinPulse test account credentials to run this integration test")
         r = session.get(f"{API}/admin/users", headers=admin_headers, timeout=15)
         assert r.status_code == 200
         users = r.json()

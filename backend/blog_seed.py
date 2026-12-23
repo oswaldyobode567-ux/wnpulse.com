@@ -251,7 +251,7 @@ C'est ultra rapide :
 
 ⚠️ **N'envoie pas d'argent à un numéro inconnu** qui te promet "100% gagnant" ou "pronostics secrets". WinPulse ne te demandera **jamais** d'envoyer de l'argent en dehors du système d'abonnement officiel.
 
-⚠️ Si tu reçois un SMS suspect prétendant venir de MTN ou WinPulse, vérifie d'abord avec notre support WhatsApp officiel : **+33 7 67 97 17 52**.
+⚠️ Si tu reçois un SMS suspect prétendant venir de MTN ou WinPulse, vérifie d'abord avec notre support WhatsApp officiel : **+49 159 08036954**.
 
 ## 7. MoMo vs autres méthodes (Moov, Coris, etc.)
 
@@ -771,7 +771,7 @@ Sur WinPulse, notre process est ultra simple :
 
 ⚠️ **Attention aux arnaques classiques** :
 1. Faux SMS "MTN Bonus" : ne clique JAMAIS sur un lien reçu par SMS
-2. Faux agents WhatsApp : notre seul numéro support est **+33 7 67 97 17 52**
+2. Faux agents WhatsApp : notre seul numéro support est **+49 159 08036954**
 3. Codes promo "gratuits" en échange de ton PIN : **jamais donner ton PIN à qui que ce soit**
 
 ## Pourquoi WinPulse et pas un bookmaker classique ?
@@ -910,6 +910,11 @@ def serialize_post(doc, full=False, admin=False):
         result[alias] = result["cover"]
     if full:
         result["content"] = doc.get("content", "")
+        # Keep the anti-fraud advice in older published guides current without
+        # rewriting the article or changing any Wero transfer instructions.
+        for prefix in ("support WhatsApp officiel : ", "notre seul numéro support est "):
+            result["content"] = result["content"].replace(
+                prefix + "**+33 7 67 97 17 52**", prefix + "**+49 159 08036954**")
         legacy_note = "\n\nL’image de couverture est une illustration WNPulse du sport concerné, pas une photographie de l’événement."
         if is_news and result["content"].endswith(legacy_note):
             result["content"] = result["content"][:-len(legacy_note)]

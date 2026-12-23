@@ -4,8 +4,8 @@ import requests
 import pytest
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://prognosis-bet-1.preview.emergentagent.com").rstrip("/")
-ADMIN_EMAIL = "oswaldyobode567@gmail.com"
-ADMIN_PASSWORD = "kirikou36"
+ADMIN_EMAIL = os.environ.get("WNPULSE_TEST_ADMIN_EMAIL")
+ADMIN_PASSWORD = os.environ.get("WNPULSE_TEST_ADMIN_PASSWORD")
 
 
 @pytest.fixture
@@ -17,6 +17,8 @@ def session():
 
 @pytest.fixture
 def admin_token(session):
+    if not ADMIN_EMAIL or not ADMIN_PASSWORD:
+        pytest.skip("Set dedicated WinPulse test account credentials to run this integration test")
     r = session.post(f"{BASE_URL}/api/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD})
     assert r.status_code == 200, f"admin login failed: {r.status_code} {r.text}"
     return r.json()["access_token"]
@@ -24,6 +26,8 @@ def admin_token(session):
 
 # --- 1. Login fix ---
 def test_login_admin_returns_200(session):
+    if not ADMIN_EMAIL or not ADMIN_PASSWORD:
+        pytest.skip("Set dedicated WinPulse test account credentials to run this integration test")
     r = session.post(f"{BASE_URL}/api/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD})
     assert r.status_code == 200
     body = r.json()
@@ -34,6 +38,8 @@ def test_login_admin_returns_200(session):
 
 # --- 2. 5 consecutive admin logins ---
 def test_five_consecutive_admin_logins(session):
+    if not ADMIN_EMAIL or not ADMIN_PASSWORD:
+        pytest.skip("Set dedicated WinPulse test account credentials to run this integration test")
     codes = []
     for _ in range(5):
         r = session.post(f"{BASE_URL}/api/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD})

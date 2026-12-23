@@ -23,13 +23,15 @@ if not BASE_URL:
 
 API = f"{BASE_URL}/api"
 
-ADMIN_EMAIL = "oswaldyobode567@gmail.com"
-ADMIN_PASS = "kirikou36"
+ADMIN_EMAIL = os.environ.get("WNPULSE_TEST_ADMIN_EMAIL")
+ADMIN_PASS = os.environ.get("WNPULSE_TEST_ADMIN_PASSWORD")
 
 
 @pytest.fixture(scope="module")
 def admin_token():
     # First ensure the throttle map is clean for admin — hit unlock via a fresh login
+    if not ADMIN_EMAIL or not ADMIN_PASS:
+        pytest.skip("Set dedicated WinPulse test account credentials to run this integration test")
     r = requests.post(f"{API}/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASS}, timeout=15)
     if r.status_code == 429:
         pytest.skip(f"Admin already throttled: {r.text}")
@@ -42,6 +44,8 @@ def admin_token():
 
 def test_1_admin_15_successive_logins(admin_token):
     """15 successful admin logins in a row — none must return 429."""
+    if not ADMIN_EMAIL or not ADMIN_PASS:
+        pytest.skip("Set dedicated WinPulse test account credentials to run this integration test")
     codes = []
     for i in range(15):
         r = requests.post(f"{API}/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASS}, timeout=15)
@@ -51,6 +55,8 @@ def test_1_admin_15_successive_logins(admin_token):
 
 def test_2_fails_then_success_clears(admin_token):
     # Clear first
+    if not ADMIN_EMAIL or not ADMIN_PASS:
+        pytest.skip("Set dedicated WinPulse test account credentials to run this integration test")
     requests.post(f"{API}/admin/unlock-login-all", headers={"Authorization": f"Bearer {admin_token}"}, timeout=10)
     # 5 wrong passwords
     for i in range(5):
@@ -80,6 +86,8 @@ def test_3_throttle_kicks_in_after_10_failures(admin_token):
 
 
 def test_4_throttle_isolated_per_email(admin_token):
+    if not ADMIN_EMAIL or not ADMIN_PASS:
+        pytest.skip("Set dedicated WinPulse test account credentials to run this integration test")
     requests.post(f"{API}/admin/unlock-login-all", headers={"Authorization": f"Bearer {admin_token}"}, timeout=10)
     # 10 fails on email A
     for i in range(10):

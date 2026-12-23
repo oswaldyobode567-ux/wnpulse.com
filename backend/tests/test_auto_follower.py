@@ -4,13 +4,15 @@ import pytest
 import requests
 
 BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "https://prognosis-bet-1.preview.emergentagent.com").rstrip("/")
-ADMIN_EMAIL = "oswaldyobode567@gmail.com"
-ADMIN_PASS = "kirikou36"
+ADMIN_EMAIL = os.environ.get("WNPULSE_TEST_ADMIN_EMAIL")
+ADMIN_PASS = os.environ.get("WNPULSE_TEST_ADMIN_PASSWORD")
 
 
 # ---------- Fixtures ----------
 @pytest.fixture(scope="module")
 def admin_token():
+    if not ADMIN_EMAIL or not ADMIN_PASS:
+        pytest.skip("Set dedicated WinPulse test account credentials to run this integration test")
     r = requests.post(f"{BASE_URL}/api/auth/login", json={"email": ADMIN_EMAIL, "password": ADMIN_PASS}, timeout=20)
     assert r.status_code == 200, f"Admin login failed: {r.status_code} {r.text}"
     return r.json()["access_token"]
@@ -151,15 +153,12 @@ class TestWhatsAppBlast:
 # ---------- 6. blog_seed.py contains updated WhatsApp numbers ----------
 class TestBlogSeedNumbers:
     def test_blog_seed_phone_numbers(self):
-        path = "/app/backend/blog_seed.py"
-        with open(path, "r", encoding="utf-8") as f:
-            lines = f.readlines()
-        # Old number must NOT exist anywhere
-        full = "".join(lines)
-        assert "01 67 30 54 39" not in full, "old WhatsApp number still present"
-        # Required numbers present
-        assert "+229 01 66 28 06 03" in lines[215], f"line 216 missing merchant number: {lines[215]!r}"
-        assert "+33 7 67 97 17 52" in lines[229], f"line 230 missing support number: {lines[229]!r}"
+        from pathlib import Path
+        full = (Path(__file__).parents[1] / "blog_seed.py").read_text()
+        assert "01 67 30 54 39" not in full
+        assert "+229 01 66 28 06 03" in full
+        assert "support WhatsApp officiel : **+49 159 08036954**" in full
+        assert "notre seul numéro support est **+49 159 08036954**" in full
 
 
 # ---------- 9. Regression: landing-related public endpoints ----------
