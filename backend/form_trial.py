@@ -88,7 +88,7 @@ def capture(match, doc, now):
     squad = doc.get("squad") or {}
     when = timestamp(squad.get("checked_at"))
     reports = bool(when and now-timedelta(hours=3) < when <= now and
-                   any(squad[s]["reports"] for s in ("home", "away")))
+                   any((squad.get(s) or {}).get("reports") for s in ("home", "away")))
     return {"market": baseline, "form": model, "reports": reports,
             "blend": [0.8*m + 0.2*f for m, f in zip(baseline, model)]}
 
@@ -111,6 +111,14 @@ async def collect(db, matches, now, fixture_key):
                      "home_team": match["home_team"], "away_team": match["away_team"],
                      "commence_time": timestamp(match["commence_time"]).isoformat(),
                      "captured_at": now.isoformat(), "comparison": comparison, "state": "pending"})
+        # Different immutable key so this observation never replaces the early snapshot.
+        if timestamp(match["commence_time"]) <= now + timedelta(minutes=60):
+            review = selection_review(doc, comparison, now)
+            if not review["confirmed"] and timestamp(match["commence_time"]) > now + timedelta(minutes=20):
+                continue  # wait for lineups, with a final window for missing data
+            rows.append({**rows[-1], "_id": CLOSE_PROTOCOL + ":" + identity,
+                         "protocol": CLOSE_PROTOCOL,
+                         "comparison": {**comparison, "review": review, "reports": bool(review["reports"])}})
     return rows
 
 
@@ -126,3 +134,46 @@ def summarize(rows):
                 for key in ("market", "form", "blend")} | {"n": len(entries)}
     return {"tracked": len(rows), "all": metrics(resolved),
             "reported": metrics([r for r in resolved if r["comparison"]["reports"]])}
+
+
+CLOSE_PROTOCOL = "football-bsd-lineups-1x2-v1"
+
+
+def selection_review(doc, pair, now):
+    """Predeclared screening rule. Availability can withhold an opinion, never change a score."""
+    squad = doc.get("squad") or {}
+    stamp = timestamp(squad.get("checked_at"))
+    current = stamp and now-timedelta(minutes=75) < stamp <= now
+    sides = [squad.get(s) or {} for s in ("home", "away")] if current else []
+    confirmed = len(sides) == 2 and all(len(side.get("starters") or []) == 11 for side in sides)
+    reports = sum(len(side.get("reports") or []) for side in sides)
+    gap = max(abs(a-b) for a,b in zip(pair["form"], pair["market"]))
+    def leader(vector):
+        return vector.index(max(vector)) if vector.count(max(vector)) == 1 else None
+    top = leader(pair["market"])
+    agree = top is not None and top == leader(pair["form"])
+    # These are trial thresholds, not a promise of performance.
+    reason = ("disagreement" if not agree or gap > .10 else "lineups" if not confirmed
+              else "availability" if reports else "aligned")
+    return {"confirmed": confirmed, "reports": reports, "gap": round(100*gap, 1),
+            "reason": reason, "retained": reason == "aligned"}
+
+
+def comparison_panel(match, context, now):
+    if not context:
+        return None
+    pair = capture(match, {**context, "match": signature(match)}, now)
+    if not pair:
+        return None
+    return {**selection_review(context, pair, now),
+            "checked_at": now.isoformat(),
+            **{k: [round(x*100, 1) for x in pair[k]] for k in ("market", "form")}}
+
+
+def closing_report(rows):
+    report = summarize(rows)
+    completed = [r for r in rows if r.get("state") == "resolved" and r.get("evaluation")]
+    for field in ("confirmed", "retained"):
+        selected = [r for r in completed if r["comparison"]["review"][field]]
+        report[field] = summarize(selected)["all"]
+    return report

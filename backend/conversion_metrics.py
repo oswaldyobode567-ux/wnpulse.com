@@ -89,6 +89,10 @@ def _valid_payment_date(row, parse_date):
             {"refunded", "reversed", "chargeback", "canceled", "cancelled", "declined", "failed"}):
         return None
     provider = row.get("payment_provider")
+    if provider == "manual_wero":
+        if row.get("activation_applied") is True and row.get("payment_status") == "approved":
+            return parse_date(row.get("wero_verified_at"))
+        return None
     if provider in {"manual_momo", "manual_legacy"} or (
         provider == "fedapay" and env == "live" and row.get("activation_applied") is True
         and row.get("fedapay_verified_at")
@@ -97,10 +101,10 @@ def _valid_payment_date(row, parse_date):
     return None
 
 
-def first_buyers(journeys, history, now, parse_date):
+def buyer_cohorts(journeys, history, now, parse_date):
     """First confirmed, non-refunded purchase per account, including prior unattributed orders."""
     visits = {row["_id"]: row for row in journeys}
-    earliest = {}
+    earliest, purchases, repeats = {}, {}, {}
     counts = {}
     for row in history:
         user = row.get("user_id")
@@ -108,13 +112,20 @@ def first_buyers(journeys, history, now, parse_date):
         if not user or not stamp or stamp > now:
             continue
         order = (stamp, str(row.get("_id") or ""))
+        purchases.setdefault(user, set()).add(str(row.get("reference") or row.get("_id") or stamp))
         if user not in earliest or order < earliest[user][0]:
             earliest[user] = (order, row)
-    for (stamp, _), row in earliest.values():
+    for user, ((stamp, _), row) in earliest.items():
         visit = visits.get(row.get("journey_id"))
         start = parse_date(visit.get("started_at")) if visit else None
         created = parse_date(row.get("created_at"))
         if start and created and start <= created <= stamp:
             source = visit.get("source") if visit.get("source") in JOURNEY_SOURCES else "direct"
             counts[source] = counts.get(source, 0) + 1
-    return counts
+            if len(purchases[user]) > 1:
+                repeats[source] = repeats.get(source, 0) + 1
+    return counts, repeats
+
+
+def first_buyers(journeys, history, now, parse_date):
+    return buyer_cohorts(journeys, history, now, parse_date)[0]

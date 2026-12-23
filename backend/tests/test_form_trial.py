@@ -70,3 +70,37 @@ class FormTrial(unittest.IsolatedAsyncioTestCase):
         games[5]["date"] = games[6]["date"]
         games[5].update(team1="B",team2="A")
         self.assertFalse(list(replay(games)))
+
+    async def test_close_observation_and_selection(self):
+        db = AsyncMongoMockClient().test
+        side = {"starters": list(range(11)), "reports":[]}
+        self.doc["squad"] = {"home":side, "away":side, "checked_at":self.now.isoformat()}
+        await db.football_context.insert_one(self.doc)
+        early, late = await form_trial.collect(db,[self.match],self.now,lambda m:"match")
+        self.assertNotEqual(early["_id"], late["_id"])
+        self.assertNotIn("review",early["comparison"])
+        self.assertTrue(late["comparison"]["review"]["confirmed"])
+        self.assertNotIn("starters", str(late))
+        late.update(state="resolved", evaluation=form_trial.evaluate(late["comparison"], 1, 0))
+        report = form_trial.closing_report([late])
+        self.assertEqual(report["confirmed"]["n"],1)
+        pair = dict(form=[.5,.3,.2],market=[.51,.3,.19])
+        review = lambda: form_trial.selection_review(self.doc,pair,self.now)
+        self.assertTrue(review()["retained"])
+        side["reports"] = [{"name":"not stored"}]
+        self.assertEqual(review()["reason"],"availability")
+        self.doc["squad"]["checked_at"] = (self.now-timedelta(hours=2)).isoformat()
+        self.assertEqual(review()["reason"],"lineups")
+        pair["market"] = [.2,.3,.5]
+        self.assertEqual(review()["reason"],"disagreement")
+
+    async def test_missing_lineups_and_expired_data(self):
+        db = AsyncMongoMockClient().test
+        await db.football_context.insert_one(self.doc)
+        now = self.now+timedelta(minutes=45)
+        early,late = await form_trial.collect(db,[self.match],now,lambda m:"match")
+        self.assertFalse(late["comparison"]["review"]["retained"])
+        panel = form_trial.comparison_panel(self.match,self.doc,now)
+        self.assertAlmostEqual(sum(panel["form"]),100,delta=.2)
+        self.assertIsNone(form_trial.comparison_panel(self.match,self.doc,now+timedelta(hours=1)))
+        self.assertIsNone(form_trial.comparison_panel(dict(self.match,bookmakers=[]),self.doc,now))

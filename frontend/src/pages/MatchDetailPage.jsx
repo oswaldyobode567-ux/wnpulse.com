@@ -1,3 +1,4 @@
+import FormReview from "@/components/FormReview";
 import FootballContext from "@/components/FootballContext";
 import { fixtureStatus } from "@/lib/fixtureStatus.mjs";
 import { matchStory } from "@/lib/matchStory.mjs";
@@ -355,6 +356,7 @@ export default function MatchDetailPage() {
           <Button className="h-auto min-h-11 w-full whitespace-normal bg-orange-600 px-4 py-3 text-white hover:bg-orange-700 sm:w-auto" onClick={()=>{discoveryEvent("upgrade_click", "match_detail");setPayState({isOpen:true,tier:"PRO"});}}>{freeWords.cta}</Button>
         </Card>}
 
+        {!locked && p.form_review && <FormReview key={matchId} match={data} review={p.form_review} language={i18n.language} />}
         <FootballContext match={data} data={insights} language={i18n.language} />
         <MatchInsights onInsights={setInsights} key={`${owner}:${matchId}`} match={data} />
         {/* AI Analysis */}

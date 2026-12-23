@@ -1,3 +1,5 @@
+import ForecastAudit, {ClosingTrial} from "@/components/ForecastAudit";
+import CampaignReport from "@/components/CampaignReport";
 import { useEffect, useState, useRef, useCallback } from "react";
 import api from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -1212,6 +1214,7 @@ function RankingEvaluationPanel() {
         <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{ui("Football · 30 derniers jours. Les deux choix sont enregistrés avant le coup d’envoi. Le site continue à publier ses pronostics habituels pendant la comparaison.")}</p></div>
       <Button variant="outline" disabled={loading} onClick={() => setRevision(n => n+1)}>{ui("Actualiser")}</Button>
     </div>
+    <ForecastAudit revision={revision} />
     {formTrial && <section data-testid="form-trial" className="mt-4 rounded-2xl border border-slate-200 p-4 text-sm">
       <h3 className="font-bold">Forme des équipes · suivi sur 30 jours</h3>
       <p className="my-2">Bzzoiro · {formTrial.forms} fiches avec forme récente · {formTrial.squads} avec infos sur les effectifs</p>
@@ -1222,6 +1225,7 @@ function RankingEvaluationPanel() {
           <div className="rounded-xl bg-slate-50 p-3" key={key}>{label}<strong className="block text-lg">{formTrial.all[key].toLocaleString("fr-FR",{minimumFractionDigits:4})}</strong></div>)}
       </div>}
       <p className="mt-2 text-xs leading-5 text-slate-600">Score de Brier sur les probabilités de victoire, de nul et de défaite. Plus il est bas, plus les prévisions sont précises. Les trois estimations sont enregistrées avant le coup d’envoi sur les mêmes matchs. Les absences servent au suivi et ne modifient pas les pronostics.</p>
+      <ClosingTrial data={formTrial.closing} />
     </section>}
     {loading ? <p role="status" className="mt-5 text-sm text-slate-600">{ui("Chargement de la comparaison…")}</p>
       : !report ? <p role="alert" className="mt-5 text-sm text-slate-600">{ui("Le rapport est temporairement indisponible.")}</p>
@@ -1319,7 +1323,7 @@ function JourneyReport() {
     return () => controller.abort();
   }, [refresh]);
   const titles = { direct: "Direct / non renseigné", telegram: "Telegram", facebook: "Facebook", fb_analysis: "Facebook · Analyse", fb_pro: "Facebook · Offre Pro", instagram: "Instagram", tiktok: "TikTok", campaign: "Autre campagne" };
-  const cols = [["visits", "Visites"], ["free_pick", "Aperçu vu"], ["signup", "Inscription terminée"], ["return", "Retour J+1 à J+7"], ["telegram", "Clic Telegram"], ["pro", "Offre Pro"], ["checkout", "Paiement demandé"], ["paid", "Paiement confirmé"], ["first_buyers", "Nouveaux clients payants"]];
+  const cols = [["visits", "Visites"], ["free_pick", "Aperçu vu"], ["signup", "Inscription terminée"], ["return", "Retour J+1 à J+7"], ["telegram", "Clic Telegram"], ["pro", "Offre Pro"], ["checkout", "Paiement demandé"], ["paid", "Paiement confirmé"], ["first_buyers", "Nouveaux clients payants"],["repeat_buyers","Clients avec réachat"]];
   const format = value => new Intl.NumberFormat("fr-FR").format(value || 0);
   const rows = report ? [["Total", report.totals], ...Object.entries(report.sources || {}).map(([key, values]) => [titles[key] || key, values])] : [];
   return <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-7" data-testid="journey-report">
@@ -1330,6 +1334,7 @@ function JourneyReport() {
     </div>
     {loading ? <p role="status" className="mt-5 text-sm text-slate-600">{ui("Chargement…")}</p> : !report ? <p role="alert" className="mt-5 text-sm">{ui("Mesures indisponibles pour le moment.")}</p>
       : <>
+        <CampaignReport report={report} titles={titles} />
         {!report.totals?.visits && <p className="mt-5 text-sm text-slate-600">{ui("Aucune visite mesurée sur cette période.")}</p>}
         <div className="mt-5 overflow-x-auto"><table className="min-w-[42rem] w-full text-left text-sm">
           <thead><tr><th scope="col" className="border-b p-3">{ui("Origine")}</th>{cols.map(([key, label]) => <th key={key} scope="col" className="border-b p-3">{ui(label)}</th>)}</tr></thead>
