@@ -10324,7 +10324,6 @@ def _regional_payment_config(country=""):
         ready = (
             os.environ.get("WERO_PRO_CONFIRMED", "").strip().lower() == "true"
             and os.environ.get("WERO_ALIAS", "").replace(" ", "") == PAYMENT_WHATSAPP_NUMBER.replace(" ", "")
-            and bool(os.environ.get("WERO_RECIPIENT_NAME", "").strip())
         )
         return {"country": country, "currency": "EUR", "amount_minor": plans[0]["amount_minor"],
                 "duration_days": 30, "plan_id": "pro", "provider": "manual_wero" if ready else None,
@@ -10340,12 +10339,12 @@ def _regional_payment_config(country=""):
 
 
 async def _create_wero_subscription_request(user, plan, country, payer_name, payer_phone, journey_id):
-    details = {"alias": PAYMENT_WHATSAPP_NUMBER, "recipient": os.environ["WERO_RECIPIENT_NAME"].strip()}
+    details = {"alias": PAYMENT_WHATSAPP_NUMBER, "service": "WinPulse"}
     # A return from a banking app or an interrupted checkout must keep the original reference.
     request = await db.subscription_requests.find_one(
         {"user_id": user["id"], "country": country, "plan_id": plan["id"], "status": "pending",
          "payment_provider": "manual_wero", "amount_minor": plan["amount_minor"],
-         "payment_details": details, "payer_name": payer_name.strip(),
+         "payment_details.alias": PAYMENT_WHATSAPP_NUMBER, "payer_name": payer_name.strip(),
          "created_at": {"$gte": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()}},
         sort=[("created_at", -1)])
     if not request:
@@ -10368,7 +10367,8 @@ async def _create_wero_subscription_request(user, plan, country, payer_name, pay
 
 def _wero_checkout_details(request, plan):
     return {"reference": request["reference"], "plan": plan, "payment_provider": "manual_wero",
-            "payment_details": request["payment_details"], "declared": bool(request.get("customer_declared_at"))}
+            "payment_details": {"alias": PAYMENT_WHATSAPP_NUMBER, "service": "WinPulse"},
+            "declared": bool(request.get("customer_declared_at"))}
 
 
 @app.get("/api/subscription/wero/pending")
@@ -10379,7 +10379,6 @@ async def pending_wero_payment(country: str, payload: dict = Depends(get_current
     request = await db.subscription_requests.find_one(
         {"user_id": payload["sub"], "payment_provider": "manual_wero", "country": country,
          "status": "pending", "payment_details.alias": PAYMENT_WHATSAPP_NUMBER,
-         "payment_details.recipient": os.environ["WERO_RECIPIENT_NAME"].strip(),
          "created_at": {"$gte": (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()}},
         sort=[("created_at", -1)])
     if request:

@@ -36,7 +36,7 @@ def load_handlers():
 
 
 HANDLERS = load_handlers()
-ENV = {"WERO_PRO_CONFIRMED": "true", "WERO_ALIAS": "+33767971752", "WERO_RECIPIENT_NAME": "Test"}
+ENV = {"WERO_PRO_CONFIRMED": "true", "WERO_ALIAS": "+33767971752"}
 
 
 @patch.dict(os.environ, ENV)
@@ -81,7 +81,7 @@ class WeroTests(unittest.IsolatedAsyncioTestCase):
             await self.db.users.update_one({}, {"$set": {"subscription_expires_at": "2035-08-31T12:00:00+00:00"}})
             data = await self.checkout(tier)
             self.assertEqual(data["plan"]["amount_minor"], amount)
-            self.assertEqual(data["payment_details"]["alias"], "+33 7 67 97 17 52")
+            self.assertEqual(data["payment_details"], {"alias": "+33 7 67 97 17 52", "service": "WinPulse"})
             ref = data["reference"]
             self.assertEqual((await self.checkout(tier))["reference"], ref)
             await self.api["declare_wero_subscription_payment"](SimpleNamespace(reference=ref), self.user)
