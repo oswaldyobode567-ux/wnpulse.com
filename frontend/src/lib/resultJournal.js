@@ -1,6 +1,6 @@
 import api from "./api";
 
-export const firstJournalKey = "page=1&per_page=20&sport=all&journal_status=all&q=&result_mode=match";
+import { firstJournalKey } from "./journalKey.mjs";
 const storageKey = "wnpulse:public-match-results:v1";
 let initialRequest;
 
@@ -29,7 +29,11 @@ function request(key, signal) {
 // Start the public request in parallel with the route chunk, including on SPA navigation.
 export function warmJournal() {
   if (initialRequest) return;
-  const pending = request(firstJournalKey);
+  const early = window.__wnJournal;
+  delete window.__wnJournal;
+  const pending = early
+    ? early.then(data => data ? { data } : request(firstJournalKey))
+    : request(firstJournalKey);
   initialRequest = pending;
   pending.catch(() => {}).finally(() => {
     setTimeout(() => { if (initialRequest === pending) initialRequest = null; }, 5000);

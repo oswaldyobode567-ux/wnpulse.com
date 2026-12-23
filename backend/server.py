@@ -14876,11 +14876,13 @@ async def get_track_record_public(
         ])
 
     # KPI principaux du filtre Sport + Niveau.
-    view_rows = sorted(view_rows,
-        key=lambda r: _parse_iso(
-            r.get("commence_time") or r.get("reconciled_at") or r.get("created_at")
-        ) or datetime.min.replace(tzinfo=timezone.utc)
-    )
+    # Equal kickoffs must not move between pages when Atlas picks a different index.
+    def journal_order(row):
+        kickoff = _parse_iso(row.get("commence_time") or row.get("reconciled_at") or row.get("created_at"))
+        tie_breaker = str(row.get("signature") or row.get("match_id") or "") if match_view else ""
+        return kickoff or datetime.min.replace(tzinfo=timezone.utc), tie_breaker
+
+    view_rows = sorted(view_rows, key=journal_order)
     graded_rows = [r for r in view_rows if r.get("result") in ("won", "lost")]
     main_stats = _result_stats(view_rows)
 

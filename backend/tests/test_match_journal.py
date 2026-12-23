@@ -169,3 +169,11 @@ class Journal(unittest.IsolatedAsyncioTestCase):
         await cache._refresh()
         self.assertIs(cache.snapshot, snapshot)
         storage.update_one.assert_awaited_once()
+
+    async def test_same_kickoff_keeps_identical_page_boundaries(self):
+        for _ in range(28):
+            self.add(1)
+        first = await self.journal()
+        self.rows.reverse()
+        again = await self.journal()
+        self.assertEqual([x["id"] for x in first["results"]], [x["id"] for x in again["results"]])

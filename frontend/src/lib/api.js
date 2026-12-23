@@ -12,7 +12,10 @@ let relayLogin = false;
 
 api.interceptors.request.use((config) => {
   // Public results are identical across accounts. Skip the cross-origin auth preflight.
-  if (config.publicJournal) return config;
+  if (config.publicJournal) {
+    config.headers.delete("X-WNPulse-Language");
+    return config;
+  }
   const token = localStorage.getItem("pronostix_token");
   if (config.url === "/auth/login") {
     // POST is never replayed. A manual retry can use the site's own domain.
