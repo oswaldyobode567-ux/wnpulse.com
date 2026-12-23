@@ -131,9 +131,22 @@ export default function MatchDetailPage() {
     setMatchError("");
     setLoadingAnalysis(false);
     setLoadingMatch(true);
-    api.get(`/matches/${encodeURIComponent(matchId)}`, {
+    let retryTimer;
+    const readMatch = () => api.get(`/matches/${encodeURIComponent(matchId)}`, {
       signal: controller.signal,
       timeout: 15_000
+    });
+    readMatch().catch(async error => {
+      // The API returns 503 with Retry-After while warming the match catalogue.
+      if (!active || error?.response?.status !== 503) throw error;
+      const seconds = Number(error.response.headers?.["retry-after"]);
+      const delay = seconds > 0 && seconds <= 15 ? seconds : 5;
+      await new Promise(resolve => {
+        retryTimer = setTimeout(resolve, delay * 1000);
+        controller.signal.addEventListener("abort", resolve, { once: true });
+      });
+      if (!active) throw error;
+      return readMatch();
     }).then(r => {
       if (active) setResponseState({ owner: user?.id || "anonymous", data: r.data });
     }).catch(error => {
@@ -144,6 +157,7 @@ export default function MatchDetailPage() {
     });
     return () => {
       active = false;
+      clearTimeout(retryTimer);
       controller.abort();
       analysisRequest.current?.abort();
       analysisRequest.current = null;
