@@ -38,7 +38,7 @@ from pydantic import BaseModel, EmailStr, Field, StrictBool, StrictInt
 from motor.motor_asyncio import AsyncIOMotorClient
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from pymongo import ReturnDocument, UpdateOne
-from pymongo.errors import DuplicateKeyError, BulkWriteError
+from pymongo.errors import DuplicateKeyError, BulkWriteError, PyMongoError
 
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -14624,6 +14624,32 @@ async def _track_read_optional(query):
 
 
 _track_analytics_cache = {}
+_period_reads = PublicReads(capacity=3, concurrency=2)
+
+
+async def _period_rows(days, cutoff, now):
+    # Avoid warming the full journal for every cold analytics request. UTC dates
+    # are stored as ISO strings with varying offsets, hence the one-day margin.
+    async def load():
+        full = _track_rows_cache
+        if full and time.monotonic() - full[0] < 90:
+            rows = full[1]
+        else:
+            query = {"commence_time": {"$gte": (cutoff - timedelta(days=1)).isoformat(),
+                                       "$lt": (now + timedelta(days=1)).isoformat()},
+                     "result": {"$in": ["won", "lost", "void", "pending"]}}
+            fields = {k: 1 for k in _TRACK_HISTORY_PROJECTION
+                      if not k.endswith(("_media", "_logo", "_image_candidates"))}
+            cursor = db.predictions_history.find(query, fields).batch_size(1000)
+            rows = await asyncio.wait_for(cursor.to_list(length=None), timeout=55)
+        def select():
+            return _official_history_rows([r for r in rows if
+                (stamp := _track_datetime(r.get("commence_time"))) and cutoff <= stamp <= now])
+        return await asyncio.to_thread(select)
+    try:
+        return await asyncio.wait_for(_period_reads.get(days, 90, load), timeout=15)
+    except (asyncio.TimeoutError, PyMongoError) as exc:
+        raise HTTPException(503, "Bilan en cours de chargement.", headers={"Retry-After": "5"}) from exc
 
 
 @app.get("/api/track-record/analytics")
@@ -14641,15 +14667,12 @@ async def track_record_analytics(days: int = 30, sport: str = "all"):
         return copy.deepcopy(cached["data"])
     groups = {"sport":{},"market":{},"odds":{},"model":{},"sport_risk":{}}
     overall = {"won":0,"lost":0,"void":0}
-    history, _, recent_only = await _get_track_rows()
-    if recent_only:
-        raise HTTPException(status_code=503, detail="Les statistiques complètes sont en cours d’actualisation.")
-    analytics_rows = [row for row in history if (stamp := _track_datetime(row.get("commence_time"))) and cutoff <= stamp <= now]
+    analytics_rows = await _period_rows(days, cutoff, now)
     pending = 0
     football_count = 0
     total_bands = {key: {"won": 0, "lost": 0, "void": 0, "pending": 0} for key in ("over", "under")}
     audited = []
-    for row in await asyncio.to_thread(_official_history_rows, analytics_rows):
+    for row in analytics_rows:
         kind = _normalize_sport(row)
         if kind == "mma":
             continue

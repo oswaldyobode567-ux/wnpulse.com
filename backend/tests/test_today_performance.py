@@ -165,6 +165,12 @@ class SubscriptionExample(unittest.IsolatedAsyncioTestCase):
     async def test_coverage_excludes_roi_amounts(self):
         from unittest.mock import patch, AsyncMock
         rows=[self.row,dict(self.row,match_id="m2",home_team="C",signature="two",result="pending")]
-        with patch.object(self.api,"_get_track_rows",AsyncMock(return_value=(rows,[],False))),patch.object(self.api,"_track_analytics_cache",{}):
+        from mongomock_motor import AsyncMongoMockClient
+        db = AsyncMongoMockClient().test
+        old = dict(self.row, match_id="old", commence_time=(self.now-timedelta(days=40)).isoformat(),
+                   created_at=(self.now-timedelta(days=41)).isoformat())
+        await db.predictions_history.insert_many(rows+[old])
+        with patch.object(self.api,"db",db),patch.object(self.api,"_track_rows_cache",None), \
+                patch.object(self.api,"_period_reads",self.api.PublicReads()),patch.object(self.api,"_track_analytics_cache",{}):
             data=await self.api.track_record_analytics(30,"all")
         self.assertEqual(data["coverage"],dict(total=2,settled=1,pending=1,percent=50.0))
