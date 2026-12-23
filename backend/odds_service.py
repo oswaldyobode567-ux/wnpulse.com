@@ -9,7 +9,6 @@ CORRECTIONS v7.1 :
 
 CORRECTIONS v8.4 :
 - Integration odds-api.io comme source secondaire de cotes (ligues mineures)
-- Integration BSD Sports Addon comme enrichissement (predictions ML CatBoost)
 - Parallélisation des fetchs et des scores
 - Cache utilisateur strictement MongoDB, jamais de fetch réseau
 - TTL dynamique selon la proximité du prochain match
@@ -107,9 +106,6 @@ def _reset_refresh_transient_state() -> None:
 # ─── Nouvelles sources secondaires ───────────────────────────────────────────
 ODDS_API_IO_KEY = os.environ.get("ODDS_API_IO_KEY", "").strip()
 ODDS_API_IO_BASE = "https://api.odds-api.io/v3"
-
-BSD_API_KEY = os.environ.get("BSD_API_KEY", "").strip()
-BSD_API_BASE = "https://sports.bzzoiro.com/api"
 
 # Ligues mineures d'ete a completer via odds-api.io en secours (slugs confirmes
 # depuis /v3/leagues?sport=football). Inclut les qualifications UEFA qui ne
@@ -1206,76 +1202,12 @@ async def _fetch_odds_api_io_matches(db=None) -> List[Dict]:
     return out
 
 
-# ─── Enrichissement : BSD Sports Addon (predictions ML) ──────────────────────
-
-async def _fetch_bsd_predictions() -> List[Dict]:
-    """
-    Recupere les predictions ML (CatBoost) de BSD pour les matchs a venir.
-    Retourne [] silencieusement en cas d'erreur ou de cle absente — cette
-    source est un enrichissement optionnel, jamais un point de blocage.
-    """
-    if not BSD_API_KEY:
-        return []
-    url = f"{BSD_API_BASE}/predictions/"
-    headers = {"Authorization": f"Token {BSD_API_KEY}"}
-    params = {"upcoming": "true"}
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as http:
-            r = await http.get(url, headers=headers, params=params)
-            if r.status_code != 200:
-                return []
-            data = r.json()
-            results = data.get("results", data) if isinstance(data, dict) else data
-            return results if isinstance(results, list) else []
-    except Exception:
-        return []
-
-
-def _first_present(obj: Dict, keys: List[str], default=None):
-    for key in keys:
-        if isinstance(obj, dict) and obj.get(key) is not None:
-            return obj.get(key)
-    return default
-
 TEAM_ALIASES={"psg":"parissaintgermain","parissg":"parissaintgermain","parissaintgermainfc":"parissaintgermain","manutd":"manchesterunited","manchesterunitedfc":"manchesterunited","mancity":"mancity","inter":"intermilan","internazionale":"intermilan","barca":"barcelona","fcbarcelona":"barcelona"}
 
 def _normalize_team_name(name: str) -> str:
     value=unicodedata.normalize("NFKD",str(name or "")).encode("ascii","ignore").decode().lower()
     value=re.sub(r"[^a-z0-9]+","",value)
     return TEAM_ALIASES.get(value,value)
-
-
-def _attach_bsd_enrichment(matches: List[Dict], bsd_predictions: List[Dict]) -> List[Dict]:
-    """
-    Associe les predictions BSD aux matchs existants par correspondance de
-    noms d'equipes (normalises), et ajoute un champ "bsd_enrichment" sans
-    toucher au reste de la structure. Le moteur maison (prediction_engine.py)
-    reste la seule source du pick officiel — BSD vient juste enrichir le
-    contexte affiche.
-    """
-    if not bsd_predictions:
-        return matches
-
-    bsd_by_teams = {}
-    for pred in bsd_predictions:
-        try:
-            home = _first_present(pred, ["home_team", "homeTeam"], {})
-            away = _first_present(pred, ["away_team", "awayTeam"], {})
-            home_name = home.get("name") if isinstance(home, dict) else home
-            away_name = away.get("name") if isinstance(away, dict) else away
-            if not (home_name and away_name):
-                continue
-            key = (_normalize_team_name(home_name), _normalize_team_name(away_name))
-            bsd_by_teams[key] = pred
-        except Exception:
-            continue
-
-    for m in matches:
-        key = (_normalize_team_name(m.get("home_team", "")), _normalize_team_name(m.get("away_team", "")))
-        if key in bsd_by_teams:
-            m["bsd_enrichment"] = bsd_by_teams[key]
-
-    return matches
 
 
 def _event_identity(event: Dict):
@@ -1467,13 +1399,6 @@ async def _force_fetch_and_cache(db) -> List[Dict]:
         if len(m.get("bookmakers", []) or []) < 1 and not m.get("schedule_only"):
             continue
         filtered.append(m)
-
-    try:
-        bsd_predictions = await _fetch_bsd_predictions()
-        if bsd_predictions:
-            filtered = _attach_bsd_enrichment(filtered, bsd_predictions)
-    except Exception:
-        pass
 
     def _sort_key(m):
         try:

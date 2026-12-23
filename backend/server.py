@@ -13038,10 +13038,21 @@ async def _personal_combo_snapshot():
                             headers={"Retry-After": "2"}) from exc
 
 
+_history_reads = PublicReads(capacity=4, concurrency=1)
+
+
+async def _catalogue_history(matches):
+    key = frozenset((m.get("sport_key"), m.get("home_team"), m.get("away_team")) for m in matches)
+    async def load():
+        return await asyncio.wait_for(_personal_score_history(matches), timeout=20)
+    # A slow first read continues in PublicReads after the caller's deadline.
+    return await _history_reads.get(key, 600, load)
+
+
 async def _verified_batch(matches, stats):
     matches = [m for m in matches if _optional_prediction_engine.real_event(m) and not m.get("schedule_only")]
     try:
-        history = await asyncio.wait_for(_personal_score_history(matches), timeout=2)
+        history = await asyncio.wait_for(_catalogue_history(matches), timeout=2)
     except Exception as exc:
         logging.getLogger("winpulse.stats").warning("Observed history unavailable (%s)",type(exc).__name__)
         history = []
@@ -17843,6 +17854,17 @@ async def _scheduled_apisports_refresh():
         logging.getLogger("winpulse.stats_service").warning("API-Sports lancement impossible: %s", type(exc).__name__)
 
 
+async def _scheduled_football_context():
+    import football_context
+
+    async def run():
+        try:
+            await asyncio.wait_for(football_context.refresh(db), timeout=170)
+        except Exception as exc:
+            logging.getLogger("winpulse.football").warning("Football form feed deferred (%s)", type(exc).__name__)
+    return await _run_with_scheduler_lease("football_context", run, lease_seconds=210)
+
+
 async def _scheduled_football_quotes():
     from football_quotes import recover_football_quotes
 
@@ -18019,6 +18041,9 @@ async def startup_event():
             coalesce=True,
             max_instances=1,
         )
+        scheduler.add_job(_scheduled_football_context, "interval", minutes=15, id="football_context",
+                          next_run_time=datetime.now(timezone.utc) + timedelta(seconds=50),
+                          replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=120)
         scheduler.add_job(_scheduled_football_quotes, "interval", minutes=30, id="football_quotes",
                           next_run_time=datetime.now(timezone.utc) + timedelta(seconds=25),
                           replace_existing=True, coalesce=True, max_instances=1)

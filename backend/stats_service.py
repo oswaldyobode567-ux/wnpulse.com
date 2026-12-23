@@ -838,7 +838,7 @@ _ENRICHMENT_SOURCES = {
 }
 _enrichment_locks = {}
 _enrichment_next = {}
-_OPENFOOTBALL = {"soccer_epl":"en.1", "soccer_efl_champ":"en.2", "soccer_spain_la_liga":"es.1", "soccer_spain_segunda_division":"es.2", "soccer_germany_bundesliga":"de.1", "soccer_germany_bundesliga2":"de.2", "soccer_france_ligue_one":"fr.1", "soccer_france_ligue_two":"fr.2", "soccer_italy_serie_a":"it.1", "soccer_italy_serie_b":"it.2"}
+_OPENFOOTBALL = {"soccer_epl":"en.1", "soccer_efl_champ":"en.2", "soccer_spain_la_liga":"es.1", "soccer_spain_segunda_division":"es.2", "soccer_germany_bundesliga":"de.1", "soccer_germany_bundesliga2":"de.2", "soccer_france_ligue_one":"fr.1", "soccer_france_ligue_two":"fr.2", "soccer_italy_serie_a":"it.1", "soccer_italy_serie_b":"it.2", "soccer_portugal_primeira_liga":"pt.1", "soccer_netherlands_eredivisie":"nl.1"}
 # Small, reviewed aliases only. Never fuzzy-match names across sports or countries.
 _TEAM_ALIASES = {"brightonandhovealbion":"brightonhovealbion", "fcbarcelona":"barcelona", "bayernmunchen":"bayernmunich", "fcbayernmunchen":"bayernmunich", "athleticclub":"athleticbilbao", "realbetisbalompie":"realbetis", "clubatleticodemadrid":"atleticomadrid", "manchestercityfc":"manchestercity", "mancity":"manchestercity", "manchesterunitedfc":"manchesterunited", "manunited":"manchesterunited", "manutd":"manchesterunited", "tottenhamhotspurfc":"tottenhamhotspur", "tottenham":"tottenhamhotspur", "wolverhamptonwanderersfc":"wolverhamptonwanderers", "wolves":"wolverhamptonwanderers", "brightonhovealbionfc":"brightonhovealbion", "brighton":"brightonhovealbion", "parissaintgermainfc":"parissaintgermain", "parissg":"parissaintgermain", "psg":"parissaintgermain", "internazionalemilano":"intermilan", "internazionalemilan":"intermilan", "fcinternazionalemilano":"intermilan"}
 
@@ -907,6 +907,10 @@ async def enrichment_request(db, provider, path, params=None):
             capabilities=await db.enrichment_state.find_one({"_id":"capabilities"}) or {}
             verified=(capabilities.get(provider.split(":",1)[1]) or {}).get("daily_limit")
             daily_limit=min(daily_limit,max(0,int(verified)-20)) if isinstance(verified,int) else min(daily_limit,80)
+        if (provider == "apisports:football" and daily_limit >= 20
+                and path not in ("/injuries", "/fixtures/lineups", "/leagues")
+                and not (path == "/fixtures" and "date" in params)):
+            daily_limit -= 5
         if daily_limit<=0:return None
         try:
             quota=await db.stats_cache.find_one_and_update({"_id":quota_id,"$or":[{"calls":{"$lt":daily_limit}},{"calls":{"$exists":False}}]},
@@ -1470,7 +1474,8 @@ async def refresh_detailed_football(db, matches):
         if coverage is None:issues.append({'league':league,'reason':'coverage_or_plan_unavailable'});continue
         seasons=[s for l in coverage for s in l.get('seasons',[]) if s.get('year')==season]
         covered=any((s.get('coverage') or {}).get('fixtures',{}).get('statistics_fixtures') is True for s in seasons)
-        if not covered:issues.append({'league':league,'reason':'statistics_not_covered'});continue
+        injuries=any((s.get('coverage') or {}).get('injuries') is True for s in seasons)
+        if not covered and not injuries:issues.append({'league':league,'reason':'statistics_not_covered'});continue
         day=kickoff.date().isoformat()
         fixtures=await cached_request(f'detail_fixtures:{league}:{day}','/fixtures',{'league':league,'season':season,'date':day},6)
         if fixtures is None:issues.append({'league':league,'reason':'fixtures_or_plan_unavailable'});continue
@@ -1498,6 +1503,19 @@ async def refresh_detailed_football(db, matches):
                         {'$set':{'lineups':lineups}})
             except Exception as exc:
                 logger.warning('Lineup refresh deferred: %s',type(exc).__name__)
+        if (injuries and used < limit and kickoff-now <= timedelta(hours=24)
+                and abs(_display_date(mapping['date'])-kickoff) <= timedelta(minutes=5)):
+            from football_context import api_sports_reports
+            previous = await db.football_detail_mappings.find_one({'_id':str(match['id'])}, {'squad':1})
+            last = (previous or {}).get('squad') or {}
+            at = _display_date(last.get('checked_at'))
+            if not at or last.get('fixture_id') != mapping['fixture_id'] or now-at >= timedelta(hours=3):
+                rows = await request('/injuries', {'fixture':mapping['fixture_id']})
+                if rows is not None and datetime.now(timezone.utc) < kickoff:
+                    await db.football_detail_mappings.update_one(
+                        {'_id':str(match['id']), 'fixture_id':mapping['fixture_id']},
+                        {'$set':{'squad':api_sports_reports(rows, mapping, now)}})
+        if not covered:continue
         pending={}
         for team_id in (mapping['home_id'],mapping['away_id']):
             games=await cached_request(f'detail_history:{league}:{season}:{team_id}','/fixtures',
@@ -1603,6 +1621,11 @@ async def detailed_football_insights(db,match):
         'updated_at':max((r['observed_at'] for r in rows),default=None),'period':'regular_time',
         'cards_definition':'yellow_cards_only; not bookmaker booking points',
         'referee':mapping.get('referee'),
+        'squad':mapping.get('squad') if (mapping.get('squad') or {}).get('fixture_id')==mapping.get('fixture_id')
+            and kickoff and now<kickoff and abs(_display_date(mapping['date'])-kickoff)<=timedelta(minutes=5)
+            and mapping.get('home_key')==_detail_team(match.get('home_team'))
+            and mapping.get('away_key')==_detail_team(match.get('away_team'))
+            and now-timedelta(hours=3)<_display_date(mapping['squad']['checked_at'])<=now else None,
         'lineups':mapping.get('lineups') if (mapping.get('lineups') or {}).get('fixture_id')==mapping.get('fixture_id')
             and mapping.get('home_key')==_detail_team(match.get('home_team'))
             and mapping.get('away_key')==_detail_team(match.get('away_team')) else None}
@@ -1610,12 +1633,29 @@ async def detailed_football_insights(db,match):
 
 _before_detailed_match_insights=get_match_insights
 async def get_match_insights(db,match):
-    result=await _before_detailed_match_insights(db,match)
-    try:
-        detail=await detailed_football_insights(db,match)
-        if detail:result={**result,'detailed_statistics':detail}
-    except Exception as exc:
-        logger.warning('Detailed statistics cache unavailable: %s',type(exc).__name__)
+    if not str(match.get("sport_key")).startswith("soccer_"):
+        return await _before_detailed_match_insights(db,match)
+    from football_context import read_context
+
+    async def optional(coro):
+        try:
+            return await asyncio.wait_for(coro, timeout=1.6)
+        except Exception as exc:
+            logger.warning("Football statistics cache unavailable: %s",type(exc).__name__)
+
+    result, detail, context = await asyncio.gather(
+        _before_detailed_match_insights(db, match), optional(detailed_football_insights(db, match)),
+        optional(read_context(db, match)))
+    result = dict(result)
+    context = context or {}
+    if detail:
+        squad = detail.pop("squad", None)
+        if (squad and not detail.get("lineups") and "squad" not in context
+                and any(squad[s]["reports"] for s in ("home", "away"))):
+            context["squad"] = squad
+        result["detailed_statistics"] = detail
+    if context:
+        result["football_context"] = context
     return result
 
 
