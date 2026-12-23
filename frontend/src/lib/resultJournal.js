@@ -1,0 +1,46 @@
+import api from "./api";
+
+export const firstJournalKey = "page=1&per_page=20&sport=all&journal_status=all&q=&result_mode=match";
+const storageKey = "wnpulse:public-match-results:v1";
+let initialRequest;
+
+export function readFirstPage() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey));
+    const age = Date.now() - saved?.time;
+    if (age >= 0 && age < 90000 && saved.key === firstJournalKey &&
+        saved.value?.track_policy === "one_verified_winner_per_match_v1" &&
+        Array.isArray(saved.value.results) && saved.value.stats) return saved;
+  } catch { /* Private browsing can disable storage. */ }
+  return null;
+}
+
+export function rememberFirstPage(snapshot) {
+  if (snapshot.key !== firstJournalKey || snapshot.value.history_scope !== "full") return;
+  try {
+    sessionStorage.setItem(storageKey, JSON.stringify({ ...snapshot, time: Date.now() }));
+  } catch { /* Rendering does not depend on storage. */ }
+}
+
+function request(key, signal) {
+  return api.get(`/track-record?${key}`, { signal, timeout: 18000, publicJournal: true });
+}
+
+// Start the public request in parallel with the route chunk, including on SPA navigation.
+export function warmJournal() {
+  if (initialRequest) return;
+  const pending = request(firstJournalKey);
+  initialRequest = pending;
+  pending.catch(() => {}).finally(() => {
+    setTimeout(() => { if (initialRequest === pending) initialRequest = null; }, 5000);
+  });
+}
+
+export function loadJournal(key, signal) {
+  if (key === firstJournalKey && initialRequest) {
+    const pending = initialRequest;
+    initialRequest = null;
+    return pending;
+  }
+  return request(key, signal);
+}

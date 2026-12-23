@@ -8,6 +8,7 @@ import { LanguageProvider, LanguageSwitcher, useLanguage, FollowedPicksPage, Exp
 import { Component, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import api from "@/lib/api";
+import { warmJournal } from "@/lib/resultJournal";
 
 const LandingPage = lazy(() => import("@/pages/LandingPage"));
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
@@ -25,7 +26,10 @@ const HistoryPage = lazy(() => import("@/pages/HistoryPage"));
 const SubscriptionPage = lazy(() => import("@/pages/SubscriptionPage"));
 const TopPicksPage = lazy(() => import("@/pages/TopPicksPage"));
 const AdminPage = lazy(() => import("@/pages/AdminPage"));
-const TrackRecordPage = lazy(() => import("@/pages/TrackRecordPage"));
+const TrackRecordPage = lazy(() => {
+  warmJournal();
+  return import("@/pages/TrackRecordPage");
+});
 const ValueBetsPage = lazy(() => import("@/pages/ValueBetsPage"));
 const ProfilePage = lazy(() => import("@/pages/ProfilePage"));
 const ParrainagePage = lazy(() => import("@/pages/ParrainagePage"));

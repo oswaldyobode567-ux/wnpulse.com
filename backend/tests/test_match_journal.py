@@ -6,6 +6,9 @@ from typing import Dict, List, Optional
 from unittest.mock import patch, AsyncMock
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from match_journal_cache import MatchJournalCache
+
 def subset(path, names, context):
     nodes = [n for n in ast.parse((ROOT/path).read_text()).body
              if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in names]
@@ -35,7 +38,7 @@ class Journal(unittest.IsolatedAsyncioTestCase):
                          TRACK_RECORD_STAKE_XOF=100, TRACK_RECORD_BASE_BANKROLL=10000)
         subset("server.py", {"_parse_iso","_normalize_sport","_evaluate_pick_result","_official_event_key",
               "_ranked_match_outcome","_match_winner","_match_view_rows","get_track_record_public",
-              "_track_read_optional"}, cls.scope)
+              "_track_read_optional", "_journal_metadata", "_prepare_match_journal", "track_record_endpoint"}, cls.scope)
 
     def setUp(self):
         self.reg = Registry()
@@ -67,7 +70,10 @@ class Journal(unittest.IsolatedAsyncioTestCase):
         return row
 
     async def journal(self, **kw):
-        return await self.ctx["get_track_record_public"](result_mode="match", **kw)
+        snapshot, first = await self.ctx["_prepare_match_journal"]()
+        if not kw:
+            return first
+        return await self.ctx["get_track_record_public"](result_mode="match", prepared=snapshot, **kw)
 
     async def test_one_two_three(self):
         for wins in [1,2,3]:
@@ -117,8 +123,49 @@ class Journal(unittest.IsolatedAsyncioTestCase):
         rows=[{"commence_time":date} for date in ["2026-12-20T11:17:29Z","2026-12-20T11:17:30Z",None]]
         def find(query, projection):
             self.assertEqual(query["commence_time"]["$gte"], "2026-12-20T11:17:30+00:00")
-            return types.SimpleNamespace(to_list=AsyncMock(return_value=rows))
+            return types.SimpleNamespace(batch_size=lambda n: types.SimpleNamespace(to_list=AsyncMock(return_value=rows)))
         scope["db"].predictions_history=types.SimpleNamespace(find=find)
         self.assertEqual((await scope["_forward_track_rows"]())[1], [rows[1]])
         await self.journal()
         self.ctx["_get_track_rows"].assert_not_awaited()
+
+    async def test_parallel_readers_pages_and_filters_share_one_build(self):
+        for i in range(25):
+            self.add(i % 2, home_team="Alpha" if i % 2 else "Gamma")
+        storage = types.SimpleNamespace(find_one=AsyncMock(return_value=None), update_one=AsyncMock())
+        cache = MatchJournalCache(self.ctx["_prepare_match_journal"], storage, self.ctx["_MATCH_POLICY"])
+        self.ctx["_match_journal"] = cache
+        route = self.ctx["track_record_endpoint"]
+        pages = await asyncio.gather(*(route(result_mode="match") for _ in range(20)))
+        self.assertTrue(all(x is pages[0] for x in pages))
+        self.assertEqual(len(pages[0]["results"]), 20)
+        page2 = await route(result_mode="match", page=2)
+        self.assertEqual(len(page2["results"]), 5)
+        filtered = await route(result_mode="match", q="Gamma", journal_status="lost")
+        self.assertEqual(filtered["total_results"], 13)
+        self.assertEqual(filtered["stats"], pages[0]["stats"])
+        self.ctx["_forward_track_rows"].assert_awaited_once()
+        self.assertEqual(self.reg.reads, 1)
+        cache.worker.cancel()
+        await asyncio.gather(cache.worker, return_exceptions=True)
+
+    async def test_restart_expiry_and_partial_refresh(self):
+        self.add(1)
+        snapshot, page = await self.ctx["_prepare_match_journal"]()
+        storage = types.SimpleNamespace(find_one=AsyncMock(), update_one=AsyncMock())
+        build = AsyncMock(return_value=(snapshot, dict(page, history_scope="recent_matches")))
+        cache = MatchJournalCache(build, storage, self.ctx["_MATCH_POLICY"])
+        now = datetime.now(timezone.utc)
+        storage.find_one.return_value = dict(saved_at=(now-timedelta(minutes=6)).isoformat(), page=page)
+        await cache._restore()
+        self.assertIsNone(cache.page)
+        storage.find_one.return_value["saved_at"] = now.isoformat()
+        await cache._restore()
+        self.assertIs(cache.page, page)
+        await cache._refresh()
+        self.assertIs(cache.page, page)
+        storage.update_one.assert_not_called()
+        build.return_value = (snapshot, page)
+        await cache._refresh()
+        self.assertIs(cache.snapshot, snapshot)
+        storage.update_one.assert_awaited_once()

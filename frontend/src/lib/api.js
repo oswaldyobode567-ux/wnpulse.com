@@ -11,6 +11,8 @@ export const relayAvailable = API === "https://wnpulsecom-production.up.railway.
 let relayLogin = false;
 
 api.interceptors.request.use((config) => {
+  // Public results are identical across accounts. Skip the cross-origin auth preflight.
+  if (config.publicJournal) return config;
   const token = localStorage.getItem("pronostix_token");
   if (config.url === "/auth/login") {
     // POST is never replayed. A manual retry can use the site's own domain.

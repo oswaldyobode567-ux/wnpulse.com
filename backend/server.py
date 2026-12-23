@@ -42,6 +42,7 @@ from pymongo.errors import DuplicateKeyError, BulkWriteError
 
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
+from match_journal_cache import MatchJournalCache
 from fedapay_recovery import reconcile as reconcile_fedapay, TERMINAL as FEDAPAY_TERMINAL
 from request_capacity import CompactCatalogue, PublicReads, password_work
 from auth import (
@@ -14644,7 +14645,8 @@ async def _forward_track_rows():
     query = {"commence_time": {"$gte": _MATCH_START.isoformat()},
              "result": {"$in": ["won", "lost", "void", "pending"]}}
     cursor = db.predictions_history.find(query, _TRACK_HISTORY_PROJECTION)
-    rows = await asyncio.wait_for(cursor.to_list(length=None), timeout=8)
+    # This scan runs on the publisher only. Avoid many small round trips to Atlas.
+    rows = await asyncio.wait_for(cursor.batch_size(1000).to_list(length=None), timeout=35)
     official = await asyncio.to_thread(_official_history_rows, rows)
     return rows, [row for row in official if (dt := _parse_iso(row.get("commence_time"))) and dt >= _MATCH_START], False
 
@@ -14722,7 +14724,56 @@ async def _match_view_rows(rows):
     return projected, cut is not None
 
 
+async def _journal_metadata():
+    return await asyncio.gather(
+        _track_read_optional(db.system_meta.find_one({"_id": "track_sync"})),
+        _track_read_optional(db.scores_cache.find_one({"_id":"all_scores"}, {"refresh_by_sport":1})),
+        _track_read_optional(db.scores_cache.find_one({"_id":"result_budget_status:primary"}, {"_id":0})),
+    )
+
+
+async def _prepare_match_journal():
+    history, official, _ = await _forward_track_rows()
+    # Do not keep the raw archive or expose partial calculations to readers.
+    archived = len(history)
+    del history
+    resolved = [dict(row, _normalized_sport=_normalize_sport(row))
+                for row in official if row.get("result") in ("won", "lost", "void")]
+    (projected, partial), metadata = await asyncio.gather(
+        _match_view_rows(resolved), _journal_metadata()
+    )
+    prepared = (archived, official, projected, metadata, partial)
+    page = await get_track_record_public(result_mode="match", prepared=prepared, warming=True)
+    return prepared, page
+
+
+_match_journal = MatchJournalCache(_prepare_match_journal, db.system_meta, _MATCH_POLICY)
+
+
 @app.get("/api/track-record")
+async def track_record_endpoint(
+    page: int = 1,
+    per_page: int = 20,
+    sport: str = "all",
+    label: str = "all",
+    journal_status: str = "all",
+    q: str = "",
+    result_mode: str = "official",
+):
+    args = (page, per_page, sport, label, journal_status, q, result_mode)
+    if result_mode != "match":
+        return await get_track_record_public(*args)
+    default = args == (1, 20, "all", "all", "all", "", "match")
+    try:
+        cached = await _match_journal.read(default)
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=503, detail="Les résultats sont en cours d’actualisation.",
+                            headers={"Retry-After": "5"})
+    if default:
+        return cached
+    return await get_track_record_public(*args, prepared=cached)
+
+
 async def get_track_record_public(
     page: int = 1,
     per_page: int = 20,
@@ -14731,6 +14782,7 @@ async def get_track_record_public(
     journal_status: str = "all",
     q: str = "",
     result_mode: str = "official",
+    *, prepared=None, warming=False,
 ):
     """Track Record public, filtrable par sport puis par niveau de confiance.
 
@@ -14764,27 +14816,19 @@ async def get_track_record_public(
 
     # Resolve the first prematch official pick before filtering results.
     # Alternative archives remain intact for auditing and model evaluation.
-    history_all, official_all, recent_only = await (_forward_track_rows() if result_mode == "match" else _get_track_rows())
-    resolved_all = [r for r in official_all if r.get("result") in resolved_statuses]
-    official_graded_count = sum(
-        1 for r in resolved_all
-        if r.get("official_track_eligible") and r.get("result") in ("won", "lost")
-    )
-    transition_mode = official_graded_count < 20
-    transition_source = _OFFICIAL_POLICY
-
-    resolved_all = [dict(row, _normalized_sport=_normalize_sport(row)) for row in resolved_all]
-
     match_view = result_mode == "match"
     if match_view:
-        try:
-            resolved_all, partial = await asyncio.wait_for(_match_view_rows(resolved_all), timeout=8)
-        except Exception as exc:
-            raise HTTPException(status_code=503, detail="Les résultats sont en cours d’actualisation.",
-                                headers={"Retry-After": "5"}) from exc
-        recent_only = recent_only or partial
+        archived, official_all, resolved_all, _, recent_only = prepared
         transition_mode = False
         transition_source = _MATCH_POLICY
+    else:
+        history_all, official_all, recent_only = await _get_track_rows()
+        archived = len(history_all)
+        resolved_all = [dict(row, _normalized_sport=_normalize_sport(row))
+                        for row in official_all if row.get("result") in resolved_statuses]
+        transition_mode = sum(1 for r in resolved_all if r.get("official_track_eligible")
+                              and r.get("result") in ("won", "lost")) < 20
+        transition_source = _OFFICIAL_POLICY
 
     available_sports = sorted({
         r.get("_normalized_sport") for r in resolved_all
@@ -14832,7 +14876,7 @@ async def get_track_record_public(
         ])
 
     # KPI principaux du filtre Sport + Niveau.
-    view_rows.sort(
+    view_rows = sorted(view_rows,
         key=lambda r: _parse_iso(
             r.get("commence_time") or r.get("reconciled_at") or r.get("created_at")
         ) or datetime.min.replace(tzinfo=timezone.utc)
@@ -14852,7 +14896,7 @@ async def get_track_record_public(
 
     balance = TRACK_RECORD_BASE_BANKROLL
     daily_balance: Dict[str, float] = {}
-    for r in view_rows:
+    for r in ([] if match_view else view_rows):
         stake = TRACK_RECORD_STAKE_XOF
         try:
             odds = float(r.get("pick_odds") or 1)
@@ -14890,7 +14934,7 @@ async def get_track_record_public(
             or datetime.min.replace(tzinfo=timezone.utc)) >= cutoff
     ]
     profit_units_30d = 0.0
-    for r in recent_graded:
+    for r in ([] if match_view else recent_graded):
         if r.get("result") == "won":
             try:
                 profit_units_30d += float(r.get("pick_odds") or 1) - 1
@@ -14948,11 +14992,7 @@ async def get_track_record_public(
     ]
     latest_event_dates = [d for d in latest_event_dates if d]
 
-    track_sync_meta, result_cache, budget_state = await asyncio.gather(
-        _track_read_optional(db.system_meta.find_one({"_id": "track_sync"})),
-        _track_read_optional(db.scores_cache.find_one({"_id":"all_scores"}, {"refresh_by_sport":1})),
-        _track_read_optional(db.scores_cache.find_one({"_id":"result_budget_status:primary"}, {"_id":0})),
-    )
+    track_sync_meta, result_cache, budget_state = prepared[3] if prepared else await _journal_metadata()
     provider_states = list((result_cache.get("refresh_by_sport") or {}).values())
     sync = {
         "request_budget": budget_state,
@@ -15006,7 +15046,9 @@ async def get_track_record_public(
     page_items = results_desc[start:start + per_page]
 
     try:
-        page_items = await asyncio.wait_for(enrich_match_badges(db, page_items), timeout=4)
+        # The first page is prepared off the request path. Filters use cached badges.
+        page_items = await asyncio.wait_for(enrich_match_badges(db, page_items),
+                                            timeout=4 if warming or not match_view else 0.06)
     except Exception:
         pass  # optional pictures never hide a published result
     # Separate match-level outcome from the immutable official-pick statistics.
@@ -15078,7 +15120,7 @@ async def get_track_record_public(
         "note": "Un match gagné dès qu’une proposition d’avant-match est gagnante." if match_view else "Une rencontre, un seul choix officiel : première publication avant le match. Les autres analyses restent archivées séparément, sans sélectionner les gagnants après coup.",
         "track_policy": _MATCH_POLICY if match_view else _OFFICIAL_POLICY,
         "match_start": _MATCH_START.isoformat() if match_view else None,
-        "archive_rows": len(history_all),
+        "archive_rows": archived,
         "history_scope": ("recent_matches" if match_view else "recent_official") if recent_only else "full",
         "official_events": len(official_all),
     }
@@ -17840,12 +17882,19 @@ async def startup_event():
     except Exception:
         pass
 
+    # The public archive starts at a fixed kickoff date. The settlement index
+    # starts with result and settlement_checked_at, so it cannot bound this range.
+    try:
+        await asyncio.wait_for(db.predictions_history.create_index([("commence_time", -1)]), timeout=3)
+    except Exception as exc:
+        logging.getLogger("winpulse.results").warning("Journal index deferred (%s)", type(exc).__name__)
+
     # Recovery is queued; API readiness does not wait on external scores.
+    _match_journal.start()
     _queue_track_results()
     global _catalogue_warm_task, _quote_compaction_task
     _quote_compaction_task = asyncio.create_task(_compact_quotes_after_startup())
     _catalogue_warm_task = asyncio.create_task(_keep_catalogue_warm())
-    _track_refresh_task()
     global _today_warm_task
     _today_warm_task = asyncio.create_task(_warm_today_combos())
     if ENABLE_INTERNAL_SCHEDULER:_queue_montante_quote_refresh()
@@ -17939,7 +17988,7 @@ async def _recover_odds_after_startup():
 
 @app.on_event("shutdown")
 async def shutdown_event():
-    for task in (_quote_compaction_task, _catalogue_warm_task, _prediction_snapshot_task, _today_warm_task, _today_restore_task, _today_quality_task):
+    for task in (_match_journal.worker, _quote_compaction_task, _catalogue_warm_task, _prediction_snapshot_task, _today_warm_task, _today_restore_task, _today_quality_task):
         if task and not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
