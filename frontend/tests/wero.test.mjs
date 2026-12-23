@@ -6,13 +6,11 @@ const alias = "+33 7 67 97 17 52";
 const reference = "PE-ABCDEF01";
 const offer = { name: "WinPulse Pro · 6 mois", currency: "EUR", amount_minor: 8900 };
 
-test("Wero proof opens support with the order and euro amount, without account details", () => {
+test("Wero proof opens support with only the order reference", () => {
   const url = new URL(weroProofLink(alias, reference, { ...offer, user_email: "private@example.org" }));
   assert.equal(url.origin + url.pathname, "https://wa.me/33767971752");
   const message = url.searchParams.get("text");
-  assert.match(message, /6 mois · 89,00\s€/);
-  assert.match(message, /PE-ABCDEF01/);
-  assert.doesNotMatch(message, /private|FCFA/);
+  assert.equal(message, reference);
 });
 
 test("incomplete or inconsistent Wero instructions never generate a payment link", () => {

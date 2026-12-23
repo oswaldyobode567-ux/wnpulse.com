@@ -6,11 +6,11 @@ const copy = {
     title: "Choisis la durée de ton accès Pro", days: "30 jours", months: "mois", per: "par mois",
     notice: "Un seul virement depuis une banque compatible Wero, sans renouvellement automatique. L’équipe active ton accès après vérification des fonds.",
     resume: "Reprendre ma demande", proof: "Envoyer mon justificatif", compare: "Vérifie le numéro et le bénéficiaire dans ta banque. En cas de doute, contacte l’assistance avant de payer.",
-    safety: "Sur WhatsApp, envoie uniquement la référence WinPulse et la capture. Ne communique jamais ton code bancaire ou un code reçu par SMS.",
+    safety: "Ne communique jamais ton code bancaire ou un code reçu par SMS.",
     transfer: "Dans l’application de ta banque, envoie le montant exact par Wero à ce numéro.",
-    note: "Indique cette référence dans le motif du virement si possible. Une fois le virement confirmé par ta banque, garde une capture de la confirmation.",
-    attach: "Ouvre WhatsApp et joins la capture au message avec la référence. Laisse visibles le montant, la date et la référence du virement. Masque ton solde et tes autres opérations.",
-    pending: "Virement déclaré. Ne paie pas une deuxième fois. Ton accès sera activé après vérification sur le compte bancaire.",
+    note: "Indique cette référence dans le motif du virement si possible. Attends la confirmation de ta banque.",
+    attach: "Sur WhatsApp, joins la capture du virement confirmé à la référence déjà remplie. Masque ton solde et tes autres opérations.",
+    pending: "Si tu as déjà envoyé la référence et la capture, attends la validation de ton accès. Ne paie pas une deuxième fois.",
     phone: "Copier le numéro", copied: "Numéro copié", send: "Joindre la capture sur WhatsApp",
   },
   en: {
@@ -135,7 +135,8 @@ export function WeroInstructions({ i18n, details, amount, reference, declared, c
       <div>{i18n.t("Référence")}<strong dir="ltr" className="block select-all font-mono text-lg">{reference}</strong></div>
       <button type="button" aria-label={i18n.t("Copier la référence")} onClick={copyReference} className="rounded-lg border border-slate-200 p-3"><Copy size={18}/></button>
     </div>
-    <p>{declared ? words.attach : words.note}</p>
+    {!declared && <p>{words.note}</p>}
+    <p>{words.attach}</p>
     {declared && <p className="font-semibold">WhatsApp · <bdi dir="ltr">{details.alias}</bdi></p>}
     <p className="text-xs leading-5 text-slate-600">{words.safety}</p>
     {error && <p className="text-rose-700" role="alert">{error}</p>}

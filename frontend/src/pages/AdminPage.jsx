@@ -112,7 +112,7 @@ const ADMIN_TEXT = {
   "Contact WhatsApp autorisé": ["WhatsApp contact allowed", "Contacto por WhatsApp autorizado", "Contacto WhatsApp autorizado", "WhatsApp-Kontakt erlaubt", "التواصل عبر واتساب مسموح"],
   "Contact WhatsApp non autorisé ou absent": ["WhatsApp contact not allowed or unavailable", "WhatsApp no autorizado o no disponible", "WhatsApp não autorizado ou indisponível", "WhatsApp-Kontakt nicht erlaubt oder nicht verfügbar", "التواصل عبر واتساب غير مسموح أو غير متاح"],
   "Virement attendu": ["Awaiting transfer", "Esperando transferencia", "A aguardar transferência", "Überweisung ausstehend", "بانتظار التحويل"],
-  "Paiement déclaré à vérifier sur le compte bancaire": ["Reported payment awaiting bank account verification", "Pago declarado pendiente de verificar en la cuenta bancaria", "Pagamento comunicado por verificar na conta bancária", "Gemeldete Zahlung auf dem Bankkonto prüfen", "دفعة مُبلّغ عنها تتطلب التحقق في الحساب المصرفي"],
+  "Vérifier le justificatif WhatsApp et le virement": ["Reported payment awaiting bank account verification", "Pago declarado pendiente de verificar en la cuenta bancaria", "Pagamento comunicado por verificar na conta bancária", "Gemeldete Zahlung auf dem Bankkonto prüfen", "دفعة مُبلّغ عنها تتطلب التحقق في الحساب المصرفي"],
   "Envoyer aux abonnés Pro/Elite": ["Send to Pro/Elite subscribers", "Enviar a suscriptores Pro/Elite", "Enviar aos assinantes Pro/Elite", "An Pro/Elite-Abonnenten senden", "إرسال لمشتركي Pro/Elite"],
   "Test email (à moi)": ["Send test email to myself", "Enviarme un correo de prueba", "Enviar-me um e-mail de teste", "Testmail an mich senden", "إرسال رسالة اختبار لي"],
   "Envoyer le pari de la semaine aux Free": ["Send the weekly pick to free users", "Enviar la apuesta semanal a usuarios gratuitos", "Enviar a aposta semanal aos utilizadores gratuitos", "Wochentipp an Free-Nutzer senden", "إرسال اختيار الأسبوع للمستخدمين المجانيين"],
@@ -251,11 +251,12 @@ export default function AdminPage() {
     const ref = payment.reference;
     if (payment.payment_provider === "manual_wero") {
       const amount = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(payment.amount_minor / 100);
-      if (!window.confirm(`Wero · ${ref} · ${payment.plan_name}\n${payment.user_email}\n\nAs-tu vérifié sur le compte bancaire la réception de ${amount} de ${payment.payer_name} pour cette référence ? Une capture seule ne suffit pas. Confirmer activera l’accès Pro.`)) return;
+      if (!window.confirm(`Wero · ${ref} · ${payment.plan_name}\n${payment.user_email}\n\nAs-tu vérifié sur le compte bancaire la réception de ${amount} pour cette référence ? Une capture seule ne suffit pas. Confirmer activera l’accès Pro.`)) return;
     }
     setActionLoading(ref);
     try {
-      await api.post(`/admin/subscription-requests/${ref}/approve`);
+      const confirmation = payment.payment_provider === "manual_wero" ? "?bank_receipt_confirmed=true" : "";
+      await api.post(`/admin/subscription-requests/${ref}/approve${confirmation}`);
       toast.success("Paiement confirmé · utilisateur upgradé");
       paymentsRequest.reload();
       statsRequest.reload();
@@ -447,7 +448,7 @@ export default function AdminPage() {
                         {p.user_email} · {p.created_at ? dayjs(p.created_at).format("DD MMM HH:mm") : "—"}
                       </div>
                     </div>
-                    {p.payment_provider === "manual_wero" && <div className="text-xs text-slate-600"><p>Wero · {p.status === "approved" ? ui("Confirmé") : p.status === "rejected" ? ui("Refusé") : p.customer_declared_at ? ui("Paiement déclaré à vérifier sur le compte bancaire") : ui("Virement attendu")}</p><p>{p.payer_name} · {p.payer_phone}</p></div>}
+                    {p.payment_provider === "manual_wero" && <div className="text-xs text-slate-600"><p>Wero · {p.status === "approved" ? ui("Confirmé") : p.status === "rejected" ? ui("Refusé") : p.customer_declared_at ? ui("Vérifier le justificatif WhatsApp et le virement") : ui("Virement attendu")}</p>{p.payer_name && <p>{p.payer_name} {p.payer_phone}</p>}</div>}
                     <div className="font-bold text-slate-900 font-mono">
                       {p.currency === "EUR" ? new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(Number(p.amount_minor || 0) / 100) : `${formatFcfa(p.amount_fcfa, p.amount_xof, p.amount)} FCFA`}
                     </div>
@@ -458,11 +459,12 @@ export default function AdminPage() {
                           size="sm"
                           className="bg-emerald-600 hover:bg-emerald-700"
                           onClick={() => confirmPayment(p)}
-                          disabled={actionLoading === p.reference || (p.payment_provider === "manual_wero" && !p.customer_declared_at)}
+                          disabled={actionLoading === p.reference}
                           title={p.payment_provider === "manual_wero" ? "Confirmer après vérification de la réception du montant sur le compte bancaire" : undefined}
                           data-testid={`confirm-btn-${p.reference}`}
                         >
                           {actionLoading === p.reference ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                          {p.payment_provider === "manual_wero" && <span className="ms-1">{ui("Confirmer")}</span>}
                         </Button>
                         <Button
                           size="sm"

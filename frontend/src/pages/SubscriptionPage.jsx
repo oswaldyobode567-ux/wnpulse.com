@@ -135,7 +135,7 @@ export default function SubscriptionPage() {
     if (!checkoutAvailable || submitting) return;
     const cleanName = payerName.trim();
     const cleanPhone = phone.trim();
-    if (!cleanName) {
+    if (!isEurope && !cleanName) {
       setPaymentError("Indique le nom utilisé pour le paiement.");
       return;
     }
@@ -153,8 +153,7 @@ export default function SubscriptionPage() {
       const response = await api.post("/subscription/checkout", {
         tier: String(plan.id).toLowerCase(),
         country,
-        phone: cleanPhone,
-        payer_name: cleanName,
+        ...(!isEurope && {phone: cleanPhone, payer_name: cleanName}),
         journey_token: journeyToken() || undefined
       });
       const generatedReference = response?.data?.reference;
@@ -203,7 +202,7 @@ export default function SubscriptionPage() {
     try {
       await api.post("/subscription/wero/declare", { reference });
       setDeclared(true);
-    } catch { setPaymentError("La déclaration n’a pas pu être enregistrée. Réessaie."); }
+    } catch { setPaymentError("Envoie la référence et la capture à l’assistance sur WhatsApp pour vérification."); }
     finally { setSubmitting(false); }
   };
   const [editingCountry, setEditingCountry] = useState(false);
@@ -349,6 +348,7 @@ export default function SubscriptionPage() {
                     <input type="email" value={user?.email || ""} readOnly className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-sm" dir="ltr" />
                   </div>
 
+                  {!isEurope && <>
                   <div>
                     <label className="mb-1 block text-xs font-bold text-slate-700">{i18n.t("Nom utilis\xE9 pour le paiement")}</label>
                     <input type="text" value={payerName} onChange={event => setPayerName(event.target.value)} placeholder={i18n.t("Nom et prénom")} autoComplete="name" className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100" />
@@ -356,11 +356,12 @@ export default function SubscriptionPage() {
 
                   <div>
                     <label className="mb-1 block text-xs font-bold text-slate-700">
-                      {i18n.tx(isEurope || paymentConfig?.fedapay_enabled ? "Téléphone (facultatif)" : "Numéro MTN Mobile Money")}
+                      {i18n.tx(paymentConfig?.fedapay_enabled ? "Téléphone (facultatif)" : "Numéro MTN Mobile Money")}
                     </label>
-                    <input type="tel" value={phone} onChange={event => setPhone(event.target.value)} placeholder={i18n.tx(isEurope ? "Ex. +33 6 12 34 56 78" : paymentConfig?.fedapay_enabled ? "Ex. +229 01 97 00 00 00" : "Ex. 01 97 00 00 00")} autoComplete="tel" className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100" dir="ltr" />
+                    <input type="tel" value={phone} onChange={event => setPhone(event.target.value)} placeholder={i18n.tx(paymentConfig?.fedapay_enabled ? "Ex. +229 01 97 00 00 00" : "Ex. 01 97 00 00 00")} autoComplete="tel" className="w-full rounded-lg border border-slate-300 bg-white px-3 py-3 text-sm outline-none focus:border-orange-400 focus:ring-2 focus:ring-orange-100" dir="ltr" />
                   </div>
 
+                  </>}
                   {i18n.tx(paymentError && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                       {i18n.tx(paymentError)}
                     </div>)}
@@ -408,13 +409,12 @@ export default function SubscriptionPage() {
             }) : i18n.t("Continuer \u2014 {{v0}} FCFA", {
               v0: formatXof(i18n, amount)
             }))}
-                </button> : isEurope ? (declared ?
+                </button> : isEurope ?
                   <a href={weroProofLink(manualPayment?.alias, reference, plan)} target="_blank" rel="noopener noreferrer"
+                    onClick={declareWeroPayment}
                     className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-center font-bold text-white" data-testid="wero-whatsapp">
                     <MessageCircle className="h-5 w-5 shrink-0"/>{words.send}
-                  </a> :
-                  <button type="button" disabled={submitting} onClick={declareWeroPayment} data-testid="wero-declare"
-                    className="wp-payment-submit min-h-14 w-full rounded-xl px-4 py-3 font-bold">{i18n.t("J’ai effectué le paiement")}</button>) : <button type="button" onClick={openWhatsApp} className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 text-sm sm:text-base font-extrabold text-white">
+                  </a> : <button type="button" onClick={openWhatsApp} className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 text-sm sm:text-base font-extrabold text-white">
                   <MessageCircle className="h-4 w-4" />{i18n.t("Envoyer la confirmation sur WhatsApp")}</button>)}
             </div>
           </div>

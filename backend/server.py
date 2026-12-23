@@ -10344,7 +10344,7 @@ async def _create_wero_subscription_request(user, plan, country, payer_name, pay
     request = await db.subscription_requests.find_one(
         {"user_id": user["id"], "country": country, "plan_id": plan["id"], "status": "pending",
          "payment_provider": "manual_wero", "amount_minor": plan["amount_minor"],
-         "payment_details.alias": PAYMENT_WHATSAPP_NUMBER, "payer_name": payer_name.strip(),
+         "payment_details.alias": PAYMENT_WHATSAPP_NUMBER,
          "created_at": {"$gte": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()}},
         sort=[("created_at", -1)])
     if not request:
@@ -10971,8 +10971,6 @@ async def subscription_checkout(
     if country in EUROPE_PAYMENT_COUNTRIES:
         if not config["enabled"]:
             raise HTTPException(status_code=503, detail="Les paiements en euros seront disponibles prochainement.")
-        if not payload_in.payer_name.strip():
-            raise HTTPException(status_code=422, detail="Nom du payeur requis.")
         return await _create_wero_subscription_request(
             user, plan, country, payload_in.payer_name, payload_in.phone, journey_id)
     if FEDAPAY_ENABLED:
@@ -11786,9 +11784,10 @@ async def admin_list_subscription_requests(
     return requests
 
 
-async def _approve_wero_payment(req, admin_id):
-    if not req.get("customer_declared_at") or req.get("status") != "pending":
-        raise HTTPException(status_code=409, detail="Aucun virement déclaré en attente de vérification.")
+async def _approve_wero_payment(req, admin_id, bank_receipt_confirmed):
+    # Direct WhatsApp submissions may not have opened the site's proof link.
+    if req.get("status") != "pending" or not (bank_receipt_confirmed or req.get("customer_declared_at")):
+        raise HTTPException(status_code=409, detail="Confirme la réception sur le compte bancaire.")
     plan = next((p for p in _regional_plans(req["country"]) if p["id"] == req["plan_id"]), None)
     if (not plan or plan["currency"] != "EUR" or req.get("currency") != "EUR"
             or req.get("amount_minor") != plan["amount_minor"]
@@ -11802,7 +11801,7 @@ async def _approve_wero_payment(req, admin_id):
     if not req.get("activation_expires_at"):
         expires = _subscription_expiry_for_payment(user, plan["duration_days"], plan["duration_months"])
         req = await db.subscription_requests.find_one_and_update(
-            {"_id": req["_id"], "status": "pending", "payment_status": "customer_declared",
+            {"_id": req["_id"], "status": "pending", "payment_status": {"$in": ["customer_declared", "awaiting_transfer"]},
              "activation_expires_at": {"$exists": False}},
             {"$set": {"activation_expires_at": expires, "verified_by": admin_id,
                       "wero_verified_at": datetime.now(timezone.utc).isoformat()}},
@@ -11827,6 +11826,7 @@ async def _approve_wero_payment(req, admin_id):
 async def admin_approve_subscription_request(
     reference: str,
     payload: dict = Depends(get_current_user_payload),
+    bank_receipt_confirmed: bool = False,
 ):
     await _require_admin(payload)
     req = await db.subscription_requests.find_one({"reference": reference})
@@ -11841,7 +11841,7 @@ async def admin_approve_subscription_request(
         )
 
     if req.get("payment_provider") == "manual_wero":
-        return await _approve_wero_payment(req, payload["sub"])
+        return await _approve_wero_payment(req, payload["sub"], bank_receipt_confirmed)
     plan = next((p for p in SUBSCRIPTION_PLANS if p["id"] == req["plan_id"]), None)
     duration_days = plan["duration_days"] if plan else 30
     expires_at = _compute_expiry(duration_days)

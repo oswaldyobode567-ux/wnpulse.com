@@ -28,7 +28,8 @@ def load_handlers():
     for node in ast.parse((Path(__file__).parents[1] / "server.py").read_text()).body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in functions:
             node.decorator_list = []
-            node.args.defaults = [] if isinstance(node, ast.AsyncFunctionDef) else node.args.defaults
+            if isinstance(node, ast.AsyncFunctionDef):
+                node.args.defaults = [v for v in node.args.defaults if isinstance(v, ast.Constant)]
             nodes.append(node)
         if isinstance(node, ast.Assign) and any(getattr(t, "id", None) in constants for t in node.targets):
             nodes.append(node)
@@ -54,7 +55,7 @@ class WeroTests(unittest.IsolatedAsyncioTestCase):
         await self.db.users.insert_one(dict(id="u", email="test@example.org", subscription="free"))
 
     async def checkout(self, tier="pro", country="FR"):
-        params = SimpleNamespace(tier=tier, country=country, phone="", payer_name="Client",
+        params = SimpleNamespace(tier=tier, country=country, phone="", payer_name="",
                                  journey_token=None, amount_minor=1, duration_months=99)
         return await self.api["subscription_checkout"](params, self.user)
 
@@ -93,7 +94,7 @@ class WeroTests(unittest.IsolatedAsyncioTestCase):
                                                        datetime.now(timezone.utc), 30)
         self.assertEqual((metrics["confirmed_amount_eur"], metrics["confirmed_amount_xof"]), (263, 0))
 
-    async def test_only_declaration_by_owner_then_admin_approval_grants_access(self):
+    async def test_declaration_requires_owner_and_grants_no_access(self):
         data = await self.checkout("pro-12m")
         ref = data["reference"]
         declare = self.api["declare_wero_subscription_payment"]
@@ -114,6 +115,15 @@ class WeroTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException):
             await self.api["admin_reject_subscription_request"](ref, self.admin)
         self.assertEqual((await self.db.subscription_requests.find_one({}))["verified_by"], "admin")
+
+    async def test_direct_whatsapp_proof_needs_admin_receipt_confirmation(self):
+        ref = (await self.checkout("pro-6m"))["reference"]
+        approve = self.api["admin_approve_subscription_request"]
+        with self.assertRaises(HTTPException):
+            await approve(ref, self.admin)
+        await approve(ref, self.admin, bank_receipt_confirmed=True)
+        self.api["_require_admin"].assert_awaited_with(self.admin)
+        self.assertEqual((await self.db.users.find_one({}))["subscription"], "pro")
 
     async def test_tampering_and_rejection_are_blocked(self):
         ref = (await self.checkout())["reference"]
