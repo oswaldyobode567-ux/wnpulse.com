@@ -122,23 +122,48 @@ class RenewalCohort(unittest.TestCase):
 
 
 class SubscriptionExample(unittest.IsolatedAsyncioTestCase):
-    async def test_all_settled_outcomes_are_requested_and_frozen_odds_are_public(self):
-        async def find_one(query, fields, **kwargs):
-            self.assertEqual(query["result"], {"$in":["won","lost","void"]})
-            self.assertTrue(query["is_primary_official"])
-            self.assertEqual(query["is_combo"], {"$ne": True})
-            self.assertEqual(fields["_id"], 0)
-            return {"result":"lost","pick": "Choix", "pick_odds": 1.7, "official_snapshot": {
-                "pick_odds": 1.8, "user_email": "internal@example.test",
-            }}
-        tree = ast.parse((ROOT / "server.py").read_text())
-        route = next(n for n in tree.body if getattr(n, "name", None) == "subscription_analysis_example")
-        route.decorator_list = []
-        ns = dict(Response=object, datetime=datetime, timezone=timezone,
-                  db=SimpleNamespace(predictions_history=SimpleNamespace(find_one=find_one)))
-        exec(compile(ast.Module(body=[route], type_ignores=[]), "preview-regression", "exec"), ns)
-        result = await ns["subscription_analysis_example"](SimpleNamespace(headers={}))
-        self.assertEqual(result["example"]["result"], "lost")
-        self.assertEqual(result["example"]["pick_odds"], 1.8)
-        self.assertNotIn("official_snapshot", result["example"])
-        self.assertNotIn("user_email", result["example"])
+    def setUp(self):
+        import server
+        self.api = server
+        self.now = datetime.now(timezone.utc)
+        self.row = dict(is_primary_official=True, match_id="fixture", signature="first",
+            sport_key="soccer_epl", home_team="A", away_team="B", pick="A", pick_odds=1.6,
+            result="won", final_score="2-1", created_at=(self.now-timedelta(hours=6)).isoformat(),
+            commence_time=(self.now-timedelta(hours=5)).isoformat(),
+            reconciled_at=(self.now-timedelta(hours=2)).isoformat(),
+            official_snapshot={"pick_odds":1.8, "user_email":"internal@example.test"})
+
+    def test_only_real_winners_at_the_frozen_price(self):
+        valid, = self.api._subscription_wins([self.row],self.now)
+        self.assertEqual(valid["pick_odds"],1.8)
+        self.assertTrue(valid["result_verified"])
+        self.assertFalse({"user_email","official_snapshot"} & valid.keys())
+        for fields in [dict(result="lost"),dict(result="void"),dict(result="pending"),dict(is_combo=True),
+                       dict(final_score=""),dict(final_score="TBD"),dict(reconciled_at=None),
+                       dict(reconciled_at=self.row["created_at"]),dict(created_at=self.row["commence_time"]),
+                       dict(reconciled_at=(self.now+timedelta(days=1)).isoformat()),
+                       dict(official_snapshot={"pick_odds":float("nan")}),dict(is_primary_official=False)]:
+            self.assertFalse(self.api._subscription_wins([dict(self.row,**fields)],self.now))
+
+    def test_duplicate_fixtures_and_limits(self):
+        earlier_loss=dict(self.row,result="lost",signature="old",created_at=(self.now-timedelta(hours=8)).isoformat())
+        self.assertFalse(self.api._subscription_wins([self.row,earlier_loss],self.now))
+        rows=[dict(self.row,signature=str(i),match_id=str(i),home_team=str(i)) for i in range(6)]
+        self.assertEqual(len(self.api._subscription_wins(rows+rows,self.now)),3)
+
+    async def test_no_winner_never_substitutes_a_loser(self):
+        from unittest.mock import patch,AsyncMock
+        from mongomock_motor import AsyncMongoMockClient
+        db = AsyncMongoMockClient().test
+        await db.predictions_history.insert_one(dict(self.row,result="lost"))
+        with patch.object(self.api,"db",db),patch.object(self.api,"_highlight_reads",self.api.PublicReads()):
+            response=await self.api.subscription_analysis_example(SimpleNamespace(headers={}))
+            self.assertEqual(response["examples"],[])
+            self.assertIsNone(response["example"])
+
+    async def test_coverage_excludes_roi_amounts(self):
+        from unittest.mock import patch, AsyncMock
+        rows=[self.row,dict(self.row,match_id="m2",home_team="C",signature="two",result="pending")]
+        with patch.object(self.api,"_get_track_rows",AsyncMock(return_value=(rows,[],False))),patch.object(self.api,"_track_analytics_cache",{}):
+            data=await self.api.track_record_analytics(30,"all")
+        self.assertEqual(data["coverage"],dict(total=2,settled=1,pending=1,percent=50.0))

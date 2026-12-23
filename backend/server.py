@@ -13896,6 +13896,14 @@ async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_
     # recommendations intact; expose independent score probabilities separately.
     if paid and prediction and not prediction.get("is_finished") and not prediction.get("is_live"):
         try:
+            if (not prediction.get("multi_market") and enrichment_sport(match) == "football"
+                    and not archived_entry and not (prediction.get("analysis_snapshot") or {}).get("archived")
+                    and prediction.get("pick") and not _match_is_finished(match)):
+                from football_context import read_context
+                context = await asyncio.wait_for(read_context(db, match), timeout=1.2)
+                model = _optional_prediction_engine.form_score_analysis(match, context, datetime.now(timezone.utc))
+                if model:
+                    prediction["multi_market"] = model
             if not prediction.get("multi_market") and enrichment_sport(match) in ("basketball","hockey","american_football","baseball","tennis","volleyball"):
                 insights = await asyncio.wait_for(_optional_stats_service.observed_insights(db,match),timeout=3)
                 model = _optional_prediction_engine.observed_score_market_analysis(match,insights,prediction)
@@ -14413,6 +14421,48 @@ def _track_highlight_period(date_value: Optional[str], time_zone: str, now: date
     return selected, zone, start, end
 
 
+def _verified_public_win(row, now):
+    """Only show a verified pre-match publication, with the original price and final score."""
+    if row.get("result") != "won" or row.get("is_combo") or row.get("official_track_eligible") is False:
+        return None
+    start = _track_datetime(row.get("commence_time"))
+    published = _official_capture(row)
+    settled = _track_datetime(row.get("reconciled_at"))
+    if not start or not published or not settled or not published < start <= settled <= now:
+        return None
+    if any(not isinstance(row.get(k), str) or not row[k].strip()
+           for k in ("signature", "home_team", "away_team", "pick", "final_score")):
+        return None
+    if not re.fullmatch(r"\s*\d+\s*[-:]\s*\d+\s*", row["final_score"]):
+        return None
+    try:
+        odds = float(row.get("pick_odds"))
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(odds) or odds <= 1:
+        return None
+    return {
+        "id": row["signature"], "home_team": row["home_team"], "away_team": row["away_team"],
+        "pick": row["pick"], "pick_odds": odds, "final_score": row["final_score"],
+        "market_label": row.get("market_label"), "sport_key": row.get("sport_key"),
+        "sport_title": row.get("sport_title"), "status": "won", "result_verified": True,
+        **{k: row[k] for k in ("home_logo", "away_logo", "home_media", "away_media",
+                               "home_image_candidates", "away_image_candidates") if k in row},
+        "published_at": published.astimezone(timezone.utc).isoformat(),
+        "start_time": start.astimezone(timezone.utc).isoformat(),
+        "settled_at": settled.astimezone(timezone.utc).isoformat(),
+    }
+
+
+async def _highlight_badges(winners):
+    if not winners:
+        return []
+    try:
+        return await asyncio.wait_for(enrich_match_badges(db, winners), timeout=1.5)
+    except Exception:
+        return winners
+
+
 def _build_track_record_highlights(rows: List[Dict], selected, zone, limit: int, now: datetime) -> Dict:
     summary = {"total": 0, "won": 0, "lost": 0, "pending": 0, "void": 0}
     candidates = {}
@@ -14425,36 +14475,9 @@ def _build_track_record_highlights(rows: List[Dict], selected, zone, limit: int,
         # en plus pour donner un bilan complet de la journée, sans pagination.
         summary["total"] += 1
         summary[result] += 1
-        if result != "won" or row.get("is_combo"):
+        item = _verified_public_win(row, now)
+        if not item:
             continue
-        published_at = _track_datetime(row.get("created_at"))
-        settled_at = _track_datetime(row.get("reconciled_at"))
-        if not published_at or not settled_at or published_at >= event_at or not event_at <= settled_at <= now:
-            continue
-        if any(not isinstance(row.get(key), str) or not row[key].strip() for key in ("signature", "home_team", "away_team", "pick", "final_score")):
-            continue
-        try:
-            odds = float(row.get("pick_odds"))
-        except (TypeError, ValueError):
-            continue
-        if not math.isfinite(odds) or odds <= 1:
-            continue
-        item = {
-            "id": row["signature"],
-            "home_team": row["home_team"],
-            "away_team": row["away_team"],
-            "pick": row["pick"],
-            "pick_odds": odds,
-            "final_score": row["final_score"],
-            "status": "won",
-            "sport_key":row.get("sport_key"), "sport_title":row.get("sport_title"),
-            **{k: row[k] for k in ("home_logo","away_logo","home_media","away_media",
-                                   "home_image_candidates","away_image_candidates") if k in row},
-            "result_verified": True,
-            "published_at": published_at.astimezone(timezone.utc).isoformat(),
-            "start_time": event_at.astimezone(timezone.utc).isoformat(),
-            "settled_at": settled_at.astimezone(timezone.utc).isoformat(),
-        }
         existing = candidates.get(item["id"])
         # S'il existe un ancien doublon, conserver la première publication.
         if existing is None or item["published_at"] < existing["published_at"]:
@@ -14490,7 +14513,9 @@ async def get_track_record_highlights(date: Optional[str] = None, time_zone: str
         rows = [r async for r in db.predictions_history.find(query, _TRACK_HISTORY_PROJECTION)
                 if _normalize_sport(r) != "mma"]
         official = await asyncio.to_thread(_official_history_rows, rows)
-        return _build_track_record_highlights(official, selected, zone, 3, now)
+        output = _build_track_record_highlights(official, selected, zone, 3, now)
+        output["winners"] = await _highlight_badges(output["winners"])
+        return output
 
     # Time zones sharing the same UTC boundaries can reuse the same summary.
     result = await _highlight_reads.get((start, end), 60, load)
@@ -14646,7 +14671,7 @@ async def track_record_analytics(days: int = 30, sport: str = "all"):
     def finish(bucket):
         resolved = bucket["won"] + bucket["lost"]
         return {**{k: v for k, v in bucket.items() if k not in {"priced", "net"}}, **published_roi(bucket), "evaluated":resolved,"total":resolved+bucket["void"],"win_rate":round(bucket["won"]*100/resolved,1) if resolved else None}
-    settled = sum(overall.values())
+    settled = sum(overall[state] for state in ("won", "lost", "void"))
     total = settled + pending
     coverage = {"settled": settled, "pending": pending, "total": total,
                 "percent": round(settled * 100 / total, 1) if total else None}
@@ -14662,27 +14687,33 @@ async def track_record_analytics(days: int = 30, sport: str = "all"):
     return payload
 
 
+def _subscription_wins(rows, now):
+    # Resolve duplicate fixtures before filtering on the outcome.
+    eligible = []
+    for row in _official_history_rows(rows):
+        if not row.get("is_primary_official") or _normalize_sport(row) == "mma":
+            continue
+        win = _verified_public_win(row, now)
+        if win and now - _track_datetime(win["start_time"]) <= timedelta(days=30):
+            eligible.append({**win, "result": "won", "commence_time": win["start_time"]})
+    eligible.sort(key=lambda v: (v["settled_at"], v["start_time"], v["id"]), reverse=True)
+    return eligible[:3]
+
+
 @app.get("/api/subscription/analysis-example")
 async def subscription_analysis_example(response: Response):
-    fields = {key: 1 for key in (
-        "home_team", "away_team", "sport_title", "commence_time", "pick",
-        "market_label", "pick_odds", "result",
-    )}
-    public_fields = tuple(fields)
-    fields.update({f"official_snapshot.{key}": 1 for key in public_fields if key != "result"})
-    fields["_id"] = 0
-    example = await db.predictions_history.find_one(
-        {"is_primary_official": True, "is_combo": {"$ne": True},
-         "result": {"$in": ["won", "lost", "void"]},
-         "pick": {"$type": "string", "$ne": ""},
-         "commence_time": {"$lt": datetime.now(timezone.utc).isoformat()}},
-        fields, sort=[("commence_time", -1)], max_time_ms=3500,
-    )
-    if example:
-        snapshot = example.get("official_snapshot") or {}
-        example = {key: snapshot.get(key, example.get(key)) for key in public_fields if key != "result"} | {"result": example["result"]}
-    response.headers["Cache-Control"] = "public, max-age=120"
-    return {"example": example, "selection": "recent_settled"}
+    async def load():
+        now = datetime.now(timezone.utc)
+        query = {"is_primary_official": True, "is_combo": {"$ne": True},
+                 "commence_time": {"$gte": (now-timedelta(days=31)).isoformat(), "$lt": now.isoformat()}}
+        cursor = db.predictions_history.find(query, _TRACK_HISTORY_PROJECTION).sort("commence_time", -1)
+        rows = await cursor.limit(300).max_time_ms(5000).to_list(length=300)
+        return await _highlight_badges(_subscription_wins(rows, now))
+
+    examples = await _highlight_reads.get("pro-confirmed-wins-v1", 60, load)
+    response.headers["Cache-Control"] = "public, max-age=60"
+    return {"example": examples[0] if examples else None, "examples": examples,
+            "selection": "recent_verified_winners"}
 
 
 def _ranked_match_outcome(row, snapshot):

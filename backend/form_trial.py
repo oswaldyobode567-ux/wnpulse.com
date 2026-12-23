@@ -1,4 +1,4 @@
-"""Observational 1X2 experiment. No selections or odds are written to the catalogue."""
+"""Form-based estimates. No selections or odds are written to the catalogue."""
 import math
 from statistics import mean
 from datetime import timedelta
@@ -8,7 +8,7 @@ from football_context import signature, timestamp
 PROTOCOL = "football-bsd-form-1x2-v1"
 
 
-def forecast(home, away):
+def score_grid(home, away):
     """Independent Poisson goals. Six prior games temper small samples."""
     def rate(attack, defense, prior):
         total = attack["goals_for"] + defense["goals_against"]
@@ -21,13 +21,19 @@ def forecast(home, away):
             p.append(p[-1] * mu / i)
         return p
 
-    left = poisson(rate(home, away, 1.50))
-    right = poisson(rate(away, home, 1.20))
+    home_mean, away_mean = rate(home, away, 1.50), rate(away, home, 1.20)
+    left, right = poisson(home_mean), poisson(away_mean)
+    norm = sum(left) * sum(right)
+    grid = [(h, a, first * second / norm) for h, first in enumerate(left) for a, second in enumerate(right)]
+    return grid, home_mean, away_mean
+
+
+def forecast(home, away):
+    grid, _, _ = score_grid(home, away)
     probs = [0., 0., 0.]
-    for h, first in enumerate(left):
-        for a, second in enumerate(right):
-            probs[0 if h > a else 1 if h == a else 2] += first * second
-    return [p / sum(probs) for p in probs]
+    for h, a, p in grid:
+        probs[0 if h > a else 1 if h == a else 2] += p
+    return probs
 
 
 def brier(probs, outcome):
@@ -53,11 +59,7 @@ def market(match, now):
         return [mean(col) for col in zip(*samples)]
 
 
-def capture(match, doc, now):
-    start = timestamp(match.get("commence_time"))
-    if (not start or not now < start <= now + timedelta(hours=12) or doc.get("match") != signature(match)
-            or match.get("is_live") or match.get("completed") or match.get("is_finished")):
-        return None
+def eligible_form(doc, now):
     data = doc.get("form") or {}
     checked = timestamp(data.get("checked_at"))
     if not checked or not now - timedelta(hours=24) < checked <= now:
@@ -67,6 +69,17 @@ def capture(match, doc, now):
         last = timestamp(row.get("last"))
         if row.get("matches", 0) < 6 or not last or not checked-timedelta(days=35) < last < checked:
             return None
+    return data
+
+
+def capture(match, doc, now):
+    start = timestamp(match.get("commence_time"))
+    if (not start or not now < start <= now + timedelta(hours=12) or doc.get("match") != signature(match)
+            or match.get("is_live") or match.get("completed") or match.get("is_finished")):
+        return None
+    data = eligible_form(doc, now)
+    if not data:
+        return None
     baseline = market(match, now)
     if not baseline:
         return None

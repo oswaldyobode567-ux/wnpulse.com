@@ -33,6 +33,24 @@ class FormTrial(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["all"]["n"],1)
         self.assertIsNone(report["reported"]["blend"])
 
+    def test_sheet_analysis_does_not_depend_on_quotes_or_create_selections(self):
+        from prediction_engine import form_score_analysis, combo_market_rows
+        fixture = dict(self.match, bookmakers=[])
+        model = form_score_analysis(fixture, self.doc, self.now)
+        self.assertEqual(len(model["analysis"]), 38)
+        self.assertEqual(len({r["market"] for r in model["analysis"]}), 7)
+        self.assertAlmostEqual(sum(model["outcomes_1x2"]), 100, delta=.02)
+        self.assertFalse(list(combo_market_rows({"multi_market":model})))
+        for row in model["analysis"]:
+            self.assertTrue(row["analysis_only"] and not row["selection_available"])
+            self.assertNotIn("pick_odds",row)
+            self.assertAlmostEqual(row["estimated_win_probability"]+row["estimated_loss_probability"]+
+                                   row["push_probability"],100,delta=.02)
+        self.assertEqual(model, form_score_analysis(self.match, self.doc, self.now))
+        self.assertIsNone(form_score_analysis(fixture,self.doc,self.now+timedelta(days=1)))
+        self.doc["form"]["away"]["matches"] = 4
+        self.assertIsNone(form_score_analysis(fixture,self.doc,self.now))
+
     def test_strict_market_and_timing(self):
         def read():
             return form_trial.capture(self.match,self.doc,self.now)

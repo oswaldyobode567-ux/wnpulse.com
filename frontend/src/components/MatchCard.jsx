@@ -1034,7 +1034,7 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
   const resultWords=({fr:{won:"Gagné",lost:"Perdu",void:"Remboursé"},en:{won:"Won",lost:"Lost",void:"Refunded"},es:{won:"Ganado",lost:"Perdido",void:"Reembolsado"},pt:{won:"Ganho",lost:"Perdido",void:"Reembolsado"},de:{won:"Gewonnen",lost:"Verloren",void:"Erstattet"},ar:{won:"فائز",lost:"خاسر",void:"مسترد"}})[language] || {won:"Won",lost:"Lost",void:"Refunded"};
   const shareItem=row=>({...match,prediction:{...row,is_alternative:true,status:row.alternative_result_confirmed?row.result:"pending",won:undefined,locked:false}});
   const scorePilot=Boolean(model?.metric_family && model?.version==="team-score-scenarios-20261214");
-  const analysis = [...calculated,...quoted].filter((row,index,all)=>(scorePilot || !choices.some(choice=>sameLine(row,choice))) && all.findIndex(other=>sameLine(row,other))===index);
+  const analysis = [...calculated,...quoted].filter((row,index,all)=>(scorePilot || model?.status==="form_analysis_only" || !choices.some(choice=>sameLine(row,choice))) && all.findIndex(other=>sameLine(row,other))===index);
   const visibleAnalysis = analysis.filter(row=>family==="all" || row.market===family).sort((a,b)=>(marketWinProbability(b) ?? -1)-(marketWinProbability(a) ?? -1));
   const families = [...new Set([...choices,...analysis].map(item=>item.market))];
   const number = value => finiteNumber(value) === null ? "—" : formatNumber(Number(value), {maximumFractionDigits:1});
@@ -1055,6 +1055,17 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
   </article>;
   return <AdminShareProvider sharedAcrossMatches isAdmin={Boolean(user?.is_admin)} items={choices.filter(row=>row.selection_available!==false && finiteNumber(row.pick_odds)>1).map(shareItem)}><section className="mb-6 min-w-0 rounded-3xl border border-indigo-100 bg-gradient-to-b from-indigo-50/60 to-white p-4 sm:p-6" data-testid="multi-market-board">
     <h2 className="text-xl font-extrabold tracking-tight text-slate-900">{w.title}</h2>
+    {model?.status === "form_analysis_only" && <div className="my-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-950" data-testid="form-projections">
+      <strong>WinPulse · {model.source} · {match.home_team} ({model.home_games}) / {match.away_team} ({model.away_games})</strong>
+      <p>{({
+        fr:"Estimations expérimentales à partir des buts marqués et encaissés sur les matchs récents, avec avantage du terrain. Les cotes et les absences ne sont pas incluses dans ce calcul.",
+        en:"Experimental estimates from goals scored and conceded in recent games, adjusted for home advantage. Odds and absences are excluded.",
+        es:"Estimaciones experimentales con goles recientes a favor y en contra y ventaja local. No incluyen cuotas ni bajas.",
+        de:"Experimentelle Schätzungen anhand der letzten Tore und Gegentore mit Heimvorteil. Quoten und Ausfälle bleiben unberücksichtigt.",
+        pt:"Estimativas experimentais com golos recentes marcados e sofridos e vantagem em casa. Não incluem odds nem ausências.",
+        ar:"تقديرات تجريبية تستند إلى الأهداف المسجلة والمستقبلة مؤخرًا مع أفضلية الأرض. لا تشمل الأسعار أو الغيابات."
+      })[language] || "Experimental estimates based on recent results."}</p>
+    </div>}
     {prediction.analysis_snapshot?.archived && <p className="my-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900" data-testid="archived-market-analysis">{detailWords.archived}</p>}
     <AdminShareToolbar/>
     {user?.is_admin && model?.limited_sample && <p data-testid="cup-sample-note" className="mt-3 rounded-xl bg-amber-50 p-3 text-sm leading-6 text-amber-950">

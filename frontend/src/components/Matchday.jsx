@@ -1,3 +1,5 @@
+import { useVerifiedWins } from "./WinningExamples";
+import { winsCopy } from "@/lib/verifiedWins.mjs";
 import {useEffect, useState} from "react";
 import {Link} from "react-router-dom";
 import {ChevronLeft, ChevronRight, Trophy, ArrowRight} from "lucide-react";
@@ -36,7 +38,10 @@ export default function Matchday({daily,rows,view,setView,changed,compare,retry,
  const {bet}=usePageLanguage();
  const w=words[language] || words.en;
  const [index,select]=useState(0);
- const wins=daily?.winners || [];
+ const yesterday = daily?.winners || [];
+ const recent = useVerifiedWins(!loading.past && !yesterday.length);
+ const wins = yesterday.length ? yesterday : (recent || []);
+ const winLabel = recent?.length ? (winsCopy[language] || winsCopy.en)[0] : w[0];
  const past=view==="past" || (!view && wins.length>0);
  const items=past?wins:rows;
  const position=index<items.length?index:0;
@@ -53,7 +58,7 @@ export default function Matchday({daily,rows,view,setView,changed,compare,retry,
  const date=time&&new Date(time);
  return <section className="md-showcase" id="picks-du-jour" data-testid="matchday">
    <div className="md-switch">
-    {[true,false].map(flag=><button type="button" key={String(flag)} aria-pressed={past===flag} onClick={()=>open(flag?"past":"next")}>{flag&&<Trophy size={15}/>}{w[flag?0:1]}</button>)}
+    {[true,false].map(flag=><button type="button" key={String(flag)} aria-pressed={past===flag} onClick={()=>open(flag?"past":"next")}>{flag&&<Trophy size={15}/>}{flag ? winLabel : w[1]}</button>)}
    </div>
    <div className="md-stage" aria-live="polite">
     {row ? <article key={(past?"w":"p")+(row.id||row.match_id)} id={free?"wp-free-sample":undefined}>

@@ -1,3 +1,5 @@
+import WinningExamples from "@/components/WinningExamples";
+import { winsCopy } from "@/lib/verifiedWins.mjs";
 import { EuropeanDurationOffers, WeroInstructions, periodLabel, weroCopy } from "@/components/WeroPayment";
 import { SUPPORT_PHONE as WHATSAPP_NUMBER, weroProofLink } from "@/lib/wero.mjs";
 import { useSearchParams } from "react-router-dom";
@@ -262,7 +264,7 @@ export default function SubscriptionPage() {
           <p className="wp-editorial-eyebrow">WinPulse Pro</p>
           <h1 className="mt-3 max-w-3xl font-heading text-4xl font-bold leading-tight tracking-tight sm:text-6xl">{w.proTitle}</h1>
           <p className="wp-editorial-muted mt-4 max-w-xl text-base leading-7">{w.proIntro}</p>
-          <a className="wp-editorial-link mt-4 inline-flex min-h-11 items-center text-sm font-bold" href="#pro-example">{i18n.t("Voir un exemple")} ↓</a>
+          <a className="wp-editorial-link mt-4 inline-flex min-h-11 items-center text-sm font-bold" href="#pro-example">{(winsCopy[i18n.language] || winsCopy.en)[3]} ↓</a>
         </header>
         <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">{paymentCountryField("subscription-country")}</section>
         {weroAvailable && pendingWero && !isCurrent && weroProofLink(pendingWero.payment_details?.alias, pendingWero.reference, pendingWero.plan) &&
@@ -274,8 +276,8 @@ export default function SubscriptionPage() {
           selected={selectedOffer} onSelect={setOfferId} disabled={!checkoutAvailable}
           onPay={weroAvailable && !isCurrent && !returning ? openPayment : null} />}
         <PaymentReturnStatus refreshUser={refresh} />
+        <WinningExamples />
         <PaymentHelp i18n={i18n} />
-        <ProDiscoveryExample />
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,.8fr)]">
           <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 sm:p-6" data-testid="pro-comparison"><h2 className="text-xl font-extrabold text-slate-900">{w.compare}</h2><div className="mt-5 grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b pb-3 text-xs font-bold text-slate-500"><span>{w.feature}</span><span>Free</span><span className="text-orange-700">Pro</span></div>{[[w.selections,w.freeSelections,w.paidSelections],[w.availableData,w.preview,w.included],[w.savedSearches,'3','8'],[w.follow,w.included,w.included],[w.history,w.included,w.included],[w.combos,w.preview,w.included]].map(([label,free,pro],index)=><div key={index} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-4 text-xs leading-5 sm:text-sm"><span className="break-words font-semibold text-slate-800">{label}</span><span className="break-words text-slate-500">{free}</span><span className="break-words font-bold text-orange-700">{pro}</span></div>)}<p className="mt-4 text-xs leading-6 text-slate-500">{w.coverage}</p></section>
           <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" id="current-pro-offer" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{amountText}</strong><span className="text-sm text-slate-500">/ {durationText}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{isEurope ? (weroAvailable ? i18n.t("Wero · validation manuelle") : "") : duration === 7 ? i18n.t("Accès Pro pendant 7 jours après confirmation du paiement. Sans renouvellement automatique.") : w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent ? i18n.t('Plan actuel') : subscriptionTier !== 'free' ? i18n.t('Prolonger de 7 jours') : w.upgrade}</Button>}{isEurope ? <div className="mt-4">{europePaymentNotice}</div> : <p className="mt-4 text-xs leading-6 text-slate-500">{w.payment}</p>}</section>
@@ -420,37 +422,6 @@ export default function SubscriptionPage() {
           </div>
         </div>), document.body)}
     </AppLayout>;
-}
-
-function ProDiscoveryExample() {
-  const i18n = usePageLanguage();
-  const [example, setExample] = useState(undefined);
-  useEffect(() => {
-    const controller = new AbortController();
-    api.get("/subscription/analysis-example", { signal: controller.signal, timeout: 6500 })
-      .then(({ data }) => { if (!controller.signal.aborted) setExample(["won", "lost", "void"].includes(data?.example?.result) ? data.example : null); })
-      .catch(() => { if (!controller.signal.aborted) setExample(null); });
-    return () => controller.abort();
-  }, []);
-  return <section id="pro-example" className="wp-editorial-example scroll-mt-20 rounded-3xl border border-slate-200 bg-white p-5 sm:p-8" data-testid="pro-real-example">
-    <p className="wp-editorial-eyebrow">{i18n.t("Exemple sélectionné")}</p>
-    <h2 className="mt-2 text-xl font-extrabold text-slate-900">{i18n.t("Sélection publiée")}</h2>
-    {example ? <article className="wp-editorial-example-card mt-5 rounded-2xl p-4 sm:p-6">
-      <p className="break-words text-sm font-medium text-slate-600">{i18n.tx(example.sport_title)} · {i18n.formatDate(example.commence_time, { dateStyle: "medium", timeStyle: "short" })}</p>
-      <h3 className="mt-2 break-words text-lg font-bold text-slate-900">{example.home_team} · {example.away_team}</h3>
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <div><p className="text-xs text-slate-600">{i18n.t("Marché")}</p><p className="break-words font-bold">{i18n.bet(example.market_label) || "—"}</p></div>
-        <div><p className="text-xs text-slate-600">{i18n.t("Sélection publiée")}</p><p className="break-words font-bold">{i18n.bet(example.pick)}</p></div>
-        <div><p className="text-xs text-slate-600">{i18n.t("Cote publiée")}</p><p className="font-bold">{i18n.formatNumber(example.pick_odds, { maximumFractionDigits: 2 })}</p></div>
-      </div>
-      <p className="mt-4 inline-flex rounded-full bg-slate-100 px-3 py-1.5 text-sm font-bold text-slate-800">{i18n.t({ won: "Gagné", lost: "Perdu", void: "Remboursé" }[example.result])}</p>
-      <p className="mt-2 text-sm text-slate-600">{i18n.t("Un exemple choisi dans l’historique. Les résultats passés ne garantissent pas les prochains.")}</p>
-    </article> : <p className="mt-4 text-sm text-slate-600" role="status">{i18n.t(example === undefined ? "Chargement…" : "L’exemple n’est pas disponible pour le moment.")}</p>}
-    <div className="mt-2 flex flex-wrap gap-x-5">
-      <Link to="/app/top" className="wp-editorial-link inline-flex min-h-11 items-center text-sm font-bold">{i18n.t("Voir les sélections à la une")} →</Link>
-      <Link to="/resultats" className="inline-flex min-h-11 items-center text-sm font-semibold text-slate-600 hover:underline">{i18n.t("Voir le bilan des résultats")} →</Link>
-    </div>
-  </section>;
 }
 
 function PaymentReturnStatus({ refreshUser }) {

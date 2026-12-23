@@ -1934,6 +1934,18 @@ async def _refresh_sportsdb_football_ids(db,jobs,cached,deadline):
 
 # Curated ID seeds are generated from exact-name foreign IDs, not guessed URLs.
 _VERIFIED_FOOTBALL_IDS = {
+  "barnet": {"id": 1369, "source_id": "134402"},
+  "leicestercity": {"id": 46, "source_id": "133626"},
+  "olympiakospiraeus": {"id": 553, "source_id": "133754"},
+  "newcastlejetsfc": {"id": 946, "source_id": "134474"},
+  "falkirkfc": {"id": 1389, "source_id": "133838"},
+  "wrexhamafc": {"id": 1837, "source_id": "134775"},
+  "stockportcountyfc": {"id": 4686, "source_id": "134258"},
+  "bromleyfc": {"id": 1832, "source_id": "136033"},
+  "afcwimbledon": {"id": 1333, "source_id": "134241"},
+  "chesterfieldfc": {"id": 1345, "source_id": "134366"},
+  "skbeveren": {"id": 738, "source_id": "133941"},
+
   "acmilan": {
     "id": 489,
     "source_id": "133667"
@@ -2736,7 +2748,9 @@ async def enrich_match_badges(db,matches):
                     add(next(iter(teams.values()))['logo'])
                 if sport=='football':
                     add(global_crests.get(_media_identity(name,'football')))
-                    seed=_verified_seed_media(name)
+                    # The shortened name only identifies AFC Wimbledon in this league.
+                    seed_name = "AFC Wimbledon" if name == "Wimbledon" and row.get("sport_key") == "soccer_england_league1" else name
+                    seed=_verified_seed_media(seed_name)
                     if seed:
                         add(seed['url'])
                         if not approved:media=seed;approved=True

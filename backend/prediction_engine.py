@@ -1911,7 +1911,7 @@ def combo_market_rows(prediction):
     """Same lines as the detail board. Never transfer odds across contracts."""
     model = prediction.get("multi_market") or {}
     seen = set()
-    projections = [] if model.get("limited_sample") else model.get("analysis")
+    projections = [] if model.get("limited_sample") or model.get("status") == "form_analysis_only" else model.get("analysis")
     for rows in (projections, model.get("choices"), prediction.get("recommendations"), prediction.get("markets")):
         for row in rows or []:
             if (not isinstance(row, dict) or not row.get("market") or not row.get("pick")
@@ -2982,6 +2982,54 @@ def _recent_form_eligible(candidate):
         and sport is not None and market is not None and abs(sport-market) <= 20)
 
 
+def _football_scenario_lines(home, away, include_outcomes):
+    lines = [('h2h', raw, None, None) for raw in (home,'Draw',away)] if include_outcomes else []
+    lines += [('btts', 'Yes', None, None), ('btts', 'No', None, None),
+             ('double_chance', '1X', None, None), ('double_chance', 'X2', None, None),
+             ('double_chance', '12', None, None), ('draw_no_bet', home, None, None),
+             ('draw_no_bet', away, None, None)]
+    lines += [('totals', side, point, None) for point in (1.5, 2.5, 3.5) for side in ('Over', 'Under')]
+    lines += [('spreads', side, point, None) for side in (home, away) for point in (-1.5, -.5, 0., .5, 1.5)]
+    lines += [('team_totals', side, point, team) for team in (home, away) for point in (.5, 1.5, 2.5) for side in ('Over', 'Under')]
+    return lines
+
+
+def form_score_analysis(match, context, now):
+    """Read-only fallback for uncovered football matches. Never enters selection or pricing."""
+    from form_trial import eligible_form, score_grid
+    start = _hybrid_dt(match.get("commence_time"))
+    if (not start or start <= now or match.get("is_live") or match.get("is_finished")
+            or match.get("completed") or not str(match.get("sport_key")).startswith("soccer_")):
+        return None
+    data = eligible_form(context or {}, now)
+    home, away = match.get("home_team"), match.get("away_team")
+    if not data or not home or not away or home == away:
+        return None
+    grid, home_mean, away_mean = score_grid(data["home"], data["away"])
+    analysis = []
+    for key, raw, point, team in _football_scenario_lines(home, away, include_outcomes=True):
+        mass = _score_market_mass(grid, key, raw, point, team, home, away)
+        if mass is None:
+            continue
+        pick = _outcome_label_fr(key, raw, point)
+        analysis.append({
+            "market": key, "market_label": _label_for_market(key),
+            "pick": (team + " — " if team else "") + pick, "pick_raw": raw, "team": team, "pick_point": point,
+            "estimated_win_probability": round(mass["win"] * 100, 2),
+            "estimated_loss_probability": round(mass["loss"] * 100, 2),
+            "push_probability": round(mass["push"] * 100, 2),
+            "probability_basis": "unconditional", "probability_source": "recent_scores_poisson",
+            "probability_validated": False, "selection_available": False, "analysis_only": True,
+        })
+    return {"version": "football-form-analysis-v1", "status": "form_analysis_only", "metric_family": "football",
+            "expected_home_goals": round(home_mean, 2), "expected_away_goals": round(away_mean, 2),
+            "outcomes_1x2": [r["estimated_win_probability"] for r in analysis if r["market"] == "h2h"],
+            "analysis": analysis, "choices": [], "correlated_selections": True,
+            "home_games": data["home"]["matches"], "away_games": data["away"]["matches"],
+            "source": data.get("source"), "checked_at": data["checked_at"],
+            "performance_improvement_proven": False}
+
+
 def _independent_football_markets(match, result, stats_map):
     import os
     report = (stats_map or {}).get('__hybrid_models__', {}).get(str(match.get('sport_key') or '')) or {}
@@ -3049,14 +3097,7 @@ def _independent_football_markets(match, result, stats_map):
             markets.append(candidate)
     # Compute useful analysis even when a bookmaker does not quote that market.
     theoretical = []
-    lines = [('h2h', raw, None, None) for raw in (home,'Draw',away)] if limited else []
-    lines += [('btts', 'Yes', None, None), ('btts', 'No', None, None),
-             ('double_chance', '1X', None, None), ('double_chance', 'X2', None, None),
-             ('double_chance', '12', None, None), ('draw_no_bet', home, None, None),
-             ('draw_no_bet', away, None, None)]
-    lines += [('totals', side, point, None) for point in (1.5, 2.5, 3.5) for side in ('Over', 'Under')]
-    lines += [('spreads', side, point, None) for side in (home, away) for point in (-1.5, -.5, 0., .5, 1.5)]
-    lines += [('team_totals', side, point, team) for team in (home, away) for point in (.5, 1.5, 2.5) for side in ('Over', 'Under')]
+    lines = _football_scenario_lines(home, away, include_outcomes=limited)
     for key, raw, point, team in lines:
         mass = _score_market_mass(grid, key, raw, point, team, home, away)
         if not mass:
