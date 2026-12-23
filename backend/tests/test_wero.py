@@ -18,7 +18,7 @@ from pymongo import ReturnDocument
 
 def load_handlers():
     constants = {"WINPULSE_MONTHLY_PRICE_XOF", "SUBSCRIPTION_PLANS", "EUROPE_PAYMENT_COUNTRIES",
-                 "AFRICA_PAYMENT_COUNTRIES", "PAYMENT_WHATSAPP_NUMBER"}
+                 "AFRICA_PAYMENT_COUNTRIES", "PAYMENT_WHATSAPP_NUMBER", "WERO_TRANSFER_NUMBER"}
     functions = {"_regional_plans", "_regional_payment_config", "_canonical_subscription_plans",
                  "_payment_country", "_generate_reference", "subscription_checkout",
                  "_create_wero_subscription_request", "_wero_checkout_details", "pending_wero_payment",
@@ -73,6 +73,9 @@ class WeroTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(config("FR")["enabled"])
                 with self.assertRaises(HTTPException):
                     await self.checkout()
+        self.assertEqual(self.api["PAYMENT_WHATSAPP_NUMBER"], "+49 159 08036954")
+        with patch.dict(os.environ, {"WERO_ALIAS": self.api["PAYMENT_WHATSAPP_NUMBER"]}):
+            self.assertFalse(config("FR")["enabled"])
         with patch.dict(os.environ, {"WERO_ALIAS": "+33123456789"}):
             self.assertFalse(config("FR")["enabled"])
 

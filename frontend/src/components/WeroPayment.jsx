@@ -1,3 +1,4 @@
+import { SUPPORT_DISPLAY } from "@/lib/wero.mjs";
 import { Copy, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -136,8 +137,10 @@ export function WeroInstructions({ i18n, details, amount, reference, declared, c
       <button type="button" aria-label={i18n.t("Copier la référence")} onClick={copyReference} className="rounded-lg border border-slate-200 p-3"><Copy size={18}/></button>
     </div>
     {!declared && <p>{words.note}</p>}
-    <p>{words.attach}</p>
-    {declared && <p className="font-semibold">WhatsApp · <bdi dir="ltr">{details.alias}</bdi></p>}
+    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+      <p className="font-bold text-emerald-900" data-testid="wero-proof-destination">WhatsApp · <bdi dir="ltr">{SUPPORT_DISPLAY}</bdi></p>
+      <p>{words.attach}</p>
+    </div>
     <p className="text-xs leading-5 text-slate-600">{words.safety}</p>
     {error && <p className="text-rose-700" role="alert">{error}</p>}
   </div>;

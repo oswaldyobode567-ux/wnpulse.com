@@ -72,7 +72,7 @@ class PublicReads:
         self.results = {}
         self.tasks = {}
 
-    async def get(self, key, ttl, loader):
+    async def get(self, key, ttl, loader, *, stale_seconds=0):
         entry = self.results.get(key)
         if entry and time.monotonic() < entry[0]:
             return entry[1]
@@ -94,4 +94,7 @@ class PublicReads:
             task = asyncio.create_task(load())
             task.add_done_callback(lambda t: None if t.cancelled() else t.exception())
             self.tasks[key] = task
+        # Only opt-in historical reads may reuse an expired result during refresh.
+        if stale_seconds > 0 and entry and time.monotonic() < entry[0] + stale_seconds:
+            return entry[1]
         return await asyncio.shield(self.tasks[key])

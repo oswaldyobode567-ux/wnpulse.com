@@ -1,0 +1,54 @@
+from datetime import timedelta
+import unittest
+
+from mongomock_motor import AsyncMongoMockClient
+import form_trial
+import football_context as feed
+from scripts.replay_form import replay
+from stats_service import parse_openfootball
+
+
+class FormTrial(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.now = feed.utcnow()
+        self.match = {"id":"1","sport_key":"soccer_epl","home_team":"A","away_team":"B",
+                      "commence_time": (self.now + timedelta(hours=1)).isoformat(),
+                      "bookmakers":[{"key":str(i),"last_update":self.now.isoformat(),"markets":[
+                          {"key":"h2h","outcomes":[{"name":name,"price":price} for name,price in
+                                                  zip(["A","Draw","B"], [2.,3.4,3.8])]}]} for i in range(3)]}
+        row = dict(matches=10, goals_for=16, goals_against=11, last=(self.now-timedelta(days=4)).isoformat())
+        self.doc = {"_id":"1","match":feed.signature(self.match),"form":{
+            "checked_at":self.now.isoformat(), "home":row, "away":row.copy()}}
+
+    async def test_paired(self):
+        db = AsyncMongoMockClient().test
+        await db.football_context.insert_one(self.doc)
+        pair, = await form_trial.collect(db, [self.match], self.now, lambda m: "fixture")
+        for key in ("market","blend","form"):
+            self.assertAlmostEqual(sum(pair["comparison"][key]),1.)
+        evaluation = form_trial.evaluate(pair["comparison"], 2, 1)
+        self.assertAlmostEqual(evaluation["market"],form_trial.brier(pair["comparison"]["market"],0))
+        report = form_trial.summarize([pair,dict(pair,state="resolved",evaluation=evaluation)])
+        self.assertEqual(report["tracked"],2)
+        self.assertEqual(report["all"]["n"],1)
+        self.assertIsNone(report["reported"]["blend"])
+
+    def test_strict_market_and_timing(self):
+        def read():
+            return form_trial.capture(self.match,self.doc,self.now)
+        self.assertTrue(read())
+        self.doc["form"]["away"]["matches"] = 3
+        self.assertFalse(read())
+        self.doc["form"]["away"]["matches"] = 10
+        self.match["bookmakers"][-1]["last_update"] = (self.now-timedelta(days=1)).isoformat()
+        self.assertFalse(read())
+        self.assertFalse(form_trial.capture(self.match,self.doc,self.now+timedelta(days=1)))
+
+    def test_no_same_day_leakage_and_both_openfootball_formats(self):
+        games = [dict(date=f"2024-01-0{i}", team1="A", team2="B", score=[1,0]) for i in range(1,8)]
+        games[-1]["score"] = {"ft":[2,1]}
+        self.assertEqual(len(parse_openfootball({"matches":games},"soccer_epl")),7)
+        self.assertEqual(len(list(replay(games))),1)
+        games[5]["date"] = games[6]["date"]
+        games[5].update(team1="B",team2="A")
+        self.assertFalse(list(replay(games)))

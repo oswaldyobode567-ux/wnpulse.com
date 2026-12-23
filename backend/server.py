@@ -63,6 +63,7 @@ from stats_service import (refresh_real_stats_cache, get_real_stats_map, enrich_
 import stats_service as _optional_stats_service
 from conversion_metrics import first_buyers, JOURNEY_EVENTS, JOURNEY_SOURCES, journey_key, summarize_journeys, record_published_roi, published_roi, football_total_band
 import prediction_engine as _optional_prediction_engine
+import form_trial
 from ranking_evaluation import PROTOCOL as RANKING_PROTOCOL, PRICE_PROTOCOL, comparison_forecast, premier_league_archive_report, summarize as summarize_rankings
 from prediction_engine import (
     analyze_all, analyze_match, top_predictions, build_multi_combos, find_value_bets,
@@ -10323,7 +10324,7 @@ def _regional_payment_config(country=""):
         plans = _regional_plans(country)
         ready = (
             os.environ.get("WERO_PRO_CONFIRMED", "").strip().lower() == "true"
-            and os.environ.get("WERO_ALIAS", "").replace(" ", "") == PAYMENT_WHATSAPP_NUMBER.replace(" ", "")
+            and os.environ.get("WERO_ALIAS", "").replace(" ", "") == WERO_TRANSFER_NUMBER.replace(" ", "")
         )
         return {"country": country, "currency": "EUR", "amount_minor": plans[0]["amount_minor"],
                 "duration_days": 30, "plan_id": "pro", "provider": "manual_wero" if ready else None,
@@ -10339,12 +10340,12 @@ def _regional_payment_config(country=""):
 
 
 async def _create_wero_subscription_request(user, plan, country, payer_name, payer_phone, journey_id):
-    details = {"alias": PAYMENT_WHATSAPP_NUMBER, "service": "WinPulse"}
+    details = {"alias": WERO_TRANSFER_NUMBER, "service": "WinPulse"}
     # A return from a banking app or an interrupted checkout must keep the original reference.
     request = await db.subscription_requests.find_one(
         {"user_id": user["id"], "country": country, "plan_id": plan["id"], "status": "pending",
          "payment_provider": "manual_wero", "amount_minor": plan["amount_minor"],
-         "payment_details.alias": PAYMENT_WHATSAPP_NUMBER,
+         "payment_details.alias": WERO_TRANSFER_NUMBER,
          "created_at": {"$gte": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()}},
         sort=[("created_at", -1)])
     if not request:
@@ -10367,7 +10368,7 @@ async def _create_wero_subscription_request(user, plan, country, payer_name, pay
 
 def _wero_checkout_details(request, plan):
     return {"reference": request["reference"], "plan": plan, "payment_provider": "manual_wero",
-            "payment_details": {"alias": PAYMENT_WHATSAPP_NUMBER, "service": "WinPulse"},
+            "payment_details": {"alias": WERO_TRANSFER_NUMBER, "service": "WinPulse"},
             "declared": bool(request.get("customer_declared_at"))}
 
 
@@ -10378,7 +10379,7 @@ async def pending_wero_payment(country: str, payload: dict = Depends(get_current
         return None
     request = await db.subscription_requests.find_one(
         {"user_id": payload["sub"], "payment_provider": "manual_wero", "country": country,
-         "status": "pending", "payment_details.alias": PAYMENT_WHATSAPP_NUMBER,
+         "status": "pending", "payment_details.alias": WERO_TRANSFER_NUMBER,
          "created_at": {"$gte": (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()}},
         sort=[("created_at", -1)])
     if request:
@@ -10444,7 +10445,8 @@ FEDAPAY_WEBHOOK_TOLERANCE_SECONDS = 300
 
 MOMO_NUMBER = "+229 01 66 28 06 03"
 MOMO_RECIPIENT_NAME = "KOUKPAKI VIANEY"
-PAYMENT_WHATSAPP_NUMBER = "+33 7 67 97 17 52"
+WERO_TRANSFER_NUMBER = "+33 7 67 97 17 52"
+PAYMENT_WHATSAPP_NUMBER = "+49 159 08036954"
 
 
 def _fedapay_base_url() -> str:
@@ -13039,14 +13041,18 @@ async def _personal_combo_snapshot():
 
 
 _history_reads = PublicReads(capacity=4, concurrency=1)
+_HISTORY_SPORTS = ("basketball", "hockey", "baseball", "american_football", "tennis", "volleyball")
 
 
 async def _catalogue_history(matches):
-    key = frozenset((m.get("sport_key"), m.get("home_team"), m.get("away_team")) for m in matches)
+    # Fixture rotation in unrelated leagues must not invalidate team history.
+    key = frozenset((enrichment_sport(m), entity_name(m.get(side), enrichment_sport(m)))
+                    for m in matches if enrichment_sport(m) in _HISTORY_SPORTS
+                    for side in ("home_team", "away_team"))
     async def load():
         return await asyncio.wait_for(_personal_score_history(matches), timeout=20)
     # A slow first read continues in PublicReads after the caller's deadline.
-    return await _history_reads.get(key, 600, load)
+    return await _history_reads.get(key, 600, load, stale_seconds=900)
 
 
 async def _verified_batch(matches, stats):
@@ -13065,7 +13071,7 @@ async def _personal_score_history(matches):
     sports = set()
     for match in matches:
         sport = enrichment_sport(match)
-        if sport in ("basketball", "hockey", "baseball", "american_football", "tennis", "volleyball"):
+        if sport in _HISTORY_SPORTS:
             sports.add(sport)
             keys.update(entity_name(match.get(side), sport) for side in ("home_team", "away_team"))
     keys.discard("")
@@ -13076,7 +13082,7 @@ async def _personal_score_history(matches):
              "conflicting":{"$ne":True}, "date":{"$gte":(now-timedelta(days=180)).isoformat(), "$lt":now.isoformat()}}
     projection = {key:1 for key in ("sport","sport_key","team_keys","home_key","away_key","date",
                   "score_home","score_away","surface","score_observed_at","first_observed_at")}
-    return await db.observed_results.find(query, projection).sort("date",-1).limit(2000).to_list(length=2000)
+    return await db.observed_results.find(query, projection).sort("date",-1).limit(2000).batch_size(2000).to_list(length=2000)
 
 
 @app.get("/api/combos/personalized/options")
@@ -17814,9 +17820,22 @@ def _queue_football_stats_refresh(matches):
     return True
 
 
+_stats_fixtures = PublicReads(capacity=1, concurrency=1)
+
+
+async def _scheduled_stats_fixtures():
+    # The two sports workers only need fixture identities, never entire odds books.
+    async def load():
+        fields = ("id", "sport_key", "commence_time", "home_team", "away_team")
+        doc = await asyncio.wait_for(db.odds_cache.find_one(
+            {"_id": "all_matches"}, {"data." + field: 1 for field in fields}), timeout=20) or {}
+        return [row for row in doc.get("data", []) if _optional_prediction_engine.real_event(row)]
+    return await _stats_fixtures.get("scheduled", 60, load)
+
+
 async def _scheduled_football_stats_refresh():
     try:
-        matches = await asyncio.wait_for(fetch_all_matches(db), timeout=8)
+        matches = await _scheduled_stats_fixtures()
         _queue_football_stats_refresh(matches)
     except Exception as exc:
         logging.getLogger("winpulse.stats_service").warning("football-data.org lancement impossible: %s", type(exc).__name__)
@@ -17848,7 +17867,7 @@ async def _scheduled_apisports_refresh():
     global _apisports_task
     if not os.environ.get("API_SPORTS_KEY", "").strip() or (_apisports_task and not _apisports_task.done()): return
     try:
-        matches = await asyncio.wait_for(fetch_all_matches(db), timeout=8)
+        matches = await _scheduled_stats_fixtures()
         _apisports_task = asyncio.create_task(_apisports_background(list(matches)))
     except Exception as exc:
         logging.getLogger("winpulse.stats_service").warning("API-Sports lancement impossible: %s", type(exc).__name__)
@@ -19509,6 +19528,11 @@ def _queue_ranking_comparison(predictions, matches):
     async def save():
         try:
             rows = await asyncio.to_thread(_ranking_comparison_rows, predictions, matches, captured_at)
+            try:
+                rows.extend(await asyncio.wait_for(
+                    form_trial.collect(db, matches, captured_at, _official_fixture_key), timeout=5))
+            except Exception as exc:
+                logging.getLogger("winpulse.comparison").warning("Form trial deferred: %s", type(exc).__name__)
             now = datetime.now(timezone.utc)
             operations = [UpdateOne({"_id": r["_id"]},
                 {"$setOnInsert": {k: v for k, v in r.items() if k != "_id"}}, upsert=True)
@@ -19536,6 +19560,9 @@ def _model_comparison_outcome(record,score):
     home,away=values.get(record['home_team']),values.get(record['away_team'])
     if home is None or away is None:return None
     pair=record.get('comparison') or {};evaluated={}
+    import form_trial
+    if record.get("protocol") == form_trial.PROTOCOL:
+        return form_trial.evaluate(pair, home, away)
     if (record.get("protocol") == RANKING_PROTOCOL or record.get("protocol") == PRICE_PROTOCOL) and pair.get("challenger") is None:
         baseline = settle_comparison_candidate(pair.get("baseline") or {}, home, away, record["home_team"], record["away_team"])
         return {"baseline": baseline, "challenger": None, "same_selection": False,
@@ -19558,6 +19585,7 @@ async def _settle_model_comparisons():
     rows += await db.model_comparison_forecasts.find({**pending, 'protocol':PRICE_PROTOCOL}).sort('commence_time',1).to_list(length=250)
     rows += await db.model_comparison_forecasts.find({**pending, 'protocol':'paired-football-probability-floor120-20261106'}).sort('commence_time',1).to_list(length=250)
     rows += await db.model_comparison_forecasts.find({**pending, 'protocol':'paired-football-recent-form-20261212'}).sort('commence_time',1).to_list(length=250)
+    rows += await db.model_comparison_forecasts.find({**pending, 'protocol':form_trial.PROTOCOL}).sort('commence_time',1).to_list(length=250)
     if not rows:return
     scores=await db.scores_archive.find({'event_id':{'$in':list({r['match_id'] for r in rows})},'completed':True}).to_list(length=1000)
     # Conflicting final scores are deferred, never resolved arbitrarily.
@@ -19612,6 +19640,26 @@ async def prediction_comparison_status(days:int=30,recent_form:bool=False,payloa
     rows=await db.model_comparison_forecasts.find(query).sort('commence_time',-1).to_list(length=20000)
     return {**_summarize_model_comparisons(rows),'days':days,'total_records':total,
         'truncated':total>len(rows),'publication_mode':os.environ.get('WNPULSE_FOOTBALL_PROBABILITY_MODE','independent_pilot')}
+
+
+@app.get("/api/admin/prediction-comparison/form")
+async def football_form_report(payload: dict = Depends(get_current_user_payload)):
+    await _require_admin(payload)
+    now = datetime.now(timezone.utc)
+    query = {"protocol": form_trial.PROTOCOL, "commence_time": {"$gte": (now-timedelta(days=30)).isoformat()}}
+    rows = await db.model_comparison_forecasts.find(query, {
+        "_id": 0, "state": 1, "evaluation": 1, "comparison.reports": 1
+    }).sort("commence_time", -1).limit(10000).max_time_ms(7000).to_list(length=10000)
+    feed = await db.enrichment_state.find_one({"_id": "football_context_v2"}) or {}
+    active = {"expires_at": {"$gt": now}}
+    fresh, squads = await asyncio.gather(
+        db.football_context.count_documents({**active, "form.checked_at": {"$gt": (now-timedelta(hours=24)).isoformat()}}),
+        db.football_context.count_documents({**active, "$or": [
+            {"squad.checked_at": {"$gt": (now-timedelta(hours=3)).isoformat()}},
+            {"expires_at": {"$gt": now+timedelta(days=1)},
+             "squad.checked_at": {"$gt": (now-timedelta(hours=12)).isoformat()}}]}))
+    return {**form_trial.summarize(rows), "forms": fresh, "squads": squads,
+            "checked_at": feed.get("checked_at"), "paused": bool((feed.get("counts") or {}).get("paused"))}
 
 
 @app.get("/api/admin/prediction-comparison/ranking")

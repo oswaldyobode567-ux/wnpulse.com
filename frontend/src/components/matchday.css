@@ -45,7 +45,11 @@
 @media(max-width:1023px){
   .wp-premium .wp-photo-hero .md-layout{gap:20px}
   .wp-premium .wp-photo-hero .md-copy{display:contents}
-  .wp-premium .wp-photo-hero .md-head{order:-2}
+  .wp-premium .wp-photo-hero .md-head{order:-3}
+  .wp-premium .wp-photo-hero .md-actions{display:contents}
+  .wp-premium .wp-photo-hero .md-primary{order:-2;margin-top:0}
+  .wp-premium .wp-photo-hero .md-actions>div:not(.md-primary),
+  .wp-premium .wp-photo-hero .md-actions>a{margin-top:0}
   .wp-premium .wp-photo-hero .md-preview{order:-1}
   .wp-premium .wp-photo-hero .md-intro{margin:10px 0 0;font-size:14px}
   .wp-premium .wp-photo-hero .md-head h1{font-size:clamp(25px,7vw,36px);line-height:1.1}

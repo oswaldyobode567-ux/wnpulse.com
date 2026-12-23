@@ -426,8 +426,8 @@ html[data-wp-theme='light'] .wp-public-hero::after { background:linear-gradient(
 html[data-wp-theme='light'] .wp-premium [class*='border-white/'] { border-color:#dce3ed; }
 html[data-wp-theme='light'] .wp-premium :where(.hover\:bg-white,.hover\:bg-slate-50,.hover\:bg-neutral-50,.hover\:bg-slate-100):hover { background-color:#edf2f8; }
 @media(max-width:640px) {
- .wp-mobile-header { flex-wrap:wrap; }
- .wp-mobile-header > div:last-child { width:100%; max-width:100%; justify-content:space-between; gap:4px; }
+ .wp-mobile-header { flex-wrap:nowrap; }
+ .wp-mobile-header > div:last-child { max-width:100%; gap:4px; }
  .wp-mobile-header .wp-appearance { min-width:0; }
 }
 

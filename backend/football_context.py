@@ -36,6 +36,8 @@ def identity(row):
 def pair_events(matches, events):
     index = {}
     for event in events:
+        if not isinstance(event, dict):
+            continue
         if (event.get("status") not in ("upcoming", "notstarted") or event.get("replaced_by")
                 or not event.get("id") or not timestamp(event.get("event_date"))
                 or not all(event.get(side + "_team_id") for side in SIDES)
@@ -80,6 +82,8 @@ def squad(payload, event, now):
     if not payload or payload.get("event_id") != event["id"]:
         return None
     updated = timestamp(payload.get("updated_at"))
+    if payload.get("updated_at") and not updated:
+        return None
     if updated and not now - timedelta(hours=48) <= updated <= now + timedelta(minutes=1):
         return None
     sides = payload.get("lineups") or {}
@@ -89,10 +93,12 @@ def squad(payload, event, now):
         team = sides.get(side) or {}
         if team and team.get("team_id") != event[side + "_team_id"]:
             return None
-        starters = {p["id"]: p["name"][:80] for p in team.get("players", [])
-                    if p.get("id") and p.get("name")} if confirmed else {}
+        starters = {p["id"]: p["name"][:80] for p in (team.get("players") or [])
+                    if isinstance(p, dict) and p.get("id") and p.get("name")} if confirmed else {}
         reports = {}
         for player in (payload.get("unavailable_players") or {}).get(side) or []:
+            if not isinstance(player, dict):
+                continue
             status = player.get("status")
             if (player.get("id") and player["id"] not in starters and player.get("name")
                     and status in ("injured", "suspended", "doubtful")):
@@ -115,7 +121,8 @@ async def read_context(db, match):
     if not doc:
         return None
     result = {}
-    for field, hours in (("form", 24), ("squad", 3)):
+    squad_hours = 3 if kickoff - now <= timedelta(days=1) else 12
+    for field, hours in (("form", 24), ("squad", squad_hours)):
         block = doc.get(field) or {}
         at = timestamp(block.get("checked_at"))
         if at and now - timedelta(hours=hours) < at <= now:
@@ -202,44 +209,52 @@ async def refresh(db):
             pairs = list(pair_events(due, events))
             counts.update(events=len(events), paired=len(pairs), due=len(due))
             for match, event in pairs[:14]:
-                kickoff = timestamp(match["commence_time"])
-                checked = utcnow()
-                if min(timestamp(event["event_date"]), kickoff) <= checked:
-                    continue
-                changes = {"match": signature(match), "expires_at": kickoff,
-                           "retry_at": (checked + timedelta(minutes=14 if kickoff - checked <
-                               timedelta(hours=2) else 110 if kickoff - checked < timedelta(days=1) else 480)).isoformat()}
-                previous = docs.get(str(match["id"]), {})
-                clear = set()
-                if previous.get("match") != signature(match):
-                    clear.update(("form", "squad"))
-                raw = await get(f"events/{event['id']}/lineups/")
-                lineup = squad(raw, event, utcnow())
-                if lineup:
-                    changes["squad"] = lineup
-                    counts["reports"] += sum(len(lineup[s]["reports"]) for s in SIDES)
-                    counts["elevens"] += sum(bool(lineup[s]["starters"]) for s in SIDES)
-                elif raw and raw.get("event_id") == event["id"]:
-                    clear.add("squad")
-                forms = {}
-                for side in SIDES:
-                    tid = event[side + "_team_id"]
-                    data = await get(f"teams/{tid}/form/", last=10, date_to=checked.isoformat())
-                    forms[side] = form(data, tid, checked)
-                if all(forms.values()):
-                    changes["form"] = {**forms, "source": "Bzzoiro", "checked_at": checked.isoformat()}
-                    counts["forms"] += 1
-                if utcnow() < min(timestamp(event["event_date"]), kickoff):
-                    update = {"$set": changes}
-                    if clear - changes.keys():
-                        update["$unset"] = {k: "" for k in clear - changes.keys()}
-                    await db.football_context.update_one({"_id": str(match["id"])}, update, upsert=True)
+                try:
+                    await store_match(db, match, event, get, docs, counts)
+                except (KeyError, ValueError, TypeError, AttributeError):
+                    counts["invalid"] += 1
         except FeedPaused:
             counts["paused"] += 1
         finally:
             log.warning("Football form feed %s", dict(counts))
             await db.enrichment_state.update_one({"_id": STATE}, {"$inc": {"cycle": 1}, "$set": {
                 "counts": dict(counts), "checked_at": now.isoformat(), "retry_at": retry.isoformat()}}, upsert=True)
+
+
+async def store_match(db, match, event, get, docs, counts):
+    kickoff = timestamp(match["commence_time"])
+    checked = utcnow()
+    if min(timestamp(event["event_date"]), kickoff) <= checked:
+        return
+    remaining = kickoff - checked
+    minutes = 14 if remaining < timedelta(hours=2) else 110 if remaining < timedelta(days=1) else 480
+    changes = {"match": signature(match), "expires_at": kickoff,
+               "retry_at": (checked + timedelta(minutes=minutes)).isoformat()}
+    previous = docs.get(str(match["id"]), {})
+    clear = set()
+    if previous.get("match") != signature(match):
+        clear.update(("form", "squad"))
+    raw = await get(f"events/{event['id']}/lineups/")
+    lineup = squad(raw, event, utcnow())
+    if lineup:
+        changes["squad"] = lineup
+        counts["reports"] += sum(len(lineup[s]["reports"]) for s in SIDES)
+        counts["elevens"] += sum(bool(lineup[s]["starters"]) for s in SIDES)
+    elif raw and raw.get("event_id") == event["id"]:
+        clear.add("squad")
+    forms = {}
+    for side in SIDES:
+        tid = event[side + "_team_id"]
+        data = await get(f"teams/{tid}/form/", last=10, date_to=checked.isoformat())
+        forms[side] = form(data, tid, checked)
+    if all(forms.values()):
+        changes["form"] = {**forms, "source": "Bzzoiro", "checked_at": checked.isoformat()}
+        counts["forms"] += 1
+    if utcnow() < min(timestamp(event["event_date"]), kickoff):
+        update = {"$set": changes}
+        if clear - changes.keys():
+            update["$unset"] = {k: "" for k in clear - changes.keys()}
+        await db.football_context.update_one({"_id": str(match["id"])}, update, upsert=True)
 
 
 def api_sports_reports(rows, mapping, now):

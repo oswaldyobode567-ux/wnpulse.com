@@ -22,7 +22,7 @@ import {
   Gift,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
-import { usePageLanguage, useLanguage, useExperienceCopy, AppearanceSwitcher } from "@/components/AppLayout";
+import { usePageLanguage, useLanguage, useExperienceCopy, DisplaySettings } from "@/components/AppLayout";
 import { API, relayAvailable } from "@/lib/api";
 
 // Même archive que /track-record ; endpoint inclus dans server.py livré.
@@ -203,6 +203,14 @@ export default function LandingPage() {
   const [livePicks, setLivePicks] = useState([]);
   const [measure, setMeasure] = useState(journeyChoice);
   const [motionPaused, setMotionPaused] = useState(false);
+  const [slideshow, setSlideshow] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 768px) and (prefers-reduced-motion: no-preference)");
+    const update = () => setSlideshow(media.matches && !navigator.connection?.saveData);
+    update();
+    media.addEventListener?.("change",update);
+    return () => media.removeEventListener?.("change",update);
+  }, []);
   const [view,setView] = useState(null);
   const [turn,setTurn] = useState(0);
   const [clock,setClock] = useState(Date.now);
@@ -346,7 +354,7 @@ export default function LandingPage() {
           </Link>
 
           <nav className="ms-auto flex max-w-full flex-wrap min-w-0 items-center gap-1 sm:gap-2">
-            <AppearanceSwitcher />
+            <DisplaySettings />
             <Link to="/resultats" className="hidden lg:inline-flex">
               <Button variant="ghost" size="sm" data-testid="public-trackrecord-link">
                 {t("Historique des résultats")}
@@ -361,9 +369,6 @@ export default function LandingPage() {
                 data-testid="public-blog-link"
               >
                 {t("Blog")}
-                <span className="ms-1.5 rounded bg-orange-500 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white">
-                  {t("Articles")}
-                </span>
               </Button>
             </Link>
 
@@ -400,10 +405,12 @@ export default function LandingPage() {
       </header>
 
       <section className="wp-public-hero wp-editorial-hero wp-photo-hero relative overflow-hidden">
-        <div className="wp-photo-hero-slides" aria-hidden="true" data-paused={motionPaused}>
+        <div className="wp-photo-hero-slides" aria-hidden="true" data-paused={!slideshow || motionPaused}>
           <img src="/wnpulse-stadium-night.webp" alt="" width="1440" height="850" fetchPriority="high" decoding="async" />
+          {slideshow && <>
           <img src="/wnpulse-stadium-crowd.webp" alt="" width="1440" height="850" loading="lazy" decoding="async" />
           <img src="/wnpulse-stadium-aerial.webp" alt="" width="1440" height="850" loading="lazy" decoding="async" />
+          </>}
         </div>
         <div className="wp-photo-hero-shade" aria-hidden="true" />
         <div className="relative mx-auto w-full min-w-0 max-w-7xl px-4 py-12 sm:px-6 sm:py-24 lg:px-8">
@@ -420,8 +427,8 @@ export default function LandingPage() {
               </h1>
               <p className="md-intro">{experienceWords.heroIntro}</p>
               </div>
-              <div>
-              <div className="wp-enter mt-8 flex flex-col sm:flex-row gap-3" style={{ "--wp-delay": "240ms" }}>
+              <div className="md-actions">
+              <div className="wp-enter md-primary mt-8 flex flex-col sm:flex-row gap-3" style={{ "--wp-delay": "240ms" }}>
                 <Button
                   size="lg"
                   className="wp-action group relative h-auto min-h-12 w-full whitespace-normal border-0 px-5 py-3 text-base text-white wp-editorial-button sm:w-auto sm:px-8"
@@ -470,9 +477,9 @@ export default function LandingPage() {
             </div>
           </div>
           <div className="wp-photo-hero-credits mt-6 flex flex-wrap items-center gap-3 text-xs">
-            <button type="button" className="wp-photo-motion-control min-h-11 rounded-lg border border-white/40 px-3" aria-pressed={motionPaused} onClick={() => setMotionPaused(v => !v)}>
+            {slideshow && <button type="button" className="wp-photo-motion-control min-h-11 rounded-lg border border-white/40 px-3" aria-pressed={motionPaused} onClick={() => setMotionPaused(v => !v)}>
               {motionPaused ? t("Relancer le diaporama") : t("Mettre le diaporama en pause")}
-            </button>
+            </button>}
             <span>{t("Photos d’illustration")} · <a href="https://www.pexels.com/photo/28827841/">Siarhei Nester</a> · <a href="https://www.pexels.com/photo/26694125/">Almuntadhar Faris</a> · <a href="https://www.pexels.com/photo/15949234/">Mikkel Kvist</a></span>
           </div>
         </div>
@@ -675,6 +682,12 @@ export default function LandingPage() {
                   <span className="font-heading text-3xl sm:text-4xl font-black tracking-tighter text-white">{p.price}</span>
                   {p.per && <span className="text-sm text-slate-400">{p.per}</span>}
                 </div>
+                {p.highlight && regionalOffer.currency === "EUR" && regionalConfig?.plans?.filter(plan =>
+                  plan.currency === "EUR" && plan.duration_months > 0 && plan.amount_minor > 0).map(plan =>
+                  <div key={plan.id} className="mb-3 flex items-center justify-between border-b border-slate-700 pb-2 text-sm text-slate-200">
+                    <span>{formatNumber(plan.duration_months,{style:"unit",unit:"month",unitDisplay:"long"})}</span>
+                    <strong>{formatNumber(plan.amount_minor/100,{style:"currency",currency:"EUR",minimumFractionDigits:0})}</strong>
+                  </div>)}
                 <ul className="space-y-2.5 mb-6">
                   {p.features.map((f, i) => (
                     <li key={i} className="flex items-start gap-2 text-sm text-slate-200">

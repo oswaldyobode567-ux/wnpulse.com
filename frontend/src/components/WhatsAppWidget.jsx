@@ -284,7 +284,7 @@ const links = [
   ["login", "/forgot-password"],
 ];
 
-export default function WhatsAppWidget() {
+export default function WhatsAppWidget({inline=false}) {
   const { language } = useLanguage();
   const copy = COPY[language] || COPY.fr;
   const [open, setOpen] = useState(false);
@@ -315,8 +315,12 @@ export default function WhatsAppWidget() {
 
   return (
     <>
-      {/* Floating button (always visible) */}
-      {!open && (
+
+      {inline && <button aria-expanded={open} aria-label={copy.open} onClick={()=>setOpen(true)}
+        className="me-auto inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-sm font-semibold text-emerald-800">
+        <MessageCircle className="h-5 w-5" />WhatsApp
+      </button>}
+      {!inline && !open && (
         <button
           onClick={() => setOpen(true)}
           className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] lg:bottom-6 lg:right-6 h-14 w-14 rounded-full bg-[#25D366] hover:bg-[#1ebe5c] grid place-items-center text-white shadow-2xl shadow-emerald-600/40 transition-transform hover:scale-110 active:scale-95 group"

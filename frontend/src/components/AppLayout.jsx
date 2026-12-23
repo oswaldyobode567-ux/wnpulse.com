@@ -1,8 +1,9 @@
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { visitorRegion } from "@/lib/paymentRegion";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState, Fragment, useRef } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
-import { LayoutDashboard, Trophy, Layers, History, CreditCard, LogOut, Zap, Crown, ShieldCheck, Target, TrendingUp, User, Gift, Sparkles, Radio, Menu, X, Bell, BellPlus, Check, CheckCheck, Loader2, CheckCircle2, XCircle, MinusCircle, Search, ArrowUpRight } from "lucide-react";
+import { Globe, LayoutDashboard, Trophy, Layers, History, CreditCard, LogOut, Zap, Crown, ShieldCheck, Target, TrendingUp, User, Gift, Sparkles, Radio, Menu, X, Bell, BellPlus, Check, CheckCheck, Loader2, CheckCircle2, XCircle, MinusCircle, Search, ArrowUpRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -232,6 +233,23 @@ function LanguageFlag({code}){
  if(code==='en')return <svg {...common}><path fill="#012169" d="M0 0h30v20H0z"/><path stroke="#fff" strokeWidth="5" d="m0 0 30 20M30 0 0 20"/><path stroke="#c8102e" strokeWidth="2" d="m0 0 30 20M30 0 0 20"/><path stroke="#fff" strokeWidth="7" d="M15 0v20M0 10h30"/><path stroke="#c8102e" strokeWidth="4" d="M15 0v20M0 10h30"/></svg>;
  return <svg {...common} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18M5 6h14M5 18h14"/></svg>;
 }
+export function DisplaySettings() {
+ const {t,language}=useLanguage();
+ return (
+  <Popover>
+    <PopoverTrigger asChild>
+      <button aria-label={t("Langue de l’interface")} className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl text-sm font-bold hover:bg-slate-100" data-testid="landing-settings">
+        <Globe className="h-4 w-4" /><span className="hidden uppercase sm:inline">{language}</span>
+      </button>
+    </PopoverTrigger>
+    <PopoverContent className="z-[80] grid w-fit gap-2 rounded-2xl bg-white p-3" collisionPadding={10}>
+      <LanguageSwitcher compact />
+      <AppearanceSwitcher />
+    </PopoverContent>
+  </Popover>
+ );
+}
+
 export function LanguageSwitcher({compact=false,dark=false}){
  const {language,setLanguage,t}=useLanguage();const selectId=useId();
  return <div dir="ltr" className={`flex min-w-0 items-center ${compact?'max-w-[145px]':'w-full'}`}>
@@ -529,7 +547,7 @@ function AppLayoutContent({
             <Zap className="h-4 w-4" strokeWidth={2.5} fill="white" />
           </div>
 
-          <span className="font-heading font-extrabold truncate hidden sm:inline">
+          <span className="font-heading font-extrabold truncate hidden min-[372px]:inline">
             WinPulse
           </span>
         </div>
@@ -537,8 +555,8 @@ function AppLayoutContent({
         <div className="flex min-w-0 items-center gap-1 shrink-0">
           <button type="button" onClick={()=>setMoreOpen(v=>!v)} aria-label={experienceWords.account} aria-expanded={moreOpen} data-testid="mobile-more-toggle" className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl text-slate-600 hover:bg-slate-100"><Menu className="h-5 w-5" />{qualityWarningCount>0&&<span className="absolute end-1 top-1 h-2 w-2 rounded-full bg-orange-500" aria-label={t("Admin")} />}</button>
           <ResultNotificationBell />
-          <AppearanceSwitcher /><LanguageSwitcher compact />
-          <Badge className={cn("hidden min-[400px]:inline-flex text-[10px] font-bold", tierLabel.cls)}>
+          <DisplaySettings />
+          <Badge className={cn("hidden min-[540px]:inline-flex text-[10px] font-bold", tierLabel.cls)}>
             {tierLabel.label}
           </Badge>
 

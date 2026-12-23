@@ -1,7 +1,8 @@
+import { usePaymentCountry, EUROPEAN_COUNTRIES } from "@/lib/paymentRegion";
 import { proIntent, destinationAfterAuth } from "@/lib/journey";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Activity, CheckCircle2, Gift, Loader2 } from "lucide-react";
+import { Zap, CheckCircle2, Gift, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -62,6 +63,7 @@ const ADULT_MESSAGES = {
 };
 
 export default function RegisterPage() {
+  const [paymentCountry] = usePaymentCountry();
   const { t: globalTranslate, language } = useLanguage();
   const t = (key) => ADULT_MESSAGES[language]?.[key] || globalTranslate(key);
   const { registerWithWhatsapp } = useAuth();
@@ -122,7 +124,7 @@ export default function RegisterPage() {
       <aside className="relative hidden min-w-0 flex-col justify-between overflow-hidden bg-slate-950 p-12 text-white lg:flex">
         <div className="pointer-events-none absolute inset-0 wp-gradient-hero" />
         <Link to="/" className="relative flex items-center gap-3 text-2xl font-extrabold font-heading">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl wp-gradient-warm"><Activity className="h-6 w-6" /></span>
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl wp-gradient-warm"><Zap className="h-6 w-6" /></span>
           WinPulse
         </Link>
         <div className="relative my-12 max-w-lg">
@@ -141,7 +143,7 @@ export default function RegisterPage() {
       <main className="flex min-w-0 items-center justify-center px-4 py-8 sm:px-6 lg:p-12">
         <div className="w-full min-w-0 max-w-md">
           <Link to="/" className="mb-7 flex items-center justify-center gap-2.5 lg:hidden">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white wp-gradient-warm"><Activity className="h-5 w-5" /></span>
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white wp-gradient-warm"><Zap className="h-5 w-5" /></span>
             <span className="font-heading text-xl font-extrabold text-slate-900">WinPulse</span>
           </Link>
           <Card className="min-w-0 border-neutral-200 p-5 shadow-lg sm:p-8">
@@ -151,7 +153,7 @@ export default function RegisterPage() {
               <p className="mt-2 text-sm leading-relaxed text-slate-500">{t("Crée ton compte pour découvrir WinPulse.")}</p>
             </div>
             <div className="mb-6 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-center lg:hidden">
-              <div><div className="text-xs font-bold">{t("Gratuit")}</div><div className="mt-0.5 text-xs text-slate-500">{t("0 FCFA")}</div></div>
+              <div><div className="text-xs font-bold">{t("Gratuit")}</div><div className="mt-0.5 text-xs text-slate-500">{EUROPEAN_COUNTRIES.includes(paymentCountry) ? "0 €" : paymentCountry ? t("0 FCFA") : "0"}</div></div>
               <div className="border-x border-slate-200"><div className="text-xs font-bold">{t("Sans CB")}</div><div className="mt-0.5 text-xs text-slate-500">{t("Aucun paiement")}</div></div>
               <div><div className="text-xs font-bold">{t("Libre")}</div><div className="mt-0.5 text-xs text-slate-500">{t("Sans engagement")}</div></div>
             </div>

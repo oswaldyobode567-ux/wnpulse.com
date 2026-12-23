@@ -1,3 +1,4 @@
+import FootballContext from "@/components/FootballContext";
 import { fixtureStatus } from "@/lib/fixtureStatus.mjs";
 import { matchStory } from "@/lib/matchStory.mjs";
 import { fanCopy, sportsText } from "@/lib/fanCopy.mjs";
@@ -354,6 +355,7 @@ export default function MatchDetailPage() {
           <Button className="h-auto min-h-11 w-full whitespace-normal bg-orange-600 px-4 py-3 text-white hover:bg-orange-700 sm:w-auto" onClick={()=>{discoveryEvent("upgrade_click", "match_detail");setPayState({isOpen:true,tier:"PRO"});}}>{freeWords.cta}</Button>
         </Card>}
 
+        <FootballContext match={data} data={insights} language={i18n.language} />
         <MatchInsights onInsights={setInsights} key={`${owner}:${matchId}`} match={data} />
         {/* AI Analysis */}
         {i18n.tx(!locked && <Card id="match-analysis" className="scroll-mt-24 bg-white border-slate-200 p-6 mb-6" data-testid="ai-analysis-card">

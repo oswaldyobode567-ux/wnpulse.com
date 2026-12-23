@@ -1189,17 +1189,18 @@ function matchesSearch(match, query) {
   return terms.every(term => text.includes(term));
 }
 
+function hasAvailablePick(match) {
+  const prediction = match?.prediction;
+  if (!prediction || prediction.is_finished || match.is_finished || match.completed) return false;
+  return typeof prediction.has_prediction === "boolean" ? prediction.has_prediction
+    : typeof prediction.pick === "string" && prediction.pick.trim().length > 0;
+}
+
 function getAvailablePickCounts(matches) {
   const picksByMatch = new Map();
   for (const [index, match] of (Array.isArray(matches) ? matches : []).entries()) {
     const prediction = match?.prediction;
-    if (!prediction || prediction.is_finished || match.is_finished || match.completed) continue;
-    // L'API fournit ce booléen avant de masquer le détail des picks Pro.
-    // Sur un ancien serveur, ne compter que les sélections effectivement reçues.
-    const available = typeof prediction.has_prediction === "boolean"
-      ? prediction.has_prediction
-      : typeof prediction.pick === "string" && prediction.pick.trim().length > 0;
-    if (!available) continue;
+    if (!hasAvailablePick(match)) continue;
     const key = String(match.id || prediction.match_id || `match-${index}`);
     const accessible = prediction.locked !== true;
     picksByMatch.set(key, Boolean(picksByMatch.get(key)) || accessible);
@@ -1246,7 +1247,7 @@ export function MatchCataloguePage() {
   const experienceWords = useExperienceCopy();
   useExperienceEvent("catalogue");
   const { user } = useAuth();
-  const { t, formatDate, formatNumber } = useDashboardLanguage();
+  const { language, t, formatDate, formatNumber } = useDashboardLanguage();
   const translationRef = useRef(t);
   translationRef.current = t;
   const navigate = useNavigate();
@@ -1301,7 +1302,7 @@ export function MatchCataloguePage() {
   }, { replace: true });
   const resetFilters = () => setSearchParams(previous => {
     const params = new URLSearchParams(previous);
-    ["q", "sport", "bet", "risk"].forEach(key => params.delete(key));
+    ["q", "sport", "bet", "risk", "picks"].forEach(key => params.delete(key));
     return params;
   }, { replace: true });
   const today = useCalendarDay();
@@ -1369,15 +1370,6 @@ export function MatchCataloguePage() {
       && matchesBetFilter(p.pick, betFilter, p.market_label, p.market_key || p.market)
       && (riskFilter === "all" || p.label === riskFilter))
     , [topPicks, searchQuery, sport, betFilter, riskFilter]);
-  const sportCounts = useMemo(() => {
-    const c = {};
-    matches.forEach(m => {
-      SPORT_TABS.forEach(tab => {       if (tab.key !== "all" && (m.sport_key || "").toLowerCase().includes(tab.key))
-          c[tab.key] = (c[tab.key] || 0) + 1;
-      });
-    });
-    return c;
-  }, [matches]);
   // Compte par niveau de confiance, pour afficher un badge sur chaque
   // bouton de filtre (ex: "🟢 Sûr (12)") — aide a voir d'un coup d'oeil
   // combien de picks sont disponibles dans chaque categorie.
@@ -1395,7 +1387,31 @@ export function MatchCataloguePage() {
   const requestedDate = searchParams.get("date");
   const selectedDate = dates.includes(requestedDate) ? requestedDate : today;
   const dateIndex = dates.indexOf(selectedDate);
-  const visibleMatches = dayGroups.find(([key]) => key === selectedDate)?.[1] || [];
+  const sportCounts = useMemo(() => {
+    const c = {};
+    matches.forEach(m => {
+      if ((localMatchDay(m.commence_time) || "undated") !== selectedDate) return;
+      SPORT_TABS.forEach(tab => {       if (tab.key !== "all" && (m.sport_key || "").toLowerCase().includes(tab.key))
+          c[tab.key] = (c[tab.key] || 0) + 1;
+      });
+    });
+    return c;
+  }, [matches,selectedDate]);
+  const dayMatches = dayGroups.find(([key]) => key === selectedDate)?.[1] || [];
+  const dayPicks = getAvailablePickCounts(dayMatches);
+  const scope = ["any","open"].includes(searchParams.get("picks")) ? searchParams.get("picks") : "all";
+  const setScope = value => setSearchParams(previous => {
+    const params = new URLSearchParams(previous);
+    if (value === "all") params.delete("picks"); else params.set("picks",value);
+    return params;
+  }, {replace:true});
+  const scopeText = ({
+    fr:["Matchs","Avec prono","Accessibles"], en:["Matches","With picks","Unlocked"],
+    es:["Partidos","Con pronóstico","Accesibles"], pt:["Jogos","Com palpites","Acessíveis"],
+    de:["Spiele","Mit Tipps","Freigeschaltet"], ar:["مباريات","مع توقع","متاحة"]
+  })[language] || ["Matches","With picks","Unlocked"];
+  const visibleMatches = scope === "all" ? dayMatches : dayMatches.filter(match =>
+    hasAvailablePick(match) && (scope === "any" || match.prediction.locked !== true));
   const leagueGroups = groupByLeague(visibleMatches);
   const liveFixtures = visibleMatches.flatMap(match => {
     const score = fixtureScore(match, scoresByMatch);
@@ -1409,6 +1425,7 @@ export function MatchCataloguePage() {
   const liveCount = matches.filter(match => isTodayFixtureLive(fixtureScore(match, scoresByMatch))).length;
   const advancedFilterCount = Number(betFilter !== "all") + Number(riskFilter !== "all");
   const activeFilters = [
+    ...(scope !== "all" ? [{key:"picks",label:scopeText[scope==="any"?1:2],clear:()=>setScope("all")}] : []),
     ...(hasSearch ? [{ key: "q", label: searchQuery, clear: () => setSearchQuery("") }] : []),
     ...(sport !== "all" ? [{ key: "sport", label: t(SPORT_TABS.find(tab => tab.key === sport)?.label || sport), clear: () => setSport("all") }] : []),
     ...(betFilter !== "all" ? [{ key: "bet", label: t(BET_FILTERS.find(filter => filter.key === betFilter)?.label || betFilter), clear: () => setBetFilter("all") }] : []),
@@ -1444,6 +1461,14 @@ export function MatchCataloguePage() {
               <ChevronRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
             </button>
           </nav>
+          <div className="grid grid-cols-3 gap-1 border-t border-slate-100 pt-2" data-testid="day-picks">
+            {["all","any","open"].map((key,i) => <button key={key} type="button" aria-pressed={scope===key}
+              onClick={()=>setScope(key)} data-testid={"day-picks-"+key}
+              className={`min-h-11 rounded-xl border p-1 text-xs font-semibold ${scope===key?"border-orange-300 bg-orange-50 text-orange-800":"border-slate-200 text-slate-600"}`}>
+              <strong className="block text-base tabular-nums">{loading?"…":formatNumber([dayMatches.length,dayPicks.total,dayPicks.accessible][i])}</strong>
+              {scopeText[i]}
+            </button>)}
+          </div>
         </div>
         <Card className="min-w-0 rounded-2xl border-orange-100 bg-white p-4 shadow-sm sm:p-5" data-testid="dashboard-search">
           <div className="mb-3">
@@ -1534,7 +1559,7 @@ export function MatchCataloguePage() {
           {loading ? <Skeleton className="h-48 rounded-xl" />
             : visibleMatches.length === 0 ? <div className="rounded-xl border border-dashed bg-white p-6 text-center text-sm text-slate-600" data-testid="dashboard-no-today">{t("Aucun match pour ce filtre")}</div>
               : <div className="space-y-3" data-testid="dashboard-day" data-day={selectedDate}>
-                {leagueGroups.map(([league, leagueMatches]) => <LeagueSection key={`${selectedDate}:${league}`} dayKey={selectedDate} league={league} matches={leagueMatches} isAdmin={isAdmin} isFree={isFree} onUpgrade={() => navigate("/app/abonnement")} showAllMatches compact scoresByMatch={scoresByMatch} />)}
+                {leagueGroups.map(([league, leagueMatches]) => <LeagueSection key={`${selectedDate}:${league}:${scope}`} dayKey={`${selectedDate}:${scope}`} league={league} matches={leagueMatches} isAdmin={isAdmin} isFree={isFree} onUpgrade={() => navigate("/app/abonnement")} showAllMatches compact={scope!=="open" || visibleMatches.length>8} scoresByMatch={scoresByMatch} />)}
               </div>}
 
         </section>

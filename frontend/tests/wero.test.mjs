@@ -8,12 +8,13 @@ const offer = { name: "WinPulse Pro · 6 mois", currency: "EUR", amount_minor: 8
 
 test("Wero proof opens support with only the order reference", () => {
   const url = new URL(weroProofLink(alias, reference, { ...offer, user_email: "private@example.org" }));
-  assert.equal(url.origin + url.pathname, "https://wa.me/33767971752");
+  assert.equal(url.origin + url.pathname, "https://wa.me/4915908036954");
   const message = url.searchParams.get("text");
   assert.equal(message, reference);
 });
 
 test("incomplete or inconsistent Wero instructions never generate a payment link", () => {
+  assert.equal(weroProofLink("+49 159 08036954", reference, offer), null);
   assert.equal(weroProofLink("+33123456789", reference, offer), null);
   assert.equal(weroProofLink(alias, "", offer), null);
   assert.equal(weroProofLink(alias, reference, { ...offer, currency: "XOF" }), null);

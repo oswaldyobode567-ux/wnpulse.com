@@ -163,6 +163,27 @@ class CapacityTests(IsolatedAsyncioTestCase):
         self.assertEqual(len(cache.results),1)
         self.assertEqual(loader.await_count,3)
 
+    async def test_only_opted_in_history_is_served_during_refresh(self):
+        from request_capacity import PublicReads
+        cache = PublicReads()
+        loader = AsyncMock(side_effect=[1, 2, 3])
+        self.assertEqual(await cache.get("history", 0, loader), 1)
+        self.assertEqual(await cache.get("history", 0, loader, stale_seconds=15), 1)
+        await cache.tasks["history"]
+        self.assertEqual(await cache.get("history", 1, loader), 3)
+
+    async def test_sports_workers_share_one_small_fixture_read(self):
+        from request_capacity import PublicReads
+        query = AsyncMock(return_value={"data": [{"id":"a", "sport_key":"soccer_epl"}]})
+        db = SimpleNamespace(odds_cache=SimpleNamespace(find_one=query))
+        with patch.object(server, "db", db), patch.object(server, "_stats_fixtures", PublicReads()):
+            a,b = await asyncio.gather(server._scheduled_stats_fixtures(),server._scheduled_stats_fixtures())
+        self.assertEqual(a,b)
+        self.assertEqual(a[0]["id"],"a")
+        self.assertEqual(query.await_count,1)
+        self.assertNotIn("data.bookmakers",query.await_args.args[1])
+        self.assertIn("data.home_team",query.await_args.args[1])
+
     async def test_discovered_cups_prioritize_italy_without_synthetic_odds(self):
         import odds_service as odds
         client = SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(status_code=200,json=lambda:[

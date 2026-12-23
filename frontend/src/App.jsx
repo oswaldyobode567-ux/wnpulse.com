@@ -182,10 +182,11 @@ function PublicLanguageBar() {
     };
     document.title = "WinPulse — " + (titles[language] || titles.fr);
   }, [language, pathname]);
-  if (pathname === "/app" || pathname.startsWith("/app/")) return null;
+  if (pathname === "/" || pathname === "/app" || pathname.startsWith("/app/")) return null;
   return <div className="border-b border-neutral-200 bg-white px-4 py-2" data-testid="public-language-bar">
     <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-end gap-3">
-      <span className="text-sm font-semibold text-slate-600">{t("Langue de l’interface")}</span>
+      <WhatsAppWidget inline />
+      <span className="hidden text-sm font-semibold text-slate-600 sm:inline">{t("Langue de l’interface")}</span>
       <LanguageSwitcher compact />
     </div>
   </div>;
@@ -222,7 +223,7 @@ class RouteErrorBoundary extends Component {
 function RouteBoundary({children}){const {pathname}=useLocation();const w=useExperienceCopy();return <RouteErrorBoundary route={pathname} words={w}>{children}</RouteErrorBoundary>;}
 
 function LegacyCatalogueRedirect(){const {search,hash}=useLocation();return <Navigate to={{pathname:"/app",search,hash}} replace />;}
-function ContextualWhatsAppWidget(){const {pathname}=useLocation();return pathname==='/'||(pathname.startsWith('/app')&&pathname!=='/app/profil')?null:<WhatsAppWidget/>;}
+function ContextualWhatsAppWidget(){const {pathname}=useLocation();return pathname==='/app/profil'?<WhatsAppWidget/>:null;}
 
 function QualitySignals() {
   const {

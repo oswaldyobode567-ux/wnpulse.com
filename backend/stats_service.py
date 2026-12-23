@@ -1011,7 +1011,8 @@ async def store_observed_results(db,rows):
 def parse_openfootball(data,league):
     rows=[]
     for game in data.get("matches",[]):
-        ft=(game.get("score") or {}).get("ft")
+        score=game.get("score")
+        ft=score.get("ft") if isinstance(score,dict) else score
         day=str(game.get("date") or "")[:10]
         if not isinstance(ft,list) or len(ft)!=2 or not re.fullmatch(r"\d{4}-\d{2}-\d{2}",day):continue
         rows.append(observed_result("football",league,game.get("team1"),game.get("team2"),ft[0],ft[1],day+"T23:59:59+00:00","OpenFootball",precision="day"))

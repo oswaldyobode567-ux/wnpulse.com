@@ -1171,6 +1171,7 @@ function RankingEvaluationPanel() {
   const ui = useAdminText();
   const [report, setReport] = useState(null);
   const [previous, setPrevious] = useState(null);
+  const [formTrial, setFormTrial] = useState(null);
   const [priceRanking, setPriceRanking] = useState(null);
   const [marketCoverage, setMarketCoverage] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -1184,7 +1185,9 @@ function RankingEvaluationPanel() {
       request("/admin/prediction-comparison/status?days=30"),
       request("/admin/predictions/football-market-coverage"),
       request("/admin/prediction-comparison/ranking?days=30&price_first=true"),
-    ]).then(([current, legacy, coverage, price]) => {
+      request("/admin/prediction-comparison/form"),
+    ]).then(([current, legacy, coverage, price, trial]) => {
+      if (!controller.signal.aborted) setFormTrial(trial.status === "fulfilled" ? trial.value : null);
       if (controller.signal.aborted) return;
       setReport(current.status === "fulfilled" ? current.value : null);
       setPrevious(legacy.status === "fulfilled" ? legacy.value : null);
@@ -1209,6 +1212,17 @@ function RankingEvaluationPanel() {
         <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{ui("Football · 30 derniers jours. Les deux choix sont enregistrés avant le coup d’envoi. Le site continue à publier ses pronostics habituels pendant la comparaison.")}</p></div>
       <Button variant="outline" disabled={loading} onClick={() => setRevision(n => n+1)}>{ui("Actualiser")}</Button>
     </div>
+    {formTrial && <section data-testid="form-trial" className="mt-4 rounded-2xl border border-slate-200 p-4 text-sm">
+      <h3 className="font-bold">Forme des équipes · suivi sur 30 jours</h3>
+      <p className="my-2">Bzzoiro · {formTrial.forms} fiches avec forme récente · {formTrial.squads} avec infos sur les effectifs</p>
+      <p className="text-xs text-slate-500">{formTrial.checked_at ? new Date(formTrial.checked_at).toLocaleString("fr-FR") : "Collecte en attente"}{formTrial.paused && " · Collecte en pause"}</p>
+      <p className="mt-3">{formTrial.tracked} matchs suivis · {formTrial.all.n} scores confirmés · {formTrial.reported.n} avec absences signalées</p>
+      {formTrial.all.n > 0 && <div className="my-3 grid gap-2 sm:grid-cols-3">
+        {[["Marché","market"],["Forme","form"],["Marché 80 % + forme 20 %","blend"]].map(([label,key])=>
+          <div className="rounded-xl bg-slate-50 p-3" key={key}>{label}<strong className="block text-lg">{formTrial.all[key].toLocaleString("fr-FR",{minimumFractionDigits:4})}</strong></div>)}
+      </div>}
+      <p className="mt-2 text-xs leading-5 text-slate-600">Score de Brier sur les probabilités de victoire, de nul et de défaite. Plus il est bas, plus les prévisions sont précises. Les trois estimations sont enregistrées avant le coup d’envoi sur les mêmes matchs. Les absences servent au suivi et ne modifient pas les pronostics.</p>
+    </section>}
     {loading ? <p role="status" className="mt-5 text-sm text-slate-600">{ui("Chargement de la comparaison…")}</p>
       : !report ? <p role="alert" className="mt-5 text-sm text-slate-600">{ui("Le rapport est temporairement indisponible.")}</p>
       : <>
@@ -1222,7 +1236,6 @@ function RankingEvaluationPanel() {
           <strong> {number(report.paired_roi_interval.low)} à {number(report.paired_roi_interval.high)} points</strong>
           {" "}sur {number(report.paired_roi_interval.days)} jours. Si l’intervalle recouvre zéro, l’avantage reste incertain.
         </p>}
-        <p className="mt-2 text-sm">{ui("Premier achat confirmé par compte, hors remboursements.")}</p>
         {report.truncated && <p className="mt-3 text-sm text-amber-800">{ui("Le rapport est limité aux 10 000 observations les plus récentes.")}</p>}
         <div className="mt-5 overflow-x-auto">
           <table className="min-w-[39rem] w-full text-left text-sm">
