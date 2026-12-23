@@ -218,7 +218,7 @@ export default function MatchDetailPage() {
   const locked = p.locked || !p.pick;
   const story=matchStory(insights,data,i18n.language);
   const win=marketWinProbability(p);
-  const showMarketBoard = !locked && (isAdmin || p.multi_market?.probabilities?.length>0 ||
+  const showMarketBoard = (!locked || (p.study_only && !p.locked)) && (isAdmin || p.multi_market?.probabilities?.length>0 ||
     p.multi_market?.choices?.length>0 || p.recommendations?.length>0);
   const assisted=["gemini","anthropic","openai"].includes(analysis?.source);
   const model = p.multi_market;

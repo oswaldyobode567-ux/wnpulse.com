@@ -32,7 +32,7 @@ export default function FootballContext({data,match,language}) {
     {form && <div className="p-4 sm:p-5">
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-heading text-lg font-extrabold">{w[0]}</h2>
-        <span className="text-xs text-slate-500">{form.source}</span>
+
       </div>
       <div className="my-3 grid grid-cols-2 gap-3">
         {form.teams.map((team,i)=><div key={i} className="flex min-w-0 flex-col rounded-xl bg-slate-50 p-2.5 sm:p-3">
@@ -64,7 +64,7 @@ export default function FootballContext({data,match,language}) {
     </div>}
     {squad && <div className="border-t border-slate-100 p-4 sm:p-5">
       <h2 className="font-heading text-lg font-extrabold">{w[11]}</h2>
-      <p className="mb-3 text-xs text-slate-500">{squad.source} · {date(squad.checked_at,true)}</p>
+      <p className="mb-3 text-xs text-slate-500">{date(squad.checked_at,true)}</p>
       <div className="grid gap-3 sm:grid-cols-2 sm:gap-6">{sides.map(side=>{
         const team = squad[side];
         return <div key={side} className="min-w-0 break-words text-sm">

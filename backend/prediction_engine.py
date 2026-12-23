@@ -3026,7 +3026,7 @@ def form_score_analysis(match, context, now):
             "outcomes_1x2": [r["estimated_win_probability"] for r in analysis if r["market"] == "h2h"],
             "analysis": analysis, "choices": [], "correlated_selections": True,
             "home_games": data["home"]["matches"], "away_games": data["away"]["matches"],
-            "source": data.get("source"), "checked_at": data["checked_at"],
+            "checked_at": data["checked_at"],
             "performance_improvement_proven": False}
 
 
@@ -3385,6 +3385,47 @@ def _describe_primary_policy(result):
 
 # Independent recent-score scenario model for non-football team sports.
 # Analysis only until prospective evaluation; no change to official selection.
+def _team_context(sport, samples, now):
+    """Second view, independent of price. Keep the published model unchanged."""
+    if sport not in ("basketball", "hockey", "american_football"):
+        return None
+    profiles = {}
+    half_life = 42 if sport == "american_football" else 21
+    for side in ("home", "away"):
+        rows = list(samples[side].values())
+        if len(rows) < 6 or min((now-r[2]).days for r in rows) > half_life:
+            return None
+        weights = [2 ** (-(now-r[2]).total_seconds()/(86400*half_life)) *
+                   (1.25 if r[3] == side else 1.) for r in rows]
+        if sum(weights)**2 / sum(w*w for w in weights) < 4:
+            return None
+        own, against = [{score:sum(w for w,r in zip(weights,rows) if r[idx]==score)/sum(weights)
+                         for score in {r[idx] for r in rows}} for idx in (0,1)]
+        profiles[side] = (own,against,len(rows),sum(r[3]==side for r in rows))
+
+    def mix(a,b):
+        return {k:(a.get(k,0)+b.get(k,0))/2 for k in a.keys()|b.keys()}
+    h,a = profiles["home"],profiles["away"]
+    home,away = mix(h[0],a[1]),mix(a[0],h[1])
+    grid = [(x,y,p*q) for x,p in home.items() for y,q in away.items() if x!=y or sport=="american_football"]
+    if not grid:
+        return None
+    total = sum(v for x,y,v in grid)
+    def quantile(index, fraction):
+        cumulative = 0
+        for row in sorted(grid, key=index):
+            cumulative += row[2]
+            if cumulative >= fraction*total:
+                return index(row)
+    ranges = {}
+    for key,fn in (("total",lambda t:t[0]+t[1]),("margin",lambda t:t[0]-t[1])):
+        ranges[key] = [quantile(fn, q) for q in (.25, .50, .75)]
+    return {"home_games": h[2], "away_games": a[2], "home_venue":h[3], "away_venue":a[3],
+            "half_life_days": half_life, "ranges":ranges,
+            "home_mean":round(sum(x*v for x,y,v in grid)/total,1),
+            "away_mean":round(sum(y*v for x,y,v in grid)/total,1)}
+
+
 def observed_score_market_analysis(match, insights, prediction, now=None):
     from collections import Counter
     from stats_service import enrichment_sport
@@ -3395,6 +3436,7 @@ def observed_score_market_analysis(match, insights, prediction, now=None):
         return None
     if not isinstance(insights,dict) or insights.get("status") != "ready" or insights.get("metric_family") != sport:
         return None
+    samples = {}
     def sample(side):
         found={}
         for row in (insights.get(side) or {}).get("recent") or []:
@@ -3412,6 +3454,7 @@ def observed_score_market_analysis(match, insights, prediction, now=None):
             if not key:continue
             own,other=(int(h),int(a)) if row["venue"]=="home" else (int(a),int(h))
             found[key]=(own,other)
+            samples.setdefault(side,{})[key]=(own,other,date,row["venue"])
         return list(found.values())
     home_rows,away_rows=sample("home"),sample("away")
     if min(len(home_rows),len(away_rows))<6:return None
@@ -3450,6 +3493,7 @@ def observed_score_market_analysis(match, insights, prediction, now=None):
             at=_quote_timestamp_for(match,q)
             if at and 0 <= (now-at).total_seconds() <= 21600 and q.get("best_bookmaker") and q.get("pick_odds",0)>1:
                 choices[key]={**q,"quote_status":"fresh","quote_updated_at":at.isoformat()}
+    context = _team_context(sport, samples, now)
     lines=set(choices)
     # Only full-game score markets; theoretical lines have no synthetic price.
     lines.update(("h2h",team,None,None) for team in (home,away))
@@ -3465,6 +3509,20 @@ def observed_score_market_analysis(match, insights, prediction, now=None):
             lines.update(("team_totals",side,point,team) for side in ("Over","Under"))
         for k in (-2,-1,0,1,2):
             lines.add(("spreads",team,step*k+.5,None))
+    if context:
+        # Pair both sides of each half-point handicap. No invented odds.
+        lines.update(("spreads",away if raw == home else home,-point,None)
+                     for market,raw,point,_ in list(lines)
+                     if market=="spreads" and point is not None and abs(point)%1 == .5)
+        for margin in range(-2,3):
+            point = .5 + margin * step - context["ranges"]["margin"][1]
+            lines.update([("spreads",home,point,None),("spreads",away,-point,None)])
+        for center,team in ((sum([context["home_mean"],context["away_mean"]]),None),
+                            (context["home_mean"],home),(context["away_mean"],away)):
+            market = "team_totals" if team else "totals"
+            for point in (int(center)-.5,int(center)+.5,int(center)+1.5):
+                if point > 0:
+                    lines.update((market,side,point,team) for side in ("Over","Under"))
     analysis=[]
     for market,raw,point,team in sorted(lines,key=str):
         m=_score_market_mass(grid,market,raw,point,team,home,away)
@@ -3486,7 +3544,7 @@ def observed_score_market_analysis(match, insights, prediction, now=None):
         analysis.append(row)
     ranked=prediction.get("recommendations") or []
     return {"version":"team-score-scenarios-20261214","status":"independent_pilot","metric_family":sport,
-        "expected_home_goals":round(expected_home,2),"expected_away_goals":round(expected_away,2),
+        "team_context":context, "expected_home_goals":round(expected_home,2),"expected_away_goals":round(expected_away,2),
         "model_fixtures":len(home_rows)+len(away_rows),"performance_improvement_proven":False,
         "choices":ranked,"analysis":sorted(analysis,key=lambda x:-x["estimated_win_probability"])}
 

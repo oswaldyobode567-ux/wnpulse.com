@@ -122,10 +122,16 @@ function TrackPerformance({ sport }) {
   const [days,setDays] = useState(30); const [dimension,setDimension] = useState("sport_risk");
   const [state,setState] = useState({ data:null, loading:true, error:false }); const [retry,setRetry] = useState(0);
   useEffect(()=>{let active=true;const controller=new AbortController();setState({data:null,loading:true,error:false});
-    api.get("/track-record/analytics",{params:{days,sport},signal:controller.signal,timeout:20000}).then(r=>{
+    let timer;
+    const run = (attempt=0)=>api.get("/track-record/analytics",{params:{days,sport},signal:controller.signal,timeout:20000,publicJournal:true}).then(r=>{
       if(active){if(!r.data || !r.data.summary || !r.data.groups)throw Error("Invalid analytics");setState({data:r.data,loading:false,error:false});}
-    }).catch(()=>{if(active && !controller.signal.aborted)setState({data:null,loading:false,error:true});});
-    return ()=>{active=false;controller.abort();};
+    }).catch(error=>{
+      if(!active || controller.signal.aborted)return;
+      if(attempt<9 && error.response?.status===503) timer=setTimeout(()=>run(attempt+1),5000);
+      else setState({data:null,loading:false,error:true});
+    });
+    run();
+    return ()=>{active=false;controller.abort();clearTimeout(timer);};
   },[days,sport,retry]);
   const groups=Array.isArray(state.data?.groups?.[dimension]) ? state.data.groups[dimension] : [];
   const coverage = state.data?.coverage;

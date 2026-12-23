@@ -13929,6 +13929,13 @@ async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_
         confirmed_result = await db.predictions_history.find_one({"match_id":str(match_id),
             "is_primary_official":True,"result":{"$in":["won","lost","void"]}})
         _annotate_alternative_results(prediction,confirmed_result)
+    # Paid viewers can explore provisional distributions without an official selection.
+    # This flag belongs to the single sheet only and never enters the public ledger.
+    if (paid and not prediction.get("pick") and not archived_entry
+            and not prediction.get("is_live") and not _match_is_finished(match)
+            and (_parse_iso(match.get("commence_time")) or datetime.min.replace(tzinfo=timezone.utc)) > datetime.now(timezone.utc)
+            and (prediction.get("multi_market") or {}).get("team_context")):
+        prediction["study_only"] = True
     manifest = await _discovery_manifest(snapshot) if not paid else {}
     prediction = _discovery_prediction(prediction,manifest,paid=paid)
     if admin and not archived_entry and not prediction.get("locked") and prediction.get("multi_market"):
@@ -13947,7 +13954,7 @@ async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_
         return sheet
     public = _viewer_sheet(sheet)
     model = prediction.get("multi_market")
-    if isinstance(model,dict) and not prediction.get("locked") and prediction.get("pick"):
+    if isinstance(model,dict) and not prediction.get("locked") and (prediction.get("pick") or (paid and prediction.get("study_only"))):
         public["prediction"]["multi_market"]["probabilities"] = _sporting_probabilities(model.get("analysis"))
     return public
 
@@ -14569,6 +14576,8 @@ async def _refresh_track_rows(recent=False):
     cursor = db.predictions_history.find(query, _TRACK_HISTORY_PROJECTION)
     if recent:
         cursor = cursor.sort("commence_time", -1).limit(200)
+    else:
+        cursor = cursor.batch_size(1000)
     rows = await asyncio.wait_for(cursor.to_list(length=200 if recent else None), timeout=30 if recent else 180)
     cache = (time.monotonic(), rows, await asyncio.to_thread(_official_history_rows, rows))
     if recent:
@@ -14628,20 +14637,15 @@ _period_reads = PublicReads(capacity=3, concurrency=2)
 
 
 async def _period_rows(days, cutoff, now):
-    # Avoid warming the full journal for every cold analytics request. UTC dates
-    # are stored as ISO strings with varying offsets, hence the one-day margin.
+    # Share a single history read across all periods. Never use a partial journal.
+    # The costly official deduplication runs once per period across all sports.
     async def load():
         full = _track_rows_cache
-        if full and time.monotonic() - full[0] < 90:
-            rows = full[1]
-        else:
-            query = {"commence_time": {"$gte": (cutoff - timedelta(days=1)).isoformat(),
-                                       "$lt": (now + timedelta(days=1)).isoformat()},
-                     "result": {"$in": ["won", "lost", "void", "pending"]}}
-            fields = {k: 1 for k in _TRACK_HISTORY_PROJECTION
-                      if not k.endswith(("_media", "_logo", "_image_candidates"))}
-            cursor = db.predictions_history.find(query, fields).batch_size(1000)
-            rows = await asyncio.wait_for(cursor.to_list(length=None), timeout=55)
+        if not full or time.monotonic() - full[0] >= 90:
+            task = _track_refresh_task()
+            if not full:
+                full = await asyncio.shield(task)
+        rows = full[1]
         def select():
             return _official_history_rows([r for r in rows if
                 (stamp := _track_datetime(r.get("commence_time"))) and cutoff <= stamp <= now])
@@ -14667,6 +14671,13 @@ async def track_record_analytics(days: int = 30, sport: str = "all"):
         return copy.deepcopy(cached["data"])
     groups = {"sport":{},"market":{},"odds":{},"model":{},"sport_risk":{}}
     overall = {"won":0,"lost":0,"void":0}
+    summary_key = f"verified_summary_v1:{days}:{requested}"
+    if not _track_rows_cache:
+        _track_refresh_task()
+        prior = await _track_read_optional(db.system_meta.find_one({"_id": summary_key}))
+        stamp = _track_datetime(prior.get("to"))
+        if stamp and now-timedelta(minutes=30) < stamp <= now and prior.get("data"):
+            return prior["data"]
     analytics_rows = await _period_rows(days, cutoff, now)
     pending = 0
     football_count = 0
@@ -14733,6 +14744,9 @@ async def track_record_analytics(days: int = 30, sport: str = "all"):
         return report
     payload["audit"] = await asyncio.to_thread(build_audit)
     _track_analytics_cache[cache_key] = {"at":time.monotonic(),"data":copy.deepcopy(payload)}
+    # Fixed set of keys. Store only aggregates, no visitor data or individual predictions.
+    await _track_read_optional(db.system_meta.update_one({"_id": summary_key},
+        {"$set": {"to": now.isoformat(), "data": payload}}, upsert=True))
     return payload
 
 

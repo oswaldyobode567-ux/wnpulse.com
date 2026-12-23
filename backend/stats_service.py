@@ -1301,40 +1301,109 @@ async def harvest_score_archive(db):
     return {"stored":stored,"batch_limit":500}
 
 
-async def refresh_basketball_results(db,matches):
-    if not API_SPORTS_KEY:return {"status":"key_missing"}
-    now=datetime.now(timezone.utc);stored=0
-    pairs={}
-    for match in matches:
-        if enrichment_sport(match)!="basketball":continue
-        pair=frozenset([entity_name(match.get("home_team"),"basketball"),entity_name(match.get("away_team"),"basketball")])
-        pairs.setdefault(pair,set()).add(match.get("sport_key"))
-    if not pairs:return {"stored":0}
-    # Once per finished day; do not poll every viewer or every team.
-    for ago in (1,2):
-        day=(now-timedelta(days=ago)).date().isoformat();key="basketball-games:"+day
-        previous=await db.enrichment_state.find_one({"_id":key}) or {}
-        stamp=_display_date(previous.get("checked_at"))
-        if stamp and now-stamp<timedelta(hours=12):continue
-        data=await enrichment_request(db,"apisports:basketball","/games",{"date":day})
-        if data is None:continue
-        result=[]
-        for game in data.get("response",[]):
-            if (game.get("status") or {}).get("short") not in ("FT","AOT"):continue
-            teams=game.get("teams") or {};h=teams.get("home") or {};a=teams.get("away") or {};scores=game.get("scores") or {}
-            leagues=pairs.get(frozenset([entity_name(h.get("name"),"basketball"),entity_name(a.get("name"),"basketball")]),set())
-            if len(leagues)!=1:continue
-            row=observed_result("basketball",next(iter(leagues)),h.get("name"),a.get("name"),(scores.get("home") or {}).get("total"),(scores.get("away") or {}).get("total"),game.get("date"),"API-Sports",game.get("id"))
-            if row:result.append(row)
-        stored+=await store_observed_results(db,result)
-        await db.enrichment_state.update_one({"_id":key},{"$set":{"checked_at":now.isoformat(),"stored":len(result)}},upsert=True)
-    return {"stored":stored}
+# Exact top-level competitions only. Never infer a league from a shared team name.
+_SCORE_FEEDS = {
+    "basketball": {"nba": "basketball_nba", "euroleague": "basketball_euroleague"},
+    "hockey": {"nhl": "icehockey_nhl"},
+    "american_football": {"nfl": "americanfootball_nfl"},
+}
+
+
+def finished_team_game(game, sport, enabled):
+    """Normalize documented API-Sports /games shapes. Use final totals only."""
+    if not isinstance(game, dict):
+        return None
+    league = game.get("league") or {}
+    code = _as_normalize(league.get("name"))
+    key = _SCORE_FEEDS.get(sport, {}).get(code)
+    country = (game.get("country") or {}).get("code") or league.get("country")
+    if not key or key not in enabled or (code != "euroleague" and country and
+            _as_normalize(country) not in ("us","usa","unitedstates","unitedstatesofamerica")):
+        return None
+    info = game.get("game") if sport == "american_football" else game
+    if not info or not info.get("id"):
+        return None
+    end = (info.get("status") or {}).get("short")
+    if end not in (("FT","AOT","AP") if sport == "hockey" else ("FT","AOT")):
+        return None
+    date = info.get("date")
+    if isinstance(date, dict):
+        stamp = date.get("timestamp")
+        if type(stamp) is int and 0 < stamp < 4102444800:
+            date = datetime.fromtimestamp(stamp,timezone.utc).isoformat()
+        else:
+            date = date.get("date") if "T" in str(date.get("date")) else None
+    if not isinstance(date,str) or "T" not in date:
+        return None
+    at = _display_date(date)
+    if not at:
+        return None
+    teams = game.get("teams") or {}
+    scores = game.get("scores") or {}
+    def value(side):
+        score = scores.get(side)
+        return score.get("total") if isinstance(score, dict) else score
+    row = observed_result(sport, key, (teams.get("home") or {}).get("name"),
+        (teams.get("away") or {}).get("name"), value("home"), value("away"),
+        at.astimezone(timezone.utc).isoformat(), "API-Sports", info["id"])
+    if not row:
+        return None
+    h, a = row["score_home"],row["score_away"]
+    if max(h,a) > {"basketball":250,"hockey":30,"american_football":100}[sport]:
+        return None
+    if (h == a and sport != "american_football") or (h == a == 0):
+        return None
+    return row
+
+
+async def refresh_team_games(db, matches, sport):
+    """Use shared daily caps and rotate prior dates. Never make a request per visitor."""
+    if not API_SPORTS_KEY:
+        return {"status": "key_missing"}
+    now = datetime.now(timezone.utc)
+    enabled = {m.get("sport_key") for m in matches} & set(_SCORE_FEEDS[sport].values())
+    if not enabled:
+        return {"stored":0}
+    # Fetch two prior days plus one unprocessed historical date per run.
+    # NFL has fewer match days. Give priority to Sundays, Mondays, Thursdays and Saturdays.
+    days = [(now - timedelta(days=n)).date() for n in range(1, 86 if sport == "american_football" else 36)]
+    if sport == "american_football":
+        days = [d for d in days if d.weekday() in (0,1,3,4,5,6)]
+    prefix = "team_games_v1:"+sport+":"+",".join(sorted(enabled))+":"
+    keys = [prefix + d.isoformat() for d in days]
+    seen = {d["_id"]: _display_date(d.get("checked_at")) async for d in
+            db.enrichment_state.find({"_id":{"$in":keys}}, {"checked_at":1})}
+    count = calls = 0
+    for day, key in zip(days, keys):
+        age = (now.date()-day).days
+        if seen.get(key) and (age > 2 or now-seen[key] < timedelta(hours=12)):
+            continue
+        if calls >= 3:
+            break
+        calls += 1
+        data = await enrichment_request(db,"apisports:"+sport,"/games",{"date":day.isoformat()})
+        if not data or not isinstance(data.get("response"),list):
+            break
+        rows=[]
+        for game in data["response"]:
+            try:
+                row = finished_team_game(game,sport,enabled)
+                if row and row["date"][:10] == day.isoformat():
+                    rows.append(row)
+            except (ValueError,TypeError,AttributeError,OverflowError):
+                continue
+        count += await store_observed_results(db,rows)
+        await db.enrichment_state.update_one({"_id":key},{"$set":{"checked_at":now.isoformat(),
+            "stored":len(rows)}},upsert=True)
+        if age > 2:
+            break
+    return {"stored":count, "requests":calls}
 
 
 async def enrichment_cycle(db,matches):
     # Each source is isolated; a denial never cancels another source or clears data.
     report={"started_at":datetime.now(timezone.utc).isoformat()}
-    for name,callback in (("archive",lambda:harvest_score_archive(db)),("openfootball",lambda:refresh_openfootball(db,matches)),("basketball",lambda:refresh_basketball_results(db,matches)),("tennis",lambda:refresh_tennis_history(db))):
+    for name,callback in (("archive",lambda:harvest_score_archive(db)),("openfootball",lambda:refresh_openfootball(db,matches)),*((sport, lambda sport=sport: refresh_team_games(db,matches,sport)) for sport in _SCORE_FEEDS),("tennis",lambda:refresh_tennis_history(db))):
         try:report[name]=await asyncio.wait_for(callback(),timeout=120)
         except Exception as exc:report[name]={"status":"unavailable","error_type":type(exc).__name__}
     report["finished_at"]=datetime.now(timezone.utc).isoformat()
@@ -1656,7 +1725,10 @@ async def get_match_insights(db,match):
             context["squad"] = squad
         result["detailed_statistics"] = detail
     if context:
-        result["football_context"] = context
+        result["football_context"] = {
+            k: {key: value for key, value in block.items() if key != "source"}
+            for k, block in context.items() if isinstance(block, dict)
+        }
     return result
 
 

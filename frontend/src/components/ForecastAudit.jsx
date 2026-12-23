@@ -32,13 +32,13 @@ export default function ForecastAudit({revision}) {
     const controller = new AbortController();
     setData(undefined);
     let timer;
-    const load = async (retry=true)=>{
+    const load = async (attempt=0)=>{
       try {
         const {data} = await api.get("/track-record/analytics",{params:{days,sport},timeout:21000,signal:controller.signal,publicJournal:true});
         if (!controller.signal.aborted) setData(data.audit ? data : null);
       } catch(error) {
         if (controller.signal.aborted) return;
-        if (retry && error.response?.status===503) timer=setTimeout(()=>load(false),4000);
+        if (attempt<9 && error.response?.status===503) timer=setTimeout(()=>load(attempt+1),5000);
         else setData(null);
       }
     };

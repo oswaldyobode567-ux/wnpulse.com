@@ -1,3 +1,4 @@
+import TeamScenarios from "./TeamScenarios";
 import { fixtureStatus } from "@/lib/fixtureStatus.mjs";
 import MatchBrief from "./MatchBrief";
 import collegeMarks from "@/lib/collegeMarks.json";
@@ -1055,8 +1056,9 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
   </article>;
   return <AdminShareProvider sharedAcrossMatches isAdmin={Boolean(user?.is_admin)} items={choices.filter(row=>row.selection_available!==false && finiteNumber(row.pick_odds)>1).map(shareItem)}><section className="mb-6 min-w-0 rounded-3xl border border-indigo-100 bg-gradient-to-b from-indigo-50/60 to-white p-4 sm:p-6" data-testid="multi-market-board">
     <h2 className="text-xl font-extrabold tracking-tight text-slate-900">{w.title}</h2>
+    {model?.team_context && <TeamScenarios context={model.team_context} match={match} language={language} study={prediction.study_only} />}
     {model?.status === "form_analysis_only" && <div className="my-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-950" data-testid="form-projections">
-      <strong>WinPulse · {model.source} · {match.home_team} ({model.home_games}) / {match.away_team} ({model.away_games})</strong>
+      <strong>WinPulse · {match.home_team} ({model.home_games}) / {match.away_team} ({model.away_games})</strong>
       <p>{({
         fr:"Estimations expérimentales à partir des buts marqués et encaissés sur les matchs récents, avec avantage du terrain. Les cotes et les absences ne sont pas incluses dans ce calcul.",
         en:"Experimental estimates from goals scored and conceded in recent games, adjusted for home advantage. Odds and absences are excluded.",
@@ -1077,7 +1079,7 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
         ar:"تقديرات أولية مبنية على خمس مباريات كأس لكل فريق، ولا تُستخدم في الترشيحات أو التجميعات."})[language] || "Preliminary estimates · 5 matches per team"}
     </p>}
     {(scorePilot || model?.limited_sample) && <p className="mb-3 text-xs text-amber-800">{fanCopy(language).provisional}</p>}
-    {hasModel && [model.expected_home_goals,model.expected_away_goals].some(Number.isFinite) && model.metric_family !== "tennis" && <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl bg-white p-4 text-xs text-slate-500">{[[scorePilot&&model.metric_family!=="hockey"?t("Points attendus à domicile"):w.homeGoals,model.expected_home_goals],[scorePilot&&model.metric_family!=="hockey"?t("Points attendus à l’extérieur"):w.awayGoals,model.expected_away_goals]].map(([label,value])=><div key={label}><span>{label}</span><bdi className="mt-1 block text-xl font-extrabold text-slate-900">{number(value)}</bdi></div>)}</div>}
+    {hasModel && !model.team_context && [model.expected_home_goals,model.expected_away_goals].some(Number.isFinite) && model.metric_family !== "tennis" && <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl bg-white p-4 text-xs text-slate-500">{[[scorePilot&&model.metric_family!=="hockey"?t("Points attendus à domicile"):w.homeGoals,model.expected_home_goals],[scorePilot&&model.metric_family!=="hockey"?t("Points attendus à l’extérieur"):w.awayGoals,model.expected_away_goals]].map(([label,value])=><div key={label}><span>{label}</span><bdi className="mt-1 block text-xl font-extrabold text-slate-900">{number(value)}</bdi></div>)}</div>}
     <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label={w.title}>{["all",...families].map(key=><button key={key} type="button" aria-pressed={family===key} onClick={()=>setFamily(key)} className={`min-h-11 max-w-full rounded-xl border px-3 py-2 text-sm font-semibold ${family===key ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-200 bg-white text-slate-700"}`}>{key==="all" ? w.all : w.families[key] || key}</button>)}</div>
     <h3 className="mt-5 text-sm font-bold text-slate-700">{preferred && (preferred.analysis_only || preferred.selection_available===false || !(finiteNumber(preferred.pick_odds)>1)) ? w.analysis : w.choices}</h3><div className="mt-3 grid min-w-0 gap-2">{choices.filter(row=>family==="all" || row.market===family).map((row,i)=>renderRow(row,i))}</div>
     {!choices.some(row=>family==="all" || row.market===family) && <p className="mt-3 text-sm text-slate-500">{w.empty}</p>}
