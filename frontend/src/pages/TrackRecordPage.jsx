@@ -91,19 +91,9 @@ function displayPercent(i18n, value) {
   const number = numeric(value);
   return number === null || number < 0 || number > 100 ? "—" : `${displayNumber(i18n, number, 1)} %`;
 }
-const matchRate = {
-  fr:"Matchs avec au moins un bon pronostic", en:"Matches with at least one correct pick",
-  es:"Partidos con al menos un acierto", pt:"Jogos com pelo menos um acerto",
-  de:"Spiele mit mindestens einem richtigen Tipp", ar:"مباريات بتوقع صحيح واحد على الأقل"
-};
-
 const kickoffFormats = new Map();
 function ResultKickoff({ row }) {
   const {language, locale} = useResultsLanguage();
-  const [kickoff, confirmed] = ({
-    fr:["Début","Résultat confirmé"], en:["Start","Result confirmed"], es:["Inicio","Resultado confirmado"],
-    pt:["Início","Resultado confirmado"], de:["Beginn","Ergebnis bestätigt"], ar:["البداية","تأكيد النتيجة"]
-  })[language] || ["Start","Result confirmed"];
   const key = locale || language;
   if (!kickoffFormats.has(key)) kickoffFormats.set(key, new Intl.DateTimeFormat(key, {
     day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit"
@@ -112,23 +102,13 @@ function ResultKickoff({ row }) {
   const start = row.commence_time || row.date;
   const valid = value => typeof value === "string" && /T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) && Number.isFinite(Date.parse(value));
   const known = row.kickoff_time_known !== false && valid(start);
-  const settled = row.reconciled_at;
-  return <div className="grid gap-1 text-xs tabular-nums text-slate-700">
-    <div className="flex flex-wrap items-center gap-x-1.5"><Clock className="h-3.5 w-3.5" aria-hidden="true"/>
-      <span>{kickoff}</span><time data-testid="track-kickoff-time" dateTime={known ? start : undefined}>
-        {known ? format.format(new Date(start)) : /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : "—"}
-      </time>
-    </div>
-    {["won","lost","void"].includes(row.status) && valid(settled) && (!known || Date.parse(settled) >= Date.parse(start)) &&
-      <div className="flex flex-wrap gap-x-1.5 text-slate-500"><span>{confirmed}</span>
-        <time data-testid="track-confirmed-time" dateTime={settled}>{format.format(new Date(settled))}</time>
-      </div>}
-  </div>;
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(start);
+  return <time className="text-xs tabular-nums text-slate-600" data-testid="track-kickoff-time"
+    dateTime={known || dateOnly ? start : undefined}>
+    {known ? format.format(new Date(start)) : dateOnly ? start : "—"}
+  </time>;
 }
 
-function displayDate(i18n, value) {
-  return i18n.formatPattern(value, "DD/MM/YYYY") || "—";
-}
 const ANALYTICS_COPY = {
  fr:["Analyse des performances","Période glissante selon la date du match","7 jours","30 jours","90 jours","Pronostics départagés","Gagnés","Perdus","Remboursés","Taux de réussite","Comparer par","Sport","Marché","Tranche de cote","Version du moteur","Aucune donnée confirmée sur cette période.","Données indisponibles. Réessaie.","Actualiser","Non renseigné","Échantillon","Seuls les pronostics archivés avant le match sont comptés. Les remboursements sont exclus du taux. Les dates absentes sont exclues ; les versions manquantes restent non renseignées. Les anciens et nouveaux moteurs ne sont pas mélangés dans la comparaison par version.","Ces résultats passés ne garantissent pas les résultats futurs.","Chargement…"],
  en:["Performance analysis","Rolling period by match date","7 days","30 days","90 days","Decided picks","Won","Lost","Refunded","Win rate","Compare by","Sport","Market","Odds range","Model version","No confirmed results in this period.","Data unavailable. Try again.","Refresh","Not recorded","Sample","Only picks archived before kickoff are counted. Refunds are excluded from win rate. Missing dates are excluded; missing versions remain unspecified. Versions are compared separately.","Past results do not guarantee future results.","Loading…"],
@@ -315,7 +295,7 @@ export default function TrackRecordPage() {
     <section className="wr-enter mb-4 rounded-2xl border border-slate-200 bg-white p-3 sm:p-5" aria-labelledby="track-heading">
       <h1 id="track-heading" className="font-heading text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">{copy[0]}</h1>
       <dl className="mt-4 grid grid-cols-2 gap-y-3 sm:grid-cols-4" aria-label={copy[0]} data-testid="kpis">
-        <div className="min-w-0 px-2"><dt className="text-xs font-medium text-slate-500">{matchRate[i18n.language] || matchRate.fr}</dt><dd className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 sm:text-2xl" data-testid="track-win-rate">{hasRate ? displayNumber(i18n, rate, 2)+" %" : "—"}</dd></div>
+        <div className="flex min-w-0 items-center px-2"><dt className="sr-only">{copy[1]}</dt><dd className="text-2xl font-extrabold tabular-nums text-slate-900 sm:text-3xl" data-testid="track-win-rate">{hasRate ? displayNumber(i18n, rate, 2)+" %" : "—"}</dd></div>
         {[["won", stats.wins], ["lost", stats.losses], ["void", stats.voids]].map(([key, value]) => <div key={key} className="min-w-0 border-s border-slate-100 px-2"><dt className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><span className={`h-2 w-2 shrink-0 rounded-full ${RESULTS[key].dot}`} />{i18n.t(RESULTS[key].text)}</dt><dd className="mt-1 text-xl font-extrabold tabular-nums text-slate-900 sm:text-2xl">{metric(value)}</dd></div>)}
       </dl>
     </section>
@@ -331,10 +311,9 @@ export default function TrackRecordPage() {
       </header>
       {isAdmin && <div className="px-3 sm:px-5"><AdminShareToolbar /></div>}
       {loading ? <div role="status" aria-label={i18n.t("Chargement…")} className="space-y-3 p-5"><p>{i18n.t("Chargement…")}</p>{[0, 1, 2].map(key => <div key={key} className="h-32 animate-pulse rounded-2xl bg-slate-100" />)}</div> : error ? <div role="alert" className="px-6 py-12 text-center"><XCircle className="mx-auto mb-4 h-9 w-9 text-rose-500" /><h3 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Erreur de chargement")}</h3><p className="mx-auto mt-2 max-w-xl text-base leading-7 text-slate-500">{i18n.t(error)}</p><button type="button" onClick={() => setRefresh(value => value + 1)} className="mt-5 min-h-11 rounded-xl bg-orange-600 px-5 py-3 font-bold text-white">{i18n.t("Réessayer")}</button></div> : !visible.length ? <div className="px-6 py-12 text-center"><History className="mx-auto mb-4 h-9 w-9 text-slate-300" /><h3 className="font-heading text-xl font-bold text-slate-800">{i18n.t((search || status !== "all") ? "Aucun résultat pour ces filtres" : "Aucun résultat disponible.")}</h3><p className="mt-2 text-base text-slate-500">{i18n.t((search || status !== "all") ? "Équipe, championnat, compétition…" : "Les rencontres apparaîtront ici après confirmation de leur résultat.")}</p>{(search || status !== "all") && <button type="button" onClick={resetPageFilters} className="mt-5 min-h-11 rounded-xl border border-slate-200 px-4 py-2 font-semibold">{i18n.t("Réinitialiser les filtres")}</button>}</div> : <>
-        {!desktop ? <div data-testid="results-mobile">{visible.map((row, index) => <div key={row.id || index}>
-          {(index === 0 || displayDate(i18n, row.date) !== displayDate(i18n, visible[index - 1].date)) && <h3 className="border-y border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-600 sm:px-5" data-testid="track-date-separator">{displayDate(i18n, row.date)}</h3>}
-          <ResultCard row={row} />
-        </div>)}</div>
+        {!desktop ? <div data-testid="results-mobile">{visible.map((row, index) =>
+          <ResultCard key={row.id || index} row={row} />
+        )}</div>
         : <div className="overflow-x-auto"><table className="w-full text-start text-sm"><caption className="sr-only">{i18n.t("Le journal des résultats")}</caption><thead className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500"><tr>{["Date", "Rencontre", "Pronostic", "Cote", "Résultat"].map(title => <th scope="col" key={title} className="px-5 py-4 text-start font-bold">{i18n.t(title)}</th>)}</tr></thead><tbody className="divide-y divide-slate-100" data-testid="results-table">{visible.map((row, index) => <tr key={row.id || index} className="hover:bg-slate-50/60"><td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500"><ResultKickoff row={row}/></td><td className="min-w-[230px] max-w-sm px-4 py-3"><p className="break-words text-sm font-bold leading-5 text-slate-900"><ResultEncounter row={row} /></p><p className="mt-1 break-words text-xs leading-5 text-slate-500">{i18n.t(sportName(row.sport))} · {row.league || "—"}</p></td><td className="max-w-xs px-4 py-3"><p className="break-words text-sm font-bold leading-6 text-orange-700">{i18n.bet(row.pick) || "—"}</p><ResultContext row={row} i18n={i18n} isAdmin={isAdmin}/></td><td className="px-4 py-3 font-mono text-base font-extrabold text-slate-900">{displayNumber(i18n, row.odds, 2)}</td><td className="px-4 py-3"><ResultBadge status={row.status} />{row.status!=="pending" && <AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" />}</td></tr>)}</tbody></table></div>}
       </>}
       <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 px-5 py-4"><div aria-live="polite" className="text-sm text-slate-500">{i18n.t("Page {{page}} sur {{total}}", {
