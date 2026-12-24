@@ -166,3 +166,14 @@ class BudgetTests(IsolatedAsyncioTestCase):
             await self.db.scores_cache.update_one({}, {"$set":{"at":time.time()-21601}})
             self.assertEqual(await odds._fetch_odds_api_io_matches(self.db), [])
             prices.assert_not_awaited()
+
+    async def test_health_projection_preserves_status_without_prices(self):
+        cache = {"_id":"all_matches","data":[{"sport_key":"soccer_epl",
+                 "commence_time":(self.now+timedelta(days=1, hours=2)).isoformat(),
+                 "bookmakers":[{"key":"test"}]}],"updated_at":self.now.isoformat(),
+                 "refresh_meta":{"fresh_network_count":1}, "provider_status":{"remaining":50}}
+        await self.db.odds_cache.insert_one(cache)
+        status = await odds.get_odds_cache_status(self.db)
+        expected = odds.summarize_odds_cache(cache)
+        for key in expected.keys() - {"age_seconds"}:
+            self.assertEqual(status[key], expected[key])

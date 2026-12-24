@@ -9728,10 +9728,15 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
         source_cache_updated_at = cache_meta.get("updated_at")
         data = cache_meta.get("data")
         matches = [m for m in data if _optional_prediction_engine.real_event(m)] if isinstance(data, list) else []
-        real_stats, hybrid_models = await asyncio.gather(_football_history_or_empty(matches), _get_hybrid_registry())
+        # Fetch both local histories concurrently. The multisport read can use
+        # the same four-second window without adding another serial wait.
+        priced = [m for m in matches if not m.get("schedule_only")]
+        real_stats, hybrid_models, history = await asyncio.gather(
+            _football_history_or_empty(matches), _get_hybrid_registry(),
+            _observed_history_or_empty(priced, timeout=4))
         real_stats_map = dict(real_stats)
         real_stats_map["__hybrid_models__"] = hybrid_models
-        predictions = await _verified_batch(matches, real_stats_map)
+        predictions = await _verified_batch(matches, real_stats_map, history=history)
         # Keep current market references separate from restored historical alternatives.
         combo_inputs = [{k:p.get(k) for k in ("match_id","sport_key","sport_title","home_team","away_team","commence_time","markets","multi_market","recommendations")}
                         for p in predictions]
@@ -13078,13 +13083,18 @@ async def _catalogue_history(matches):
     return await _history_reads.get(key, 600, load, stale_seconds=900)
 
 
-async def _verified_batch(matches, stats):
-    matches = [m for m in matches if _optional_prediction_engine.real_event(m) and not m.get("schedule_only")]
+async def _observed_history_or_empty(matches, timeout=2):
     try:
-        history = await asyncio.wait_for(_catalogue_history(matches), timeout=2)
+        return await asyncio.wait_for(_catalogue_history(matches), timeout=timeout)
     except Exception as exc:
         logging.getLogger("winpulse.stats").warning("Observed history unavailable (%s)",type(exc).__name__)
-        history = []
+        return []
+
+
+async def _verified_batch(matches, stats, history=None):
+    matches = [m for m in matches if _optional_prediction_engine.real_event(m) and not m.get("schedule_only")]
+    if history is None:
+        history = await _observed_history_or_empty(matches)
     return await _run_analysis(_optional_prediction_engine.verified_predictions, matches, stats, history)
 
 
@@ -18256,7 +18266,13 @@ async def _recover_odds_after_startup():
     try:
         if ENABLE_INTERNAL_SCHEDULER:
             await asyncio.gather(_scheduled_football_stats_refresh(), _scheduled_apisports_refresh())
-        status = await asyncio.wait_for(get_odds_cache_status(db),timeout=12)
+        # Retry only the local metadata read. Never repeat a paid refresh on
+        # timeout, or interpret a database outage as a missing catalogue.
+        try:
+            status = await asyncio.wait_for(get_odds_cache_status(db), timeout=12)
+        except asyncio.TimeoutError:
+            await asyncio.sleep(5)
+            status = await asyncio.wait_for(get_odds_cache_status(db), timeout=12)
         if not status.get("cached") or status.get("hard_stale"):
             await _run_with_scheduler_lease("startup_refresh", _full_refresh_and_track, lease_seconds=900)
     except Exception as exc:

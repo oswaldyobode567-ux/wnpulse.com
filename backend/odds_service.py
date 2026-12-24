@@ -1872,7 +1872,12 @@ async def fetch_all_scores(db, sport_keys: Optional[List[str]]=None, force_refre
 
 
 async def get_odds_cache_status(db) -> Dict:
-    return summarize_odds_cache(await db.odds_cache.find_one({"_id": "all_matches"}))
+    # Health checks and startup need kickoff metadata, not every bookmaker line.
+    fields = ("updated_at", "last_successful_network_refresh_at", "by_sport",
+              "provider_status", "refresh_meta", "data.sport_key", "data.sport_title",
+              "data.commence_time")
+    cache = await db.odds_cache.find_one({"_id": "all_matches"}, {key: 1 for key in fields})
+    return summarize_odds_cache(cache)
 
 
 def summarize_odds_cache(cache) -> Dict:

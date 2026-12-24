@@ -289,3 +289,15 @@ def test_public_estimates_keep_model_values_only():
     assert len(items)==1 and items[0]["estimated_win_probability"]==52.3
     assert items[0]["selection_available"] is False
     assert not set(items[0]).intersection({"bookmakers","selection_context","pick_odds"})
+
+
+class StartupChecks(IsolatedAsyncioTestCase):
+    async def test_startup_retries_only_metadata_and_never_charges_on_db_timeout(self):
+        for result, calls in ((asyncio.TimeoutError(), 0), ({"cached":True}, 0), ({"cached":False}, 1)):
+            with self.subTest(result=result), patch.object(server, "ENABLE_INTERNAL_SCHEDULER", False), \
+                 patch.object(server, "get_odds_cache_status", AsyncMock(side_effect=[asyncio.TimeoutError(), result])) as read, \
+                 patch.object(server, "_run_with_scheduler_lease", AsyncMock()) as run, \
+                 patch.object(server.asyncio, "sleep", AsyncMock()):
+                await server._recover_odds_after_startup()
+                self.assertEqual(read.await_count, 2)
+                self.assertEqual(run.await_count, calls)
