@@ -4,6 +4,7 @@ import { EuropeanDurationOffers, WeroInstructions, periodLabel, weroCopy } from 
 import { SUPPORT_PHONE as WHATSAPP_NUMBER, weroProofLink } from "@/lib/wero.mjs";
 import { useSearchParams } from "react-router-dom";
 import { journeyToken, trackJourney } from "@/lib/journey";
+import { fedapayAdvice } from "@/lib/fedapayMethods.mjs";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { countryOptions, regionalPrice, usePaymentCountry, useRegionalPaymentConfig } from "@/lib/paymentRegion";
@@ -266,7 +267,9 @@ export default function SubscriptionPage() {
           <p className="wp-editorial-muted mt-4 max-w-xl text-base leading-7">{w.proIntro}</p>
           <a className="wp-editorial-link mt-4 inline-flex min-h-11 items-center text-sm font-bold" href="#pro-example">{(winsCopy[i18n.language] || winsCopy.en)[3]} ↓</a>
         </header>
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">{paymentCountryField("subscription-country")}</section>
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">{paymentCountryField("subscription-country")}
+          {!detectingCountry && !countryLoading && !isEurope && paymentConfig?.fedapay_enabled && <NetworkAdvice country={country} language={i18n.language || i18n.locale}/>}
+        </section>
         {weroAvailable && pendingWero && !isCurrent && weroProofLink(pendingWero.payment_details?.alias, pendingWero.reference, pendingWero.plan) &&
           <button type="button" onClick={() => showWero(pendingWero)} data-testid="wero-resume"
             className="w-full rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-start text-sm font-bold text-emerald-900">
@@ -326,7 +329,7 @@ export default function SubscriptionPage() {
                   {periodLabel(offer, i18n.language)} · {i18n.formatNumber(offer.amount_minor / 100, {style: "currency", currency: "EUR"})}
                 </option>)}
               </select>}
-              {!detectingCountry && !countryLoading && paymentConfig?.fedapay_enabled && <NetworkAdvice country={country} language={i18n.language || i18n.locale}/>}
+              {paymentStep === 1 && !detectingCountry && !countryLoading && !isEurope && paymentConfig?.fedapay_enabled && <NetworkAdvice country={country} language={i18n.language || i18n.locale}/>}
               {!isEurope && <div className="my-3"><PaymentHelp i18n={i18n} /></div>}
               {isEurope && paymentStep === 1 && <div className="my-4">{europePaymentNotice}</div>}
               {country && !isEurope && !paymentConfig && <p role="status" className="my-3 text-sm text-slate-600">
@@ -483,15 +486,12 @@ function PaymentReturnStatus({ refreshUser }) {
 }
 
 function NetworkAdvice({country,language}) {
-  const copy = {
-    fr:["En Côte d’Ivoire, des difficultés ont été signalées avec Wave et Orange Money. Privilégie MTN Mobile Money si FedaPay le propose.","Au Sénégal, choisis parmi les moyens affichés par FedaPay, par exemple Wave ou Orange Money si disponibles.","Au Bénin, tu peux privilégier MTN Mobile Money si disponible.","Si ton compte a été débité, contacte le support avec ta référence avant de réessayer."],
-    en:["In Côte d’Ivoire, issues have been reported with Wave and Orange Money. Prefer MTN Mobile Money if offered.","In Senegal, choose an available option such as Wave or Orange Money.","In Benin, consider MTN Mobile Money if offered.","If charged, contact support with your reference before trying again."],
-    es:["En Costa de Marfil se han comunicado problemas con Wave y Orange Money. Usa MTN Mobile Money si está disponible.","En Senegal, elige una opción disponible como Wave u Orange Money.","En Benín, puedes usar MTN Mobile Money si está disponible.","Si ya se realizó el cobro, contacta con soporte con tu referencia antes de reintentar."],
-    pt:["Na Costa do Marfim foram relatadas falhas com Wave e Orange Money. Prefira MTN Mobile Money se disponível.","No Senegal, escolha uma opção disponível como Wave ou Orange Money.","No Benim, pode usar MTN Mobile Money se disponível.","Se houve débito, contacte o suporte com a referência antes de tentar novamente."],
-    de:["In der Elfenbeinküste wurden Probleme mit Wave und Orange Money gemeldet. Nutze möglichst MTN Mobile Money.","Wähle im Senegal eine verfügbare Option wie Wave oder Orange Money.","In Benin kannst du MTN Mobile Money nutzen, falls verfügbar.","Bei erfolgter Abbuchung kontaktiere vor einem erneuten Versuch den Support mit deiner Referenz."],
-    ar:["أُبلغ عن مشاكل مع Wave وOrange Money في ساحل العاج. يُفضّل استخدام MTN Mobile Money إن توفر.","في السنغال اختر وسيلة متاحة مثل Wave أو Orange Money.","في بنين يمكنك استخدام MTN Mobile Money إن توفر.","إذا خُصم المبلغ، تواصل مع الدعم برقم العملية قبل إعادة المحاولة."]
-  };
-  const i=["CI","SN","BJ"].indexOf(country);
-  const words=copy[String(language).split("-")[0]] || copy.fr;
-  return i<0 ? null : <p role="status" className="my-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-5 text-amber-950">{words[i]} <strong>{words[3]}</strong></p>;
+  const advice = fedapayAdvice(country, language);
+  if (!advice) return null;
+  return <div role="status" data-testid="fedapay-network-advice" className="my-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm leading-5 text-emerald-950">
+    {advice.networks && <p>{advice.label} <strong>{advice.networks}</strong></p>}
+    <p>{advice.card}</p>
+    {advice.warning && <p className="mt-2 font-semibold text-amber-900">{advice.warning}</p>}
+    <p className="mt-2 text-xs">{advice.debit}</p>
+  </div>;
 }
