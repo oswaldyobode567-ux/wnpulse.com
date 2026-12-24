@@ -10011,15 +10011,28 @@ async def football_market_coverage(payload: dict = Depends(get_current_user_payl
     now=datetime.now(timezone.utc);day=now.strftime("%Y-%m-%d")
     ids=["apisports:football:"+day,"enrichment:openfootball:"+day]
     try:
-        usage,budget,status=await asyncio.wait_for(asyncio.gather(
+        import secondary_budget
+        usage,budget,secondary_usage,status=await asyncio.wait_for(asyncio.gather(
             db.stats_cache.find({"_id":{"$in":ids}},{"_id":1,"calls":1}).to_list(length=2),
             db.scores_cache.find_one({"_id":"primary_credit_budget_v1:"+now.strftime("%Y-%m")},{"provider_remaining":1,"provider_used":1,"total":1,"categories":1,"initialized":1}),
+            db.scores_cache.find_one({"_id":secondary_budget.KEY}),
             db.enrichment_state.find({"_id":{"$in":["source:openfootball","source:apisports:football","last_cycle"]}},{"_id":1,"status":1,"checked_at":1,"backoff_until":1}).to_list(length=3)
         ),timeout=2.5)
         calls={row["_id"]:row.get("calls") for row in usage}
         report["providers"]=[{"name":"OpenFootball","used":calls.get(ids[1]),"local_limit":30,"unit":"requests/day"},
             {"name":"API-Football","used":calls.get(ids[0]),"local_limit":_as_daily_budget("football"),"unit":"requests/day"},
             {"name":"The Odds API","used":(budget or {}).get("provider_used"),"remaining":(budget or {}).get("provider_remaining"),"unit":"credits/month","categories":(budget or {}).get("categories",{})}]
+        if secondary_usage:
+            stamps = [ts for ts, _ in secondary_usage.get("calls", []) if ts > now.timestamp()-86400]
+            report["providers"].append({
+                "name": "Odds-API.io", "used": len(stamps), "unit": "requests/24h",
+                "local_limit": secondary_budget.TOTAL[1],
+                "categories": {"Dernière heure": sum(t > now.timestamp()-3600 for t in stamps),
+                               "Plafond horaire": secondary_budget.TOTAL[0]}})
+            retry = secondary_usage.get("retry_at", 0)
+            if retry > now.timestamp():
+                status.append({"_id":"source:Odds-API.io", "status":"En pause",
+                               "backoff_until":datetime.fromtimestamp(retry, timezone.utc).isoformat()})
         report["provider_status"]=status
     except Exception:
         report["providers"]=None
@@ -15652,6 +15665,12 @@ async def _refresh_today_football_scores():
     if not _optional_stats_service.API_SPORTS_KEY:
         return
     async def collect():
+        matches = await _scheduled_stats_fixtures()
+        live = await db.scores_cache.find_one({"_id": "live_scores"}, {
+            "data.id": 1, "data.completed": 1, "data.scores": 1, "data._score_fetched_at": 1}) or {}
+        if not _optional_stats_service.needs_football_backup(
+                matches, live.get("data", []), datetime.now(timezone.utc)):
+            return
         rows = await asyncio.wait_for(
             _optional_stats_service.enrichment_request(db, "apisports:football", "/fixtures", {"live": "all"}),
             timeout=15,
@@ -15837,7 +15856,7 @@ async def admin_probe_oaio_odds_simple(event_id: str = "", key: str = Header(def
     if not event_id:
         raise HTTPException(status_code=400, detail="Parametre 'event_id' requis")
     from odds_service import _fetch_odds_api_io_odds
-    result = await _fetch_odds_api_io_odds(event_id)
+    result = await _fetch_odds_api_io_odds(event_id, db)
     return {
         "event_id": event_id,
         "raw_odds_response": result,
@@ -15860,14 +15879,14 @@ async def admin_probe_oaio_event_simple(match_id: str = "", key: str = Header(de
     _require_simple_admin_secret(key)
     if not match_id:
         raise HTTPException(status_code=400, detail="Parametre 'match_id' requis (id numerique, sans 'oaio-')")
-    result = await probe_odds_api_io_event(match_id)
+    result = await probe_odds_api_io_event(match_id, db)
     return result
 
 
 @app.get("/api/admin/probe-oaio-league-simple")
 async def admin_probe_oaio_league_simple(league: str = "denmark-superligaen", sport: str = "football", key: str = Header(default="", alias="X-Admin-Debug-Key")):
     _require_simple_admin_secret(key)
-    result = await probe_odds_api_io_league_sample(league, sport)
+    result = await probe_odds_api_io_league_sample(league, sport, db=db)
     return result
 
 

@@ -188,7 +188,8 @@ class CapacityTests(IsolatedAsyncioTestCase):
         import odds_service as odds
         client = SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(status_code=200,json=lambda:[
             {"slug":s} for s in ["spain-copa-del-rey","italy-supercoppa","italy-supercoppa-outright","virtual-supercup","mma"]])))
-        self.assertEqual(await odds._discover_oaio_leagues(client), ["italy-supercoppa","spain-copa-del-rey"])
+        from mongomock_motor import AsyncMongoMockClient
+        self.assertEqual(await odds._discover_oaio_leagues(client, AsyncMongoMockClient().test), ["italy-supercoppa","spain-copa-del-rey"])
         e=dict(id=14, home="A",away="B",date="2099-12-01T12:00:00Z",league={"name":"Test"},status="pending")
         result=odds._calendar_fixture("italy-supercoppa",e)
         self.assertTrue(result["schedule_only"])
@@ -243,7 +244,7 @@ class CalendarRecovery(IsolatedAsyncioTestCase):
     async def test_no_quota_does_not_skip_league(self):
         import odds_service as odds
         cache = SimpleNamespace(find_one=AsyncMock(return_value={}),update_one=AsyncMock())
-        with patch.object(odds,"ODDS_API_IO_KEY","test"), patch.object(odds,"_reserve_result_request",AsyncMock(return_value=False)), patch.object(odds,"_fetch_odds_api_io_all_events_unfiltered",AsyncMock()) as fetch:
+        with patch.object(odds,"ODDS_API_IO_KEY","test"), patch.object(odds,"_reserve_result_request",AsyncMock(return_value=False)), patch.object(odds.secondary,"get",AsyncMock()) as fetch:
             await odds.fetch_odds_api_io_scores_map(SimpleNamespace(scores_cache=cache))
             fetch.assert_not_called()
             self.assertEqual(cache.update_one.call_args.args[1]["$set"]["checked"],{})
@@ -252,14 +253,14 @@ class CalendarRecovery(IsolatedAsyncioTestCase):
         import odds_service as odds
         from datetime import timedelta
         now = datetime.now(timezone.utc)
-        async def events(slug,sport):
+        async def events(slug,sport,*,db):
             if slug!="russia-khl":return []
             row=dict(id=14,home="A",away="B",league=dict(name="KHL",slug=slug),
                      status="pending",date=(now+timedelta(days=1)).isoformat())
             return [row,dict(row,id=15,status="postponed"),
                     dict(row,id=16,status="settled",scores=dict(home=1,away=0),date=(now-timedelta(days=1)).isoformat())]
         cache=SimpleNamespace(find_one=AsyncMock(return_value={}),update_one=AsyncMock())
-        with patch.object(odds,"ODDS_API_IO_KEY","test"), patch.dict(odds.os.environ,{"ODDS_API_IO_MAX_CALLS":"0"}), patch.object(odds,"_discover_oaio_leagues",AsyncMock(return_value=[])), patch.object(odds,"_oaio_selected_bookmakers",AsyncMock(return_value=[])), patch.object(odds,"_fetch_odds_api_io_all_events_unfiltered",events), patch.object(odds,"_fetch_odds_api_io_odds",AsyncMock()) as fetch:
+        with patch.object(odds,"ODDS_API_IO_KEY","test"), patch.dict(odds.os.environ,{"ODDS_API_IO_MAX_CALLS":"0"}), patch.object(odds,"_discover_oaio_leagues",AsyncMock(return_value=[])), patch.object(odds,"_oaio_selected_bookmakers",AsyncMock(return_value=[])), patch.object(odds,"_fetch_odds_api_io_all_events_unfiltered",events), patch.object(odds,"_secondary_prices",AsyncMock()) as fetch:
             rows=await odds._fetch_odds_api_io_matches(SimpleNamespace(scores_cache=cache))
             fetch.assert_not_called()
             self.assertEqual([r["id"] for r in rows],["oaio-14"])

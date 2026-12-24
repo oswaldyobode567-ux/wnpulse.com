@@ -68,7 +68,11 @@ class FootballQuotesTests(unittest.IsolatedAsyncioTestCase):
         raw = {"id": 1234, "home": self.match["home_team"], "away": self.match["away_team"],
                "date": self.start, "bookmakers": {"Example": [{"name": "ML", "odds": [
                    {"home": "2.3", "away": "3.1", "draw": "3.2"}]}]}}
-        with patch.object(odds, "_fetch_odds_api_io_odds", AsyncMock(return_value=raw)):
-            self.assertTrue(await quotes._retry(self.match, "Example"))
+        candidates = [(self.now, 1, self.match)]
+        with patch.object(odds, "ODDS_API_IO_KEY", "test"), \
+             patch.object(odds, "_oaio_selected_bookmakers", AsyncMock(return_value="Example")), \
+             patch.object(odds.secondary, "get", AsyncMock(return_value=quotes.httpx.Response(200, json=raw))) as get:
+            self.assertTrue((await quotes._retry_batch(self.db, candidates))["oaio-1234"])
             raw["id"] = 4321
-            self.assertFalse(await quotes._retry(self.match, "Example"))
+            get.return_value = quotes.httpx.Response(200, json=raw)
+            self.assertFalse(await quotes._retry_batch(self.db, candidates))

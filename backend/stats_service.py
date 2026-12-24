@@ -874,6 +874,31 @@ def _enrichment_plain(value):
     return html.unescape(re.sub(r"<[^>]*>", "", str(value or ""))).strip()[:300]
 
 
+def football_allowance(limit, now, path, params):
+    """Unlock budget progressively with a two-hour lead for scheduled bursts."""
+    minutes = now.hour * 60 + now.minute
+    priority = path in ("/injuries", "/fixtures/lineups", "/leagues") or (
+        path == "/fixtures" and "date" in params)
+    reserve = 5 if limit >= 20 and not priority else 0
+    return min(limit - reserve, math.ceil(limit * min(1440, minutes + 120) / 1440)
+               + (5 if priority and limit >= 20 else 0))
+
+
+def needs_football_backup(matches, live, now):
+    """Only poll the backup when a scheduled game lacks a fresh primary score."""
+    covered = set()
+    for row in live:
+        if not row.get("id"):
+            continue
+        stamp = _display_date(row.get("_score_fetched_at"))
+        if row.get("completed") or (row.get("scores") and stamp and
+                                    timedelta() <= now - stamp < timedelta(minutes=5)):
+            covered.add(row["id"])
+    return any(str(m.get("sport_key")).startswith("soccer_") and m.get("id") not in covered
+               and (start := _display_date(m.get("commence_time")))
+               and now - timedelta(hours=3) <= start <= now for m in matches)
+
+
 async def enrichment_request(db, provider, path, params=None):
     config = _ENRICHMENT_SOURCES.get(provider)
     if not config or not path.startswith("/") or ".." in path: return None
@@ -885,20 +910,25 @@ async def enrichment_request(db, provider, path, params=None):
         key=os.environ.get("TENNIS_RAPIDAPI_KEY", "").strip()
         if not key: return None
         headers.update({"X-RapidAPI-Key":key,"X-RapidAPI-Host":"tennis-api-atp-wta-itf.p.rapidapi.com"})
-    now=datetime.now(timezone.utc)
-    status_id="source:"+provider
-    state=await db.enrichment_state.find_one({"_id":status_id}) or {}
-    blocked=_display_date(state.get("backoff_until"))
-    if blocked and blocked>now: return None
-    # An access-denied endpoint never disables unrelated endpoints such as teams.
-    capability=await db.enrichment_state.find_one({"_id":status_id+":endpoint:"+hashlib.sha256(path.encode()).hexdigest()}) or {}
-    retry=_display_date(capability.get("retry_at"))
-    if retry and retry>now:return None
-    lock=_enrichment_locks.setdefault(provider,asyncio.Lock())
+    params = params or {}
+    status_id = "source:" + provider
+    lock = _enrichment_locks.setdefault(provider, asyncio.Lock())
     async with lock:
-        wait=max(0,_enrichment_next.get(provider,0)-time.monotonic())
-        if wait:await asyncio.sleep(wait)
-        _enrichment_next[provider]=time.monotonic()+config[2]
+        # A previous queued request may have just set a cooldown.
+        now = datetime.now(timezone.utc)
+        state = await db.enrichment_state.find_one({"_id": status_id}) or {}
+        blocked = _display_date(state.get("backoff_until"))
+        if blocked and blocked > now:
+            return None
+        endpoint_id = status_id + ":endpoint:" + hashlib.sha256(path.encode()).hexdigest()
+        capability = await db.enrichment_state.find_one({"_id": endpoint_id}) or {}
+        retry = _display_date(capability.get("retry_at"))
+        if retry and retry > now:
+            return None
+        wait = max(0, _enrichment_next.get(provider, 0) - time.monotonic())
+        if wait:
+            await asyncio.sleep(wait)
+        now = datetime.now(timezone.utc)
         # Share the same counter as the legacy API-Sports worker.
         day=now.strftime("%Y-%m-%d")
         quota_id=(provider+":"+day) if provider.startswith("apisports:") else "enrichment:"+provider+":"+day
@@ -907,27 +937,37 @@ async def enrichment_request(db, provider, path, params=None):
             capabilities=await db.enrichment_state.find_one({"_id":"capabilities"}) or {}
             verified=(capabilities.get(provider.split(":",1)[1]) or {}).get("daily_limit")
             daily_limit=min(daily_limit,max(0,int(verified)-20)) if isinstance(verified,int) else min(daily_limit,80)
-        if (provider == "apisports:football" and daily_limit >= 20
-                and path not in ("/injuries", "/fixtures/lineups", "/leagues")
-                and not (path == "/fixtures" and "date" in params)):
-            daily_limit -= 5
-        if daily_limit<=0:return None
+        if daily_limit <= 0:
+            return None
+        limit = daily_limit
+        if provider == "apisports:football":
+            limit = football_allowance(daily_limit, now, path, params)
+        conditions = [{"$or": [{"calls": {"$lt": limit}}, {"calls": {"$exists": False}}]}]
+        increments = {"calls": 1}
+        if provider == "apisports:football" and path == "/fixtures" and params.get("live"):
+            live_limit = min(daily_limit // 3, now.hour + 1)
+            if live_limit < 1:
+                return None
+            conditions.append({"$or": [{"live_calls": {"$lt": live_limit}}, {"live_calls": {"$exists": False}}]})
+            increments["live_calls"] = 1
         try:
-            quota=await db.stats_cache.find_one_and_update({"_id":quota_id,"$or":[{"calls":{"$lt":daily_limit}},{"calls":{"$exists":False}}]},
-                {"$inc":{"calls":1},"$setOnInsert":{"day":day,"provider":provider}},upsert=True,return_document=True)
+            quota = await db.stats_cache.find_one_and_update({"_id": quota_id, "$and": conditions},
+                {"$inc": increments, "$setOnInsert": {"day": day, "provider": provider}},
+                upsert=True, return_document=True)
         except DuplicateKeyError:
-            await db.enrichment_state.update_one({"_id":status_id},{"$set":{"status":"local_budget_reached","checked_at":now.isoformat(),"local_daily_limit":daily_limit}},upsert=True)
-            return None
+            quota = None
         if not quota:
-            await db.enrichment_state.update_one({"_id":status_id},{"$set":{"status":"local_budget_reached","checked_at":now.isoformat(),"local_daily_limit":daily_limit}},upsert=True)
+            await db.enrichment_state.update_one({"_id":status_id},{"$set":{"status":"local_budget_paced" if limit < daily_limit or "live_calls" in increments else "local_budget_reached","checked_at":now.isoformat(),"local_daily_limit":daily_limit,"unlocked_calls":limit}},upsert=True)
             return None
+        _enrichment_next[provider] = time.monotonic() + config[2]
         try:
             async with httpx.AsyncClient(timeout=12,follow_redirects=False) as client:
                 response=await client.get(config[0]+path,params=params or {},headers=headers)
             code=response.status_code
             update={"checked_at":now.isoformat(),"http_status":code,"status":"available" if code==200 else "unavailable"}
             if code in (401,429,503):
-                delay=86400 if code==401 else 3600
+                header = response.headers.get("retry-after", "")
+                delay = 86400 if code == 401 else max(60, int(header)) if header.isdigit() else 3600
                 update["backoff_until"]=(now+timedelta(seconds=delay)).isoformat()
             await db.enrichment_state.update_one({"_id":status_id},{"$set":update},upsert=True)
             if code in (403,404):
@@ -938,6 +978,12 @@ async def enrichment_request(db, provider, path, params=None):
             if not isinstance(data,dict):return None
             if data.get("errors"):
                 error_text=json.dumps(data.get("errors"),ensure_ascii=False).lower()
+                if provider.startswith("apisports:") and any(t in error_text for t in
+                        ("rate limit", "request limit", "requests limit", "reached the request")):
+                    delay = (now + timedelta(days=1)).replace(hour=0, minute=0, second=5) if "day" in error_text else now + timedelta(minutes=2)
+                    await db.enrichment_state.update_one({"_id": status_id}, {"$set": {
+                        "status": "rate_limited", "backoff_until": delay.isoformat()}}, upsert=True)
+                    return None
                 restricted="plan_or_season_restricted" if any(t in error_text for t in ("free plan","subscription","season","upgrade")) else "provider_error"
                 await db.enrichment_state.update_one({"_id":status_id},{"$set":{"status":"restricted","restriction":restricted,"checked_at":now.isoformat()}},upsert=True)
                 return None

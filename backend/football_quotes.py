@@ -2,7 +2,6 @@
 import logging
 import math
 import os
-import time
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -95,21 +94,25 @@ async def _fallback(db, match, now):
     return books
 
 
-async def _retry(match, bookmakers):
-    event_id = match["id"][5:]
-    raw = await odds._fetch_odds_api_io_odds(event_id, bookmakers, all_markets=True)
-    if not isinstance(raw, dict):
-        return []
-    if (str(raw.get("id")) != event_id or raw.get("home") != match["home_team"]
-            or raw.get("away") != match["away_team"]
-            or odds._result_dt(raw.get("date")) != odds._result_dt(match["commence_time"])
-            or str(raw.get("status") or "pending").lower() not in ("pending", "scheduled", "notstarted", "upcoming", "not_started")):
-        log.warning("Football quotes %s: event not confirmed", match["id"])
-        return []
-    converted = odds._convert_odds_api_io_event(raw, raw)
-    books = (converted or {}).get("bookmakers", [])
-    log.warning("Football quotes %s: odds-api.io books=%d usable=%d", match["id"], len(raw.get("bookmakers") or {}), len(books))
-    return books
+async def _retry_batch(db, candidates):
+    if not odds.ODDS_API_IO_KEY or int(os.getenv("ODDS_API_IO_MAX_CALLS", "92")) <= 0:
+        return {}
+    events = [{"id": match["id"][5:], "home": match["home_team"], "away": match["away_team"],
+               "date": match["commence_time"]} for _, _, match in candidates]
+    try:
+        async with httpx.AsyncClient(timeout=12) as client:
+            books = await odds._oaio_selected_bookmakers(client, db, purpose="repair")
+            prices = await odds._secondary_prices(db, client, events, books, purpose="repair", all_markets=True)
+    except Exception as exc:
+        log.info("Secondary recovery deferred (%s)", type(exc).__name__)
+        return {}
+    result = {}
+    for event in events:
+        raw = odds._confirmed_prices(event, prices)
+        if raw:
+            converted = odds._convert_odds_api_io_event(raw, raw)
+            result["oaio-" + event["id"]] = (converted or {}).get("bookmakers", [])
+    return result
 
 
 async def recover_football_quotes(db):
@@ -124,14 +127,12 @@ async def recover_football_quotes(db):
             candidates.append((kickoff, index, match))
     if not candidates:
         return []
-    bookmakers = None
-    if odds.ODDS_API_IO_KEY and int(os.getenv("ODDS_API_IO_MAX_CALLS", "92")) > 0 and time.monotonic() >= odds._oaio_odds_blocked_until:
-        async with httpx.AsyncClient(timeout=8) as client:
-            bookmakers = await odds._oaio_selected_bookmakers(client)
+    candidates = sorted(candidates)[:10]
+    prices = await _retry_batch(db, candidates)
     changes, recovered = {}, []
-    for pos, (kickoff, index, match) in enumerate(sorted(candidates)[:3]):
+    for pos, (kickoff, index, match) in enumerate(candidates):
         try:
-            books = await _retry(match, bookmakers) if bookmakers else []
+            books = prices.get(match["id"], [])
             source = "odds-api.io"
             if not books and pos == 0 and stats.API_SPORTS_KEY:
                 books = await _fallback(db, match, now)

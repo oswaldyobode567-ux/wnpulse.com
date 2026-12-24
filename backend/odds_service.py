@@ -31,6 +31,7 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Optional
 
 import httpx
+import secondary_budget as secondary
 from pymongo import UpdateOne
 import logging
 logger = logging.getLogger("winpulse.odds_service")
@@ -664,102 +665,43 @@ async def _check_sport_active(sport_key: str) -> bool:
 
 # ─── Source secondaire : odds-api.io (ligues mineures) ───────────────────────
 #
-# NOTE IMPORTANTE : le schema exact de /v3/odds (structure des bookmakers et
-# marches) n'a pas encore ete verifie avec un exemple reel de reponse. Ce code
-# est ecrit de facon defensive (plusieurs noms de champs essayes, try/except
-# partout) pour ne jamais casser le site si le format ne correspond pas
-# exactement. Si aucun match n'apparait via cette source, il faudra ajuster
-# le mapping des champs ci-dessous avec un exemple reel de /v3/odds.
-
-async def _fetch_odds_api_io_events(league_slug: str, sport: str = "football") -> List[Dict]:
-    """Recupere les evenements a venir pour une ligue donnee via odds-api.io."""
-    if not ODDS_API_IO_KEY:
-        return []
-    url = f"{ODDS_API_IO_BASE}/events"
-    params = {
-        "apiKey": ODDS_API_IO_KEY,
-        "sport": sport,
-        "league": league_slug,
-    }
+async def _fetch_odds_api_io_all_events_unfiltered(league_slug, sport, *, db, purpose="catalogue"):
+    """Share recent events between calendar and settlement. None means unavailable."""
+    if not ODDS_API_IO_KEY or db is None:
+        return None
+    key = "oaio:events:" + sport + ":" + league_slug
+    cache = await db.scores_cache.find_one({"_id": key}) or {}
+    now = time.time()
+    if 0 <= now - cache.get("at", 0) < 90:
+        return cache.get("events")
+    if purpose == "results":
+        # A cached response or provider pause must not spend the separate
+        # settlement allowance. The shared ledger still checks again atomically.
+        window = await db.scores_cache.find_one({"_id": secondary.KEY}) or {}
+        calls = [row for row in window.get("calls", []) if row[0] > now - 86400]
+        if window.get("retry_at", 0) > now or not secondary.available(calls, purpose, now):
+            return None
+        if not await _reserve_result_request(db, datetime.now(timezone.utc), "secondary"):
+            return None
     try:
-        async with httpx.AsyncClient(timeout=15.0) as http:
-            r = await http.get(url, params=params)
-            if r.status_code != 200:
-                logger.warning(f"odds-api.io events [{league_slug}] -> HTTP {r.status_code}: {r.text[:200]}")
-                return []
-            data = r.json()
-            return data if isinstance(data, list) else []
-    except Exception as e:
-        logger.warning(f"odds-api.io events [{league_slug}] -> exception: {e}")
-        return []
-
-
-async def _fetch_odds_api_io_all_events_unfiltered(league_slug: str, sport: str = "football") -> List[Dict]:
-    """Recupere les evenements d'une ligue sans imposer de filtre de statut.
-
-    Important : odds-api.io utilise notamment le statut ``settled`` pour les
-    evenements termines. Le filtre ``status=pending`` de _fetch_odds_api_io_events
-    ne permet donc jamais de recuperer les matchs termines.
-    """
-    if not ODDS_API_IO_KEY:
-        return []
-    url = f"{ODDS_API_IO_BASE}/events"
-    params = {"apiKey": ODDS_API_IO_KEY, "sport": sport, "league": league_slug}
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as http:
-            r = await http.get(url, params=params)
-            if r.status_code != 200:
-                logger.warning(
-                    f"odds-api.io events (non filtre) [{league_slug}] -> "
-                    f"HTTP {r.status_code}: {r.text[:200]}"
-                )
-                return []
-            data = r.json()
-            return data if isinstance(data, list) else []
-    except Exception as e:
-        logger.warning(
-            f"odds-api.io events (non filtre) [{league_slug}] -> exception: {e}"
-        )
-        return []
-
-
-async def _fetch_odds_api_io_finished_events(
-    league_slug: str, sport: str = "football"
-) -> List[Dict]:
-    """Retourne uniquement les evenements termines d'une ligue.
-
-    Le statut reel confirme par la sonde de l'API est ``settled``. Pour les
-    valeurs de statut inconnues, on garde un filet de securite base sur le
-    temps (> 4h) et la presence d'un score.
-    """
-    events = await _fetch_odds_api_io_all_events_unfiltered(league_slug, sport)
-    now = datetime.now(timezone.utc)
-    finished: List[Dict] = []
-
-    for evt in events:
-        status = str(evt.get("status", "")).strip().lower()
-        if status == "settled":
-            finished.append(evt)
-            continue
-        if status == "pending":
-            continue
-
-        try:
-            commence_dt = datetime.fromisoformat(
-                str(evt.get("date", "")).replace("Z", "+00:00")
-            )
-            if commence_dt.tzinfo is None:
-                commence_dt = commence_dt.replace(tzinfo=timezone.utc)
-            scores = evt.get("scores") or {}
-            has_score = (
-                scores.get("home") is not None and scores.get("away") is not None
-            )
-            if (now - commence_dt) > timedelta(hours=4) and has_score:
-                finished.append(evt)
-        except Exception:
-            continue
-
-    return finished
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await secondary.get(db, client, ODDS_API_IO_BASE + "/events",
+                params={"apiKey": ODDS_API_IO_KEY, "sport": sport, "league": league_slug}, purpose=purpose)
+        data = response.json() if response.status_code == 200 else None
+        if isinstance(data, list):
+            # Store only fields used to identify fixtures and confirm scores.
+            fields = ("id", "home", "away", "date", "league", "scores", "status")
+            rows = [{k: e[k] for k in fields if k in e} for e in data if isinstance(e, dict)]
+            if data and not rows:
+                return None
+            await db.scores_cache.update_one({"_id": key},
+                {"$set": {"events": rows, "at": now}}, upsert=True)
+            return rows
+    except secondary.Deferred:
+        pass
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Secondary events unavailable (%s)", type(exc).__name__)
+    return None
 
 
 def _is_african_international_league(slug: str) -> bool:
@@ -818,9 +760,9 @@ def _calendar_fixture(slug, event, sport="football"):
             "schedule_only":True}
 
 
-async def _discover_oaio_leagues(client) -> List[str]:
+async def _discover_oaio_leagues(client, db) -> List[str]:
     try:
-        response = await client.get(f"{ODDS_API_IO_BASE}/leagues",
+        response = await secondary.get(db, client, f"{ODDS_API_IO_BASE}/leagues", purpose="catalogue",
                                     params={"apiKey": ODDS_API_IO_KEY, "sport": "football"})
         if response.status_code != 200:
             logger.warning("odds-api.io football leagues: HTTP %s", response.status_code)
@@ -837,14 +779,20 @@ async def _discover_oaio_leagues(client) -> List[str]:
         cups = sorted((slug for slug in slugs if _cup_priority(slug) < 3),
                       key=lambda slug: (_cup_priority(slug), slug))
         return list(dict.fromkeys(continental + cups[:8]))
+    except secondary.Deferred:
+        return []
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("odds-api.io football leagues unavailable: %s", type(exc).__name__)
         return []
 
 
-async def _oaio_selected_bookmakers(client) -> str:
+async def _oaio_selected_bookmakers(client, db, purpose="catalogue") -> str:
+    key = "oaio:bookmakers"
+    cache = await db.scores_cache.find_one({"_id": key}) or {}
+    if cache.get("names") and 0 <= time.time() - cache.get("at", 0) < 21600:
+        return cache["names"]
     try:
-        response = await client.get(f"{ODDS_API_IO_BASE}/bookmakers/selected",
+        response = await secondary.get(db, client, f"{ODDS_API_IO_BASE}/bookmakers/selected", purpose=purpose,
                                     params={"apiKey": ODDS_API_IO_KEY})
         if response.status_code == 200:
             data = response.json()
@@ -854,41 +802,70 @@ async def _oaio_selected_bookmakers(client) -> str:
                 names = [item.get("name") if isinstance(item, dict) else item for item in data]
                 names = list(dict.fromkeys(name.strip() for name in names if isinstance(name, str) and name.strip()))
                 if names:
-                    return ",".join(names[:30])
+                    names = ",".join(names[:30])
+                    await db.scores_cache.update_one({"_id": key},
+                        {"$set": {"at": time.time(), "names": names}}, upsert=True)
+                    return names
         else:
             logger.warning("odds-api.io selected bookmakers: HTTP %s", response.status_code)
+    except secondary.Deferred:
+        return ""
     except (httpx.HTTPError, ValueError) as exc:
         logger.warning("odds-api.io selected bookmakers unavailable: %s", type(exc).__name__)
     return "Bet365"
 
 
-_oaio_odds_blocked_until = 0.0
-
-
-async def _fetch_odds_api_io_odds(event_id, bookmakers, *, all_markets=False) -> Optional[Dict]:
-    """
-    Recupere les cotes pour un evenement donne via odds-api.io.
-    """
-    global _oaio_odds_blocked_until
-    if not ODDS_API_IO_KEY or time.monotonic() < _oaio_odds_blocked_until:
-        return None
-    url = f"{ODDS_API_IO_BASE}/odds"
-    params = {"apiKey": ODDS_API_IO_KEY, "eventId": event_id, "bookmakers": bookmakers}
+async def _secondary_prices(db, client, events, bookmakers, *, purpose, all_markets=False):
+    """Match by ID, never by position. The multi endpoint can omit events."""
+    ids = {str(evt["id"]) for evt in events}
+    if not bookmakers or not 1 <= len(ids) <= 10 or not all(i.isdigit() for i in ids):
+        return {}
+    multi = len(ids) > 1
+    params = {"apiKey": ODDS_API_IO_KEY, "bookmakers": bookmakers,
+              "eventIds" if multi else "eventId": ",".join(sorted(ids))}
     if not all_markets:
         params["markets"] = "ML,Totals,Goals Over/Under,Both Teams To Score,Draw No Bet"
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as http:
-            r = await http.get(url, params=params)
-            if r.status_code != 200:
-                if r.status_code in (401,403,429):
-                    delay = 86400 if r.status_code in (401,403) else 3600
-                    _oaio_odds_blocked_until = time.monotonic()+delay
-                logger.warning("odds-api.io odds: HTTP %s; unsupported/rate-limited calls paused", r.status_code)
-                return None
-            return r.json()
-    except Exception as exc:
-        logger.warning("odds-api.io odds event %s: %s", event_id, type(exc).__name__)
-        return None
+    path = "/odds/multi" if multi else "/odds"
+    response = await secondary.get(db, client, ODDS_API_IO_BASE + path, params=params, purpose=purpose)
+    if response.status_code != 200:
+        logger.warning("Secondary prices %s HTTP %d", path, response.status_code)
+        return {}
+    payload = response.json()
+    rows = payload if multi else [payload]
+    if not isinstance(rows, list):
+        return {}
+    prices, seen = {}, set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        key = str(row.get("id"))
+        if key in seen:
+            prices.pop(key, None)
+        elif key in ids:
+            prices[key] = row
+        seen.add(key)
+    return prices
+
+
+def _confirmed_prices(event, prices):
+    row = prices.get(str(event["id"]))
+    when = _result_dt(event.get("date"))
+    if (row and when and when > datetime.now(timezone.utc) and _result_dt(row.get("date")) == when
+            and all(row.get(side) == event.get(side) for side in ("home", "away"))
+            and str(row.get("status", "pending")).lower() in
+            {"pending", "scheduled", "notstarted", "upcoming", "not_started"}):
+        return row
+    return None
+
+
+async def _fetch_odds_api_io_odds(event_id, db):
+    async with httpx.AsyncClient(timeout=15) as client:
+        try:
+            rows = await _secondary_prices(db, client, [{"id": event_id}], "Bet365",
+                                           purpose="catalogue", all_markets=True)
+            return rows.get(str(event_id))
+        except (secondary.Deferred, httpx.HTTPError, ValueError):
+            return None
 
 
 # Mapping des noms de marches odds-api.io (confirmes par exemple reel du
@@ -1075,9 +1052,8 @@ async def _fetch_odds_api_io_matches(db=None) -> List[Dict]:
     if not ODDS_API_IO_KEY:
         return []
 
-    # Marge sous un quota courant de 100 appels/heure. Peut être augmenté par
-    # variable d'environnement si le compte dispose d'un quota supérieur.
-    MAX_TOTAL_ODDS_CALLS = int(os.environ.get("ODDS_API_IO_MAX_CALLS", "92"))
+    # Retain the former single-event ceiling, independently of HTTP quotas.
+    event_limit = int(os.environ.get("ODDS_API_IO_MAX_CALLS", "92"))
     today = datetime.now(timezone.utc).date()
     now = datetime.now(timezone.utc)
     horizon = now + timedelta(days=7)
@@ -1105,55 +1081,45 @@ async def _fetch_odds_api_io_matches(db=None) -> List[Dict]:
     league_errors = {}
     finals, conflicts = {}, set()
     async with httpx.AsyncClient(timeout=8.0) as client:
-        discovered_leagues = await _discover_oaio_leagues(client)
-        bookmakers = await _oaio_selected_bookmakers(client)
+        discovered_leagues = await _discover_oaio_leagues(client, db)
+        bookmakers = await _oaio_selected_bookmakers(client, db)
     global _discovered_cups
     if discovered_leagues:
         _discovered_cups = tuple(s for s in discovered_leagues if _cup_priority(s)<3)
     football_leagues = list(dict.fromkeys(discovered_leagues + ODDS_API_IO_LEAGUES))
-    for league_slug in football_leagues:
+    leagues = [(slug, "football") for slug in football_leagues]
+    leagues.extend((slug, "ice-hockey") for slug in ODDS_API_IO_HOCKEY_LEAGUES)
+    leagues.extend((slug, "basketball") for slug in ODDS_API_IO_BASKETBALL_LEAGUES)
+    backup = {}
+    for league_slug, sport in leagues:
         try:
-            events = await _fetch_odds_api_io_all_events_unfiltered(league_slug, sport="football")
-            _collect_finals(events, "football", now, finals, conflicts)
-            for evt in events:
-                if not isinstance(evt,dict):continue
-                event_id = evt.get("id")
-                dt = _event_dt(evt)
-                if not event_id or dt is None:
-                    continue
-                if dt < now or dt > horizon:
-                    continue
-                if str(evt.get("status","")).lower() in ("cancelled","canceled","postponed","settled","finished","ended","completed"):continue
-                marker = ("football", str(event_id))
-                if marker in seen_ids:
-                    continue
-                seen_ids.add(marker)
-                candidates.append((league_slug, evt, "football"))
-        except Exception as exc:
-            league_errors[league_slug] = str(exc)
-
-    # Hockey et basketball suivent exactement la même logique.
-    for league_slug, sport in [
-        *((lg, "ice-hockey") for lg in ODDS_API_IO_HOCKEY_LEAGUES),
-        *((lg, "basketball") for lg in ODDS_API_IO_BASKETBALL_LEAGUES),
-    ]:
-        try:
-            events = await _fetch_odds_api_io_all_events_unfiltered(league_slug, sport=sport)
+            events = await _fetch_odds_api_io_all_events_unfiltered(league_slug, sport, db=db)
+            if events is None:
+                league_errors[league_slug] = "unavailable"
+                # Never reprice or settle on stale input. A successful empty
+                # calendar supersedes old fixtures, including cancellations.
+                cached = await db.scores_cache.find_one({"_id": "oaio:events:" + sport + ":" + league_slug}) or {}
+                at = cached.get("at", 0)
+                if 0 <= time.time() - at < 21600:
+                    for event in cached.get("events", []):
+                        fixture = _calendar_fixture(league_slug, event, sport)
+                        if fixture:
+                            fixture["schedule_cached_at"] = datetime.fromtimestamp(at, timezone.utc).isoformat()
+                            backup[str(event["id"])] = fixture
+                continue
             _collect_finals(events, sport, now, finals, conflicts)
             for evt in events:
-                if not isinstance(evt,dict):continue
-                event_id = evt.get("id")
+                if not isinstance(evt, dict):
+                    continue
+                event_id = str(evt.get("id") or "")
+                if not event_id.isdigit() or event_id in seen_ids:
+                    continue
+                seen_ids.add(event_id)
                 dt = _event_dt(evt)
-                if not event_id or dt is None or dt < now or dt > horizon:
-                    continue
-                if str(evt.get("status","")).lower() in ("cancelled","canceled","postponed","settled","finished","ended","completed"):continue
-                marker = (sport, str(event_id))
-                if marker in seen_ids:
-                    continue
-                seen_ids.add(marker)
-                candidates.append((league_slug, evt, sport))
+                if dt and now < dt <= horizon and _calendar_fixture(league_slug, evt, sport):
+                    candidates.append((league_slug, evt, sport))
         except Exception as exc:
-            league_errors[league_slug] = str(exc)
+            league_errors[league_slug] = type(exc).__name__
 
     try:
         await asyncio.wait_for(_remember_calendar_finals(db,finals,now), timeout=5)
@@ -1171,22 +1137,27 @@ async def _fetch_odds_api_io_matches(db=None) -> List[Dict]:
     calls_used = 0
     converted_ids = set()
 
-    for league_slug, evt, sport in candidates:
-        if calls_used >= MAX_TOTAL_ODDS_CALLS or time.monotonic() < _oaio_odds_blocked_until:
-            break
-        event_id = evt.get("id")
-        try:
-            odds_data = await _fetch_odds_api_io_odds(event_id, bookmakers)
-            calls_used += 1
-            converted = _convert_odds_api_io_event(evt, odds_data, sport=sport)
-            if converted:
-                if sport=="football" and (_cup_priority(league_slug)<3 or league_slug == "saudi-arabia-pro-league"):
-                    converted["sport_key"]="soccer_"+league_slug.replace("-","_")
-                converted_ids.add(str(event_id))
-                out.append(converted)
-        except Exception as exc:
-            calls_used += 1
-            logger.warning("odds-api.io odds event %s -> %s", event_id, exc)
+    # Preserve the configured event ceiling. Ten prices cost one HTTP call.
+    selected = candidates[:max(0, event_limit)] if bookmakers else []
+    async with httpx.AsyncClient(timeout=15) as client:
+        for index in range(0, len(selected), 10):
+            batch = selected[index:index+10]
+            try:
+                prices = await _secondary_prices(db, client, [item[1] for item in batch],
+                                                 bookmakers, purpose="catalogue")
+                calls_used += 1
+            except secondary.Deferred:
+                break
+            except (httpx.HTTPError, ValueError) as exc:
+                logger.warning("Secondary price batch unavailable (%s)", type(exc).__name__)
+                break
+            for league_slug, evt, sport in batch:
+                converted = _convert_odds_api_io_event(evt, _confirmed_prices(evt, prices), sport=sport)
+                if converted:
+                    if sport == "football" and (_cup_priority(league_slug)<3 or league_slug == "saudi-arabia-pro-league"):
+                        converted["sport_key"] = "soccer_"+league_slug.replace("-","_")
+                    converted_ids.add(str(evt["id"]))
+                    out.append(converted)
 
     for slug, event, sport in candidates:
         if str(event["id"]) not in converted_ids:
@@ -1194,6 +1165,7 @@ async def _fetch_odds_api_io_matches(db=None) -> List[Dict]:
             if fixture:
                 out.append(fixture)
 
+    out.extend(fixture for key, fixture in backup.items() if key not in seen_ids)
     logger.warning(
         "odds-api.io : %s événement(s) candidats, %s appel(s) /odds, "
         "%s avec cotes, %s calendrier seul, %s scores finaux, %s erreurs de ligue",
@@ -1355,7 +1327,7 @@ async def _force_fetch_and_cache(db) -> List[Dict]:
         secondary_matches = await _fetch_odds_api_io_matches(db)
         logger.warning("odds-api.io : %s match(s) recupere(s) au total", len(secondary_matches))
         if secondary_matches:
-            secondary_fresh_count = len(secondary_matches)
+            secondary_fresh_count = sum(not m.get("schedule_cached_at") for m in secondary_matches)
             matches = _merge_events(matches, secondary_matches)
     except Exception as exc:
         logger.warning("odds-api.io : echec global -> %s", exc)
@@ -1373,6 +1345,9 @@ async def _force_fetch_and_cache(db) -> List[Dict]:
             matches = _merge_events(matches, preserved)
 
     # En production, ne jamais remplacer une panne fournisseur par de faux matchs.
+    if not primary_fresh_count and not secondary_fresh_count and previous_matches:
+        logger.warning("All feeds unavailable, preserving original cache timestamps")
+        return previous_matches
     if not matches:
         if previous_matches:
             logger.error("Refresh sans données : conservation intégrale du cache précédent")
@@ -1538,33 +1513,34 @@ async def fetch_live_scores(db) -> List[Dict]:
         raise LiveScoresProviderError("provider_not_configured")
 
     now = datetime.now(timezone.utc)
-    odds_cache = await db.odds_cache.find_one({"_id": "all_matches"})
-    old = await db.scores_cache.find_one({"_id": "live_scores"})
+    odds_cache = await db.odds_cache.find_one({"_id": "all_matches"},
+        {"data.id": 1, "data.sport_key": 1, "data.commence_time": 1, "data.completed": 1})
+    old = await db.scores_cache.find_one({"_id": "live_scores"}) or {}
     catalogue = (odds_cache or {}).get("data", [])
-    old_rows = (old or {}).get("data", [])
+    old_rows = old.get("data", [])
     sports = ("soccer_", "basketball_", "tennis_", "icehockey_", "baseball_", "volleyball_", "americanfootball_")
 
     def competition(row):
         key = row.get("sport_key") if isinstance(row, dict) else None
-        return key if isinstance(key, str) and key.startswith(sports) else None
+        # The secondary provider's internal league labels are not primary API keys.
+        if not isinstance(key, str) or not key.startswith(sports) or str(row.get("id")).startswith("oaio-"):
+            return None
+        return key
 
     def around_kickoff(row):
-        try:
-            kickoff = datetime.fromisoformat(str(row.get("commence_time", "")).replace("Z", "+00:00"))
-            return now - timedelta(hours=6) <= kickoff <= now + timedelta(minutes=5)
-        except (ValueError, TypeError):
-            return False
+        kickoff = _result_dt(row.get("commence_time"))
+        return kickoff and now - timedelta(hours=6) <= kickoff <= now + timedelta(minutes=5)
 
-    # Prioritize contests already reported live so we also collect their finals.
+    finished = {r["id"] for r in old_rows if isinstance(r, dict) and r.get("completed") and r.get("id")}
     in_play = list(dict.fromkeys(
         key for row in old_rows if (key := competition(row))
         and row.get("scores") and not row.get("completed") and around_kickoff(row)
     ))
     expected = list(dict.fromkeys(
-        key for row in catalogue if (key := competition(row)) and around_kickoff(row)
+        key for row in catalogue if (key := competition(row)) and key not in in_play
+        and not row.get("completed") and row.get("id") not in finished and around_kickoff(row)
     ))
-    expected = [key for key in expected if key not in in_play]
-    idle = list(dict.fromkeys(competition(row) for row in catalogue if competition(row)))
+    idle = list(dict.fromkeys(key for row in catalogue if (key := competition(row))))
     if not idle:
         try:
             idle = await asyncio.wait_for(_discover_active_sport_keys(), timeout=5)
@@ -1578,8 +1554,21 @@ async def fetch_live_scores(db) -> List[Dict]:
         offset = int(now.timestamp() // 120) % len(keys)
         return keys[offset:] + keys[:offset]
 
-    # Keep some discovery coverage for fixtures missing from the odds catalogue.
-    keys = rotate(in_play) + rotate(expected) + rotate(idle)[:2]
+    keys = rotate(in_play) + rotate(expected)
+    # One low-cost discovery probe per six quiet minutes or half-hour of play.
+    last_probe = _result_dt(old.get("discovery_at"))
+    probe = None
+    if idle and (not last_probe or now - last_probe >= timedelta(minutes=30 if keys else 6)):
+        probe = idle[(idle.index(old["discovery_key"]) + 1) % len(idle)] if old.get("discovery_key") in idle else idle[0]
+        keys.append(probe)
+    if not keys:
+        return old_rows  # Never advance freshness without a provider response.
+    # /scores costs one credit for live games, two with completed history.
+    # Ask for finals on first contact, then at most once per six minutes per
+    # active competition. A failed request never moves that competition's clock.
+    history = {key: value for key, value in (old.get("history_at") or {}).items()
+               if (stamp := _result_dt(value)) and timedelta() <= now - stamp < timedelta(minutes=6)}
+    include_finals = {key for key in keys if key != probe and key not in history}
     succeeded: Dict[str, List[Dict]] = {}
     failures: Dict[str, str] = {}
     semaphore = asyncio.Semaphore(5)
@@ -1590,7 +1579,8 @@ async def fetch_live_scores(db) -> List[Dict]:
                 try:
                     response = await _budgeted_primary_get(
                         db, client, f"{ODDS_API_BASE}/sports/{key}/scores", category="live",
-                        params={"apiKey": ODDS_API_KEY, "daysFrom": 1, "dateFormat": "iso"},
+                        params={"apiKey": ODDS_API_KEY, "dateFormat": "iso",
+                                **({"daysFrom": 1} if key in include_finals else {})},
                     )
                     if response.status_code != 200:
                         code = "provider_unavailable"
@@ -1645,12 +1635,14 @@ async def fetch_live_scores(db) -> List[Dict]:
 
     fresh_rows = [row for items in succeeded.values() for row in items]
     rows = _merge_live_score_rows(fresh_rows, old or {}, now)
+    history.update({key: now.isoformat() for key in succeeded if key in include_finals})
     # Retained rows keep their individual freshness timestamps.
     await db.scores_cache.update_one(
         {"_id": "live_scores"},
         {"$set": {"data": rows, "updated_at": now.isoformat(), "collected_at": now.isoformat(),
                   "partial": bool(failures), "failed_sports": len(failures),
-                  "sport_keys": list(succeeded)}},
+                  "sport_keys": list(succeeded), "history_at": history,
+                  **({"discovery_key": probe, "discovery_at": now.isoformat()} if probe in succeeded else {})}},
         upsert=True,
     )
     # Publier le cache AVANT l'archivage : une archive lente ne bloque pas le Live.
@@ -1719,11 +1711,14 @@ async def fetch_odds_api_io_scores_map(db=None, priority_matches=None) -> Dict[s
         async def one(job):
             _,key,slug,sport=job
             async with semaphore:
-                if db is not None and not await _reserve_result_request(db,now,"secondary"):return
-                # Rotate after an actual attempt, including empty leagues, never on a denied reservation.
-                checked[key]=now.isoformat()
-                try:events=await asyncio.wait_for(_fetch_odds_api_io_all_events_unfiltered(slug,sport),timeout=16)
-                except Exception:return
+                try:
+                    events = await asyncio.wait_for(_fetch_odds_api_io_all_events_unfiltered(
+                        slug, sport, db=db, purpose="results"), timeout=16)
+                except Exception:
+                    return
+                if events is None:
+                    return
+                checked[key] = now.isoformat()
             for evt in events:
                 if not isinstance(evt,dict) or not isinstance(evt.get("scores"),dict):continue
                 # An old timestamp with a partial score is NOT proof of completion.
@@ -1948,7 +1943,7 @@ async def get_match_by_id(db, match_id: str) -> Optional[Dict]:
             return m
     return None
 
-async def probe_odds_api_io_event(numeric_id: str) -> Dict:
+async def probe_odds_api_io_event(numeric_id: str, db) -> Dict:
     """Sonde un evenement odds-api.io par son identifiant numerique.
 
     L'appel est volontairement effectue sans filtre de statut afin d'observer
@@ -1969,7 +1964,7 @@ async def probe_odds_api_io_event(numeric_id: str) -> Dict:
         params = {"apiKey": ODDS_API_IO_KEY, "sport": sport, "league": league_slug}
         try:
             async with httpx.AsyncClient(timeout=15.0) as http:
-                r = await http.get(url, params=params)
+                r = await secondary.get(db, http, url, params=params, purpose="catalogue")
                 if r.status_code != 200:
                     results[league_slug] = f"HTTP {r.status_code}"
                     continue
@@ -1987,7 +1982,7 @@ async def probe_odds_api_io_event(numeric_id: str) -> Dict:
                         }
                 results[league_slug] = len(data)
         except Exception as e:
-            results[league_slug] = f"erreur: {e}"
+            results[league_slug] = type(e).__name__
 
     return {
         "found": False,
@@ -1997,7 +1992,7 @@ async def probe_odds_api_io_event(numeric_id: str) -> Dict:
 
 
 async def probe_odds_api_io_league_sample(
-    league_slug: str, sport: str = "football"
+    league_slug: str, sport: str = "football", *, db
 ) -> Dict:
     """Retourne un echantillon brut d'une ligue sans filtre de statut."""
     if not ODDS_API_IO_KEY:
@@ -2007,9 +2002,9 @@ async def probe_odds_api_io_league_sample(
     params = {"apiKey": ODDS_API_IO_KEY, "sport": sport, "league": league_slug}
     try:
         async with httpx.AsyncClient(timeout=15.0) as http:
-            r = await http.get(url, params=params)
+            r = await secondary.get(db, http, url, params=params, purpose="catalogue")
             if r.status_code != 200:
-                return {"error": f"HTTP {r.status_code}", "body": r.text[:500]}
+                return {"error": f"HTTP {r.status_code}"}
             data = r.json()
             if not isinstance(data, list):
                 return {"error": "reponse non-liste", "raw": data}
@@ -2023,7 +2018,7 @@ async def probe_odds_api_io_league_sample(
                 "sample_events": data[:5],
             }
     except Exception as e:
-        return {"error": str(e)}
+        return {"error": type(e).__name__}
 
 
 async def diagnose_sport_key(db, sport_key: str) -> Dict:
