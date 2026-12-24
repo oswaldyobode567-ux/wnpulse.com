@@ -301,3 +301,23 @@ class StartupChecks(IsolatedAsyncioTestCase):
                 await server._recover_odds_after_startup()
                 self.assertEqual(read.await_count, 2)
                 self.assertEqual(run.await_count, calls)
+
+    async def test_cold_compact_catalogue_returns_only_upcoming_public_metadata(self):
+        future = dict(id="1", sport_key="soccer_epl", sport_title="Premier League",
+                      home_team="A", away_team="B", commence_time="2099-05-01T10:00:00Z",
+                      prediction={"pick":"SECRET"}, bookmakers=[{"name":"SECRET"}])
+        fixtures = [future, dict(future, is_live=True), dict(future, completed=True),
+                    dict(future, commence_time="2020-05-01T10:00:00Z")]
+        with patch.object(server, "_prediction_cache", {"matches":[]}), \
+             patch.object(server, "_catalogue_snapshot", AsyncMock(side_effect=asyncio.TimeoutError)), \
+             patch.object(server, "_scheduled_stats_fixtures", AsyncMock(return_value=fixtures)), \
+             patch.object(server, "_discovery_manifest", AsyncMock()) as manifest:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server.app),
+                                         base_url="http://localhost") as client:
+                response = await client.get("/api/matches?compact=true")
+            self.assertEqual(response.status_code, 202)
+            self.assertEqual(response.headers["retry-after"], "5")
+            self.assertNotIn("SECRET", response.text)
+            self.assertEqual(len(response.json()), 1)
+            self.assertFalse(response.json()[0]["prediction"]["has_prediction"])
+            manifest.assert_not_awaited()

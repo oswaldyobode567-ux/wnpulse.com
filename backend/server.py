@@ -9923,11 +9923,37 @@ _public_catalogue = CompactCatalogue()
 _member_catalogue = CompactCatalogue()
 
 
+async def _warming_calendar():
+    """Only public fixture fields while the shared prediction job is running."""
+    rows = await asyncio.wait_for(_scheduled_stats_fixtures(), timeout=3)
+    now = datetime.now(timezone.utc)
+    fields = ("id", "sport_key", "sport_title", "home_team", "away_team", "commence_time")
+    return [{**{key: m[key] for key in fields if key in m}, "prediction": {"has_prediction": False}}
+            for m in rows if m.get("home_team") and m.get("away_team")
+            and not (m.get("completed") or m.get("is_finished") or m.get("is_live"))
+            and (kickoff := _parse_iso(m.get("commence_time"))) and kickoff > now]
+
+
 @app.get("/api/matches")
 async def get_matches(request: Request, response: Response,
                       payload: Optional[dict] = Depends(get_optional_user_payload), compact: bool = False):
     started = time.monotonic()
-    snapshot, cache_mode = await _catalogue_snapshot(compact)
+    if compact and not _prediction_cache["matches"]:
+        # Waiting callers share one shielded build. A short wait can expose the
+        # calendar, never an old recommendation or an unverified paid view.
+        try:
+            snapshot, cache_mode = await asyncio.wait_for(_catalogue_snapshot(True), timeout=1.5)
+        except asyncio.TimeoutError:
+            try:
+                rows = await _warming_calendar()
+            except Exception:
+                rows = []
+            if rows and not _prediction_cache["matches"]:
+                return JSONResponse(content=rows, status_code=202, headers={
+                    "Cache-Control":"private, no-store", "X-Catalogue-Cache":"calendar", "Retry-After":"5"})
+            snapshot, cache_mode = await _catalogue_snapshot(True)
+    else:
+        snapshot, cache_mode = await _catalogue_snapshot(compact)
     prepared = time.monotonic()
     # Always check the current entitlement before selecting an audience.
     is_paid = await _has_paid_access(payload)
@@ -17975,7 +18001,8 @@ _stats_fixtures = PublicReads(capacity=1, concurrency=1)
 async def _scheduled_stats_fixtures():
     # The two sports workers only need fixture identities, never entire odds books.
     async def load():
-        fields = ("id", "sport_key", "commence_time", "home_team", "away_team")
+        fields = ("id", "sport_key", "sport_title", "commence_time", "home_team", "away_team",
+                  "completed", "is_finished", "is_live")
         doc = await asyncio.wait_for(db.odds_cache.find_one(
             {"_id": "all_matches"}, {"data." + field: 1 for field in fields}), timeout=20) or {}
         return [row for row in doc.get("data", []) if _optional_prediction_engine.real_event(row)]

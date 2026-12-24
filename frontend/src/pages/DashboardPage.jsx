@@ -1251,11 +1251,11 @@ export function MatchCataloguePage() {
   const translationRef = useRef(t);
   translationRef.current = t;
   const navigate = useNavigate();
-  const { matches: sourceMatches, loading, lastUpdate, refresh } = useRealtimeMatches();
+  const { matches: sourceMatches, loading, warming, lastUpdate, refresh } = useRealtimeMatches();
   const participantMedia=useDashboardMedia();
   const matches=useMemo(()=>sourceMatches.map(match=>attachDashboardMedia(match,participantMedia)),[sourceMatches,participantMedia]);
   const pickCounts = useMemo(() => getAvailablePickCounts(matches), [matches]);
-  const picksLoading = loading && pickCounts.total === 0;
+  const picksLoading = (loading || warming) && pickCounts.total === 0;
   const [sourceTopPicks, setTopPicks] = useState([]);
   const topPicks=useMemo(()=>sourceTopPicks.map(match=>attachDashboardMedia(match,participantMedia)),[sourceTopPicks,participantMedia]);
   const [topLoading,  setTopLoading] = useState(true);
@@ -1556,6 +1556,7 @@ export function MatchCataloguePage() {
           </div>
 
           <p className="mb-3 text-xs text-slate-500">{t("Horaires dans ton fuseau : {{zone}}", { zone: timeZone })}</p>
+          {warming && <p role="status" className="mb-3 text-sm text-slate-600">{t("Chargement des pronostics…")}</p>}
           {loading ? <Skeleton className="h-48 rounded-xl" />
             : visibleMatches.length === 0 ? <div className="rounded-xl border border-dashed bg-white p-6 text-center text-sm text-slate-600" data-testid="dashboard-no-today">{t("Aucun match pour ce filtre")}</div>
               : <div className="space-y-3" data-testid="dashboard-day" data-day={selectedDate}>
@@ -1933,7 +1934,8 @@ function HomeFollowRows({rows}){
  return <div className="grid gap-3 sm:grid-cols-2">{rows.map((row,index)=><Link key={row.id||index} to={`/app/match/${encodeURIComponent(row.match_id||row.id)}`} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 transition-colors hover:border-orange-300" data-testid="home-follow-row"><p className="text-xs text-slate-500">{i18n.formatDate(row.commence_time,{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</p><h3 className="mt-2 break-words text-sm font-extrabold leading-6 text-slate-900"><bdi>{row.home_team} · {row.away_team}</bdi></h3><p className="mt-2 break-words text-sm font-semibold text-orange-700"><bdi>{i18n.bet(row.pick)}</bdi></p><div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs"><span className="text-slate-500">{w.initialOdds} <bdi className="font-mono font-bold">{row.pick_odds??'—'}</bdi></span><span className={`rounded-full px-2 py-1 font-bold ${row.result==='won'?'bg-emerald-50 text-emerald-700':row.result==='lost'?'bg-rose-50 text-rose-700':'bg-slate-100 text-slate-600'}`}>{row.result==='won'?w.won:row.result==='lost'?w.lost:row.result==='void'?w.void:w.pending}</span></div></Link>)}</div>;
 }
 function ExperienceHome(){
- const {user}=useAuth();const w=useExperienceCopy();const i18n=usePageLanguage();const navigate=useNavigate();const {matches:sourceMatches,loading,error,lastUpdate,refresh}=useRealtimeMatches();const media=useDashboardMedia();const matches=useMemo(()=>sourceMatches.map(match=>attachDashboardMedia(match,media)),[sourceMatches,media]);const {preferences}=useExperiencePreferences();const follows=useFollowedPicks();const [now,setNow]=useState(Date.now());
+ const {t: dashboardText}=useDashboardLanguage();
+ const {user}=useAuth();const w=useExperienceCopy();const i18n=usePageLanguage();const navigate=useNavigate();const {matches:sourceMatches,loading,warming,error,lastUpdate,refresh}=useRealtimeMatches();const media=useDashboardMedia();const matches=useMemo(()=>sourceMatches.map(match=>attachDashboardMedia(match,media)),[sourceMatches,media]);const {preferences}=useExperiencePreferences();const follows=useFollowedPicks();const [now,setNow]=useState(Date.now());
  useExperienceEvent('home');
  useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),60000);return()=>window.clearInterval(timer);},[]);
  const upcoming=useMemo(()=>matches.filter(m=>upcomingHomeMatch(m,now)).sort((a,b)=>new Date(a.commence_time)-new Date(b.commence_time)),[matches,now]);
@@ -1948,7 +1950,8 @@ function ExperienceHome(){
      {featured&&<div className="min-w-0 space-y-3" data-testid="featured-pick-actions" data-navigation-match-id={featured.id || featured.match_id}><Link to={`/app/match/${featured.id}`} className="wp-featured-match" data-testid="premium-featured-match"><div className="wp-featured-meta"><span>{w.upcoming}</span><time dateTime={featured.commence_time}>{i18n.formatDate(featured.commence_time,{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</time></div><p className="wp-featured-league">{featured.sport_title}</p><div className="wp-featured-teams">{[['home',featured.home_team],['away',featured.away_team]].map(([side,name])=><div key={side}><TeamBadge name={name} src={badgeUrl(featured,side)} fallbackSrcs={badgeUrls(featured,side)} sport={featured.sport_key} kind={featured[`${side}_media`]?.kind} size="large"/><strong><bdi>{name}</bdi></strong></div>)}<span aria-hidden="true">VS</span></div><div className="wp-featured-pick"><div><small>{i18n.bet(featuredDisplay.market_label || 'Pronostic')}</small><strong><bdi>{i18n.bet(featuredDisplay.pick)}</bdi></strong></div><bdi>{Number.isFinite(Number(featuredDisplay.pick_odds))&&Number(featuredDisplay.pick_odds)>1?i18n.formatNumber(Number(featuredDisplay.pick_odds),{minimumFractionDigits:2,maximumFractionDigits:2}):'—'}</bdi></div><span className="wp-featured-open">{w.open}<ArrowRight className="h-4 w-4 rtl:rotate-180"/></span></Link>{featuredCanFollow && <FollowPickButton matchId={featured.id || featured.match_id} pick={featuredDisplay.pick} market={featured.prediction.market} compact disabled={Boolean(featured.is_live || featured.is_finished || featured.prediction.is_live || featured.prediction.is_finished)}/>}</div>}
    </section>
    {featured&&<MediaCredits match={featured}/>}
-   <div className="wp-overview-strip">{[[loading?'—':counts.total,w.selections,Layers],[loading?'—':upcoming.length,w.upcoming,CalendarDays],[follows?.loading?'—':rows.filter(r=>r.state!=='resolved').length,w.follow,Bookmark]].map(([value,label,Icon],i)=><div key={i}><span className="wp-overview-icon"><Icon className="h-5 w-5" aria-hidden="true"/></span><div><strong>{value}</strong><p>{label}</p></div></div>)}</div>
+   {warming&&<p role="status" className="my-3 text-sm text-slate-600">{dashboardText("Chargement des pronostics…")}</p>}
+   <div className="wp-overview-strip">{[[loading||warming?'—':counts.total,w.selections,Layers],[loading?'—':upcoming.length,w.upcoming,CalendarDays],[follows?.loading?'—':rows.filter(r=>r.state!=='resolved').length,w.follow,Bookmark]].map(([value,label,Icon],i)=><div key={i}><span className="wp-overview-icon"><Icon className="h-5 w-5" aria-hidden="true"/></span><div><strong>{value}</strong><p>{label}</p></div></div>)}</div>
    {error&&<div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-900"><span>{w.error}</span><button type="button" onClick={()=>refresh().catch(()=>{})} className="min-h-11 px-3 font-bold" aria-label={i18n.t('Actualiser')}><RefreshCw className="h-4 w-4"/></button></div>}
    <div className="wp-home-grid"><div className="wp-home-main">
      {!paid&&<FreeDiscoveryPanel compact user={user} lastUpdate={lastUpdate} onUpgrade={()=>navigate('/app/abonnement')}/>}
