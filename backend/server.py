@@ -13320,6 +13320,13 @@ async def _quality_today_data():
 
 
 async def _warm_today_combos():
+    # Avoid competing for the database and CPU with the first catalogue build.
+    # Its task is shared with requests and shielded by _get_prediction_snapshot.
+    if not _prediction_cache["matches"]:
+        try:
+            await asyncio.wait_for(_get_prediction_snapshot(), timeout=30)
+        except Exception as exc:
+            logging.getLogger("winpulse.combos").info("Catalogue still warming (%s)", type(exc).__name__)
     while True:
         try:
             await asyncio.wait_for(_quality_today_data(), timeout=30)
@@ -18078,6 +18085,11 @@ async def _scheduled_health_audit():
 
 @app.on_event("startup")
 async def startup_event():
+    # Build the same shared snapshot while streams, news and indexes start up.
+    # This never waits on the readiness path or requests fresh provider odds.
+    global _catalogue_warm_task
+    if _catalogue_warm_task is None or _catalogue_warm_task.done():
+        _catalogue_warm_task = asyncio.create_task(_keep_catalogue_warm())
     try:
         await asyncio.wait_for(bootstrap_streams(db), timeout=10)
         if live_video_configuration()["configured"]:
@@ -18173,9 +18185,8 @@ async def startup_event():
     # Recovery is queued; API readiness does not wait on external scores.
     _match_journal.start()
     _queue_track_results()
-    global _catalogue_warm_task, _quote_compaction_task
+    global _quote_compaction_task
     _quote_compaction_task = asyncio.create_task(_compact_quotes_after_startup())
-    _catalogue_warm_task = asyncio.create_task(_keep_catalogue_warm())
     global _today_warm_task
     _today_warm_task = asyncio.create_task(_warm_today_combos())
     if ENABLE_INTERNAL_SCHEDULER:_queue_montante_quote_refresh()
