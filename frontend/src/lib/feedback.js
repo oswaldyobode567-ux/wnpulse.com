@@ -1,23 +1,25 @@
-import audioUrl from "@/assets/feedback.wav?url";
+import tap from "@/assets/feedback/tap.wav?inline";
+import sport from "@/assets/feedback/sport.wav";
+import pick from "@/assets/feedback/pick.wav";
+import favorite from "@/assets/feedback/favorite.wav?inline";
+import win from "@/assets/feedback/win.wav";
+import combo from "@/assets/feedback/combo.wav";
+import pro from "@/assets/feedback/pro.wav";
+import goal from "@/assets/feedback/goal.wav";
+import sample from "@/assets/feedback.wav";
 
-// Start and length in ms, playback gain and haptic duration in ms.
-// One local file, decoded once after a user gesture.
+// Individual, level-matched clips also work with the native media player.
+// Keep tap and follow available even before the first network request.
 const cues = {
-  tap:      [0,    128, 0.13,  6],
-  sport:    [143,  153, 0.15,  8],
-  pick:     [311,  150, 0.18, 10],
-  favorite: [476,  283, 0.29, 12],
-  win:      [774,  329, 0.25, 16],
-  combo:    [1118, 374, 0.38, 18],
-  pro:      [1507,  80, 0.26, 16],
-  goal:     [1602, 288, 0.17, 12],
+  tap: [tap, 6], sport: [sport, 8], pick: [pick, 10], favorite: [favorite, 12],
+  win: [win, 16], combo: [combo, 18], pro: [pro, 16], goal: [goal, 12], sample: [sample, 0],
 };
-
 const storageKey = "wnpulse.feedback.v1";
 const defaults = { sound: true, vibration: false };
 const listeners = new Set();
+const decoded = new Map();
 const playing = new Set();
-let context, buffer, loading, bytes;
+let context, player;
 let interacted = false;
 let lastClick = -Infinity;
 let generation = 0;
@@ -44,6 +46,7 @@ function vibrate(duration) {
 
 function silence() {
   generation++;
+  player?.pause();
   for (const source of playing) source.stop();
   playing.clear();
   if (context && context.state !== "closed") context.suspend().catch(() => {});
@@ -59,85 +62,119 @@ function update(next) {
 export function setFeedback(key, value) {
   update({ ...settings, [key]: value });
   try { localStorage.setItem(storageKey, JSON.stringify(settings)); } catch { /* Session only. */ }
-  if (value && key === "sound") {
-    unlock();
-    feedback("pick", false);
-  }
+  if (value && key === "sound") feedback("pick", false);
   if (value && key === "vibration") vibrate(12);
 }
 
-function fetchAudio() {
-  if (!bytes) {
-    bytes = fetch(audioUrl, { priority: "low" }).then(response => {
-      if (!response.ok) throw new Error();
-      return response.arrayBuffer();
-    }).catch(() => { bytes = null; });
+// iOS can keep Web Audio silent even when AudioContext reports "running".
+// Use the normal media path on iPhone/iPad and reuse its gesture authorization.
+function preferMedia() {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1) ||
+    !(window.AudioContext || window.webkitAudioContext);
+}
+
+async function playMedia(url) {
+  player ??= new Audio();
+  if (player.getAttribute("src") !== url || player.error) player.src = url;
+  else player.currentTime = 0;
+  await player.play();
+}
+
+function audioContext() {
+  if (!context || context.state === "closed") {
+    const AudioEngine = window.AudioContext || window.webkitAudioContext;
+    context = new AudioEngine({ latencyHint: "interactive" });
   }
-  return bytes;
+  return context;
 }
 
-function unlock() {
-  interacted = true;
-  const Audio = window.AudioContext || window.webkitAudioContext;
-  if (!settings.sound || !Audio || document.hidden) return;
-  try {
-    context ??= new Audio({ latencyHint: "interactive" });
-    if (context.state !== "running") context.resume().catch(() => {});
-    if (!loading && !buffer) {
-      loading = fetchAudio().then(data => data && context.decodeAudioData(data))
-        .then(decoded => { buffer = decoded; })
-        .catch(() => {})
-        .finally(() => { loading = null; bytes = null; });
-    }
-  } catch { /* Audio may be blocked by browser policy. */ }
+function decode(url, engine) {
+  if (!decoded.has(url)) {
+    const request = fetch(url).then(response => {
+      if (!response.ok) throw new Error("Audio unavailable");
+      return response.arrayBuffer();
+    }).then(data => engine.decodeAudioData(data))
+      .catch(error => { decoded.delete(url); throw error; });
+    decoded.set(url, request);
+  }
+  return decoded.get(url);
 }
 
-export function feedback(name, haptic = true) {
-  if (!interacted || document.hidden) return;
-  const [offset, duration, level, pulse] = cues[name];
+async function playWeb(url, current) {
+  const engine = audioContext();
+  // Call resume synchronously in the gesture, before awaiting any downloads.
+  const resume = engine.state === "running" ? undefined : engine.resume();
+  const [buffer] = await Promise.all([decode(url, engine), resume]);
+  if (!current()) return;
+  if (engine.state !== "running" || !buffer) throw new Error("Audio suspended");
+  const source = engine.createBufferSource();
+  source.buffer = buffer;
+  source.connect(engine.destination);
+  source.onended = () => playing.delete(source);
+  source.start();
+  playing.add(source);
+}
+
+export async function feedback(name, haptic = true) {
+  if (!interacted || document.hidden) return false;
+  const [url, pulse] = cues[name];
   const now = performance.now();
-  if (name === "tap" && now - lastClick < 75) return;
+  if (name === "tap" && now - lastClick < 75) return false;
   lastClick = now;
   const ticket = ++generation;
   if (haptic && settings.vibration) vibrate(pulse);
-  if (!settings.sound || !context) return;
-  const play = () => {
-    if (!buffer || ticket !== generation || document.hidden || !settings.sound ||
-        performance.now() - now > 250 || context.state !== "running") return;
+  if (!settings.sound) return false;
+
+  const current = () => ticket === generation && !document.hidden && settings.sound;
+  const paths = preferMedia() ? [playMedia, playWeb] : [playWeb, playMedia];
+  for (const play of paths) {
+    // A suspended player can leave its promise pending indefinitely. Cancel
+    // late starts so a recovered player never echoes the fallback.
+    let expired = false;
+    let timer;
     try {
-      const source = context.createBufferSource();
-      const gain = context.createGain();
-      source.buffer = buffer;
-      gain.gain.value = level;
-      source.connect(gain).connect(context.destination);
-      source.onended = () => playing.delete(source);
-      source.start(0, offset / 1000, duration / 1000);
-      playing.add(source);
-    } catch { /* Feedback must never block the action. */ }
-  };
-  if (buffer && context.state === "running") play();
-  else Promise.all([loading, context.resume()]).then(play).catch(() => {});
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          expired = true;
+          reject(new Error("Audio start timeout"));
+        }, name === "sample" ? 4000 : 1500);
+      });
+      await Promise.race([play(url, () => !expired && current()), timeout]);
+      return current();
+    } catch {
+      if (!current()) return false;
+      if (play === playMedia) player?.pause();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return false;
 }
 
 function onClick(event) {
   if (!event.isTrusted || document.hidden) return;
+  interacted = true;
   const target = event.target.closest?.("button, a[href], summary, [role=button], [role=tab]");
   if (!target || target.closest('[aria-disabled="true"], :disabled, [data-feedback="off"]')) return;
-  unlock();
   if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches && target.offsetWidth <= 350) {
     target.animate?.([{ scale: "1" }, { scale: "0.965", offset: 0.35 }, { scale: "1" }],
       { duration: 155, easing: "ease-out" });
   }
-  // Confirmed actions emit their own sound only after validation.
   if (target.dataset.feedback === "confirm") return;
   feedback(target.dataset.feedback === "sport" ? "sport" : "tap");
 }
 
 export function installFeedback() {
-  if (settings.sound && !navigator.connection?.saveData && (window.AudioContext || window.webkitAudioContext)) fetchAudio();
   const prepare = event => {
     if (!event.isTrusted || event.target.closest?.("input, textarea, [contenteditable=true]")) return;
-    if (event.type === "pointerdown" || event.key === "Enter" || event.key === " ") unlock();
+    if (event.type !== "pointerdown" && event.key !== "Enter" && event.key !== " ") return;
+    interacted = true;
+    if (!settings.sound || document.hidden || preferMedia()) return;
+    try {
+      const engine = audioContext();
+      if (engine.state !== "running") engine.resume().catch(() => {});
+    } catch { /* The click can still use native media. */ }
   };
   const sync = event => {
     if (event.key === storageKey || event.key === null) update(readSettings());

@@ -1062,7 +1062,7 @@ export function FollowPickButton({ matchId, pick, market, disabled = false, comp
   const unsupported = Boolean(market && !["h2h", "totals", "spreads", "btts", "draw_no_bet", "double_chance", "team_totals"].includes(market));
   const followed = state.follows.find(row => row.match_id === String(matchId) && row.pick === pick);
   const busy = state.loading || state.busy.has(`follow:${matchId}`) || (followed && state.busy.has(`unfollow:${followed.id}`));
-  return <button type="button" data-feedback={followed ? "tap" : "confirm"} data-testid="follow-pick" disabled={Boolean(busy || (!followed && (disabled || unsupported)))} title={!followed && unsupported ? t("Le suivi de ce marché n’est pas encore disponible") : !followed && disabled ? t("Le suivi s’active avant le début de la rencontre") : undefined} aria-pressed={Boolean(followed)} onClick={async event => {
+  return <button type="button" data-testid="follow-pick" disabled={Boolean(busy || (!followed && (disabled || unsupported)))} title={!followed && unsupported ? t("Le suivi de ce marché n’est pas encore disponible") : !followed && disabled ? t("Le suivi s’active avant le début de la rencontre") : undefined} aria-pressed={Boolean(followed)} onClick={async event => {
     event.preventDefault(); event.stopPropagation();
     const ok = followed ? await state.unfollow(followed.id) : await state.follow(String(matchId));
     if (ok) toast.success(t(followed ? "Suivi arrêté" : "Pronostic suivi"));
