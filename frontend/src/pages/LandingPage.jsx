@@ -1,3 +1,4 @@
+import FeedbackSettings from "@/components/FeedbackSettings";
 import Matchday from "@/components/Matchday";
 import { previewRows, publicRead } from "@/lib/publicRead.mjs";
 import { regionalPrice, usePaymentCountry, useRegionalPaymentConfig } from "@/lib/paymentRegion";
@@ -336,7 +337,7 @@ export default function LandingPage() {
     <div ref={motionRoot} className="wp-premium wp-premium-landing wp-landing min-h-screen w-full min-w-0 bg-neutral-50">
       <style>{LANDING_MOTION_CSS}</style>
       <header className="sticky top-0 z-50 w-full max-w-full border-b border-neutral-200 bg-white/90 backdrop-blur-xl">
-        <div className="mx-auto flex min-h-16 flex-wrap py-2 w-full max-w-7xl items-center gap-2 px-3 sm:px-6 lg:px-8">
+        <div className="mx-auto flex min-h-16 flex-wrap py-2 w-full max-w-7xl items-center gap-1 px-3 sm:gap-2 sm:px-6 lg:px-8">
           <Link
             to="/"
             className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-2.5"
@@ -345,7 +346,7 @@ export default function LandingPage() {
             <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-white shadow-lg shadow-orange-600/30 wp-gradient-warm sm:h-9 sm:w-9 sm:rounded-xl">
               <Zap className="h-4 w-4 sm:h-5 sm:w-5" strokeWidth={2.5} fill="white" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 max-[374px]:sr-only">
               <div className="font-heading text-base font-extrabold leading-none sm:text-lg">WinPulse</div>
               <div className="mt-1 hidden text-xs font-semibold uppercase tracking-[0.18em] text-orange-600 md:block">
                 {t("Analyses sportives")}
@@ -353,7 +354,8 @@ export default function LandingPage() {
             </div>
           </Link>
 
-          <nav className="ms-auto flex max-w-full flex-wrap min-w-0 items-center gap-1 sm:gap-2">
+          <nav className="ms-auto flex max-w-full flex-wrap min-w-0 items-center gap-0.5 sm:gap-2">
+            <FeedbackSettings language={language} />
             <DisplaySettings />
             <Link to="/resultats" className="hidden lg:inline-flex">
               <Button variant="ghost" size="sm" data-testid="public-trackrecord-link">
@@ -375,7 +377,7 @@ export default function LandingPage() {
             {user ? (
               <Button
                 data-testid="open-app-btn"
-                className="h-9 shrink-0 border-0 px-3 text-xs text-white hover:opacity-90 wp-gradient-warm sm:px-4 sm:text-sm"
+                className="h-9 shrink-0 border-0 px-2 text-xs text-white hover:opacity-90 wp-gradient-warm min-[390px]:px-3 sm:px-4 sm:text-sm"
                 onClick={() => navigate("/app")}
               >
                 {t("Ouvrir l'app")}
@@ -386,12 +388,12 @@ export default function LandingPage() {
                   variant="ghost"
                   onClick={() => navigate("/login")}
                   data-testid="header-login-btn"
-                  className="h-9 shrink-0 px-2 text-xs sm:px-3 sm:text-sm"
+                  className="h-9 shrink-0 px-1 text-xs min-[390px]:px-2 sm:px-3 sm:text-sm"
                 >
                   {t("Connexion")}
                 </Button>
                 <Button
-                  className="h-9 shrink-0 border-0 px-3 text-xs text-white hover:opacity-90 wp-gradient-warm sm:px-4 sm:text-sm"
+                  className="h-9 shrink-0 border-0 px-2 text-xs text-white hover:opacity-90 wp-gradient-warm min-[390px]:px-3 sm:px-4 sm:text-sm"
                   onClick={() => navigate(signupUrl)}
                   data-testid="header-signup-btn"
                 >

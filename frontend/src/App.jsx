@@ -1,3 +1,4 @@
+import FeedbackSettings from "@/components/FeedbackSettings";
 import { MatchShareBasketProvider } from "@/contexts/MatchShareBasket";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigationType, Link } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
@@ -169,6 +170,7 @@ export default function App() {
 }
 
 function PublicLanguageBar() {
+  const { user } = useAuth();
   const {
     pathname
   } = useLocation();
@@ -186,6 +188,7 @@ function PublicLanguageBar() {
   return <div className="border-b border-neutral-200 bg-white px-4 py-2" data-testid="public-language-bar">
     <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-end gap-3">
       <WhatsAppWidget inline />
+      {!(user && pathname === "/resultats") && <FeedbackSettings language={language} />}
       <span className="hidden text-sm font-semibold text-slate-600 sm:inline">{t("Langue de l’interface")}</span>
       <LanguageSwitcher compact />
     </div>

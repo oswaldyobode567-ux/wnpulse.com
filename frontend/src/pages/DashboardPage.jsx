@@ -1437,7 +1437,7 @@ export function MatchCataloguePage() {
       <div className="wp-catalogue mx-auto max-w-7xl space-y-5 px-4 py-6 sm:space-y-6 sm:px-6 sm:py-8 lg:px-8" data-testid="dashboard-redesigned">
         <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-2.5">
           <div className="flex min-w-0 gap-2 overflow-x-auto pb-1" role="group" aria-label={t("Sport")}>
-            {SPORT_TABS.map(tab => <button key={tab.key} type="button" onClick={() => setSport(tab.key)} aria-pressed={sport === tab.key}
+            {SPORT_TABS.map(tab => <button key={tab.key} type="button" data-feedback="sport" onClick={() => setSport(tab.key)} aria-pressed={sport === tab.key}
               className={`inline-flex min-h-11 shrink-0 max-w-full items-center gap-1.5 rounded-xl border px-3 py-2 text-xs sm:text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${sport === tab.key ? "border-orange-600 bg-orange-600 text-white shadow-sm" : "border-slate-200 bg-white text-slate-600 hover:border-orange-300 hover:bg-orange-50"}`}>
               <span aria-hidden="true">{tab.icon}</span><span>{t(tab.label)}</span>
               {tab.key !== "all" && sportCounts[tab.key] > 0 && <span className={`rounded-full px-1.5 text-xs tabular-nums ${sport === tab.key ? "bg-white/20" : "bg-slate-100 text-slate-500"}`}>{formatNumber(sportCounts[tab.key])}</span>}

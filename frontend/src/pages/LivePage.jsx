@@ -1,3 +1,5 @@
+import { feedback } from "@/lib/feedback";
+import { createGoalTracker } from "@/lib/feedbackEvents.mjs";
 import { fanCopy } from "@/lib/fanCopy.mjs";
 // WNPulse Live : scores et diffusions vidéo réunis dans ce fichier.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -85,6 +87,7 @@ export default function LivePage() {
   const [error, setError] = useState("");
   const mountedRef = useRef(false);
   const requestRef = useRef(null);
+  const goalTracker = useRef(null);
   const errorToastShownRef = useRef(false);
   const warmupStartedRef = useRef(null);
   const load = useCallback(async ({
@@ -168,6 +171,7 @@ export default function LivePage() {
       }
     }, REFRESH_INTERVAL_MS);
     const handleVisibilityChange = () => {
+      goalTracker.current = null;
       if (document.visibilityState === "visible") {
         load({
           silent: true
@@ -240,6 +244,14 @@ export default function LivePage() {
     return [...leagues].sort(([, a], [, b]) => a.title.localeCompare(b.title));
   }, [live]);
   const defaultTab = live.length ? "live" : completed.length ? "completed" : "upcoming";
+  useEffect(() => {
+    if (cached || document.hidden || (activeTab || defaultTab) !== "live") {
+      goalTracker.current = null;
+      return;
+    }
+    goalTracker.current ??= createGoalTracker();
+    if (goalTracker.current(live, refreshedAt)) feedback("goal");
+  }, [live, cached, activeTab, defaultTab, refreshedAt]);
   return <AppLayout>
 <div className="max-w-6xl mx-auto p-4 sm:p-6 pb-24">
 <div className="mb-6">
@@ -275,7 +287,7 @@ export default function LivePage() {
       {i18n.tx(error && <p className="mt-2 text-sm text-amber-700" role="alert">{i18n.tx(error)}</p>)}
     </div>
 
-    <div className="mb-4 grid gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]" data-testid="live-sport-date-filters"><input aria-label={i18n.t("Équipe, compétition")} type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={i18n.t("Équipe, compétition…")} className="min-h-11 w-full rounded-lg border px-3 text-sm"/><select aria-label={i18n.t("Sport")} className="min-h-11 rounded-lg border px-3 text-sm" value={sportFilter} onChange={e=>setSportFilter(e.target.value)}><option value="all">{i18n.t("Tous les sports")}</option>{sportOptions.map(key=><option key={key} value={key}>{iconFor(key)} {i18n.t(({soccer:"Football",basketball:"Basketball",tennis:"Tennis",icehockey:"Hockey",americanfootball:"Football américain",baseball:"Baseball",volleyball:"Volleyball"})[key]||key)}</option>)}</select><select aria-label={i18n.t("Date")} className="min-h-11 rounded-lg border px-3 text-sm" value={dayFilter} onChange={e=>setDayFilter(e.target.value)}><option value="all">{i18n.t("Toutes les dates")}</option>{dayOptions.map(day=><option key={day} value={day}>{day}</option>)}</select></div>
+    <div className="mb-4 grid gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-[minmax(0,1fr)_auto_auto]" data-testid="live-sport-date-filters"><input aria-label={i18n.t("Équipe, compétition")} type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={i18n.t("Équipe, compétition…")} className="min-h-11 w-full rounded-lg border px-3 text-sm"/><select aria-label={i18n.t("Sport")} className="min-h-11 rounded-lg border px-3 text-sm" value={sportFilter} onChange={e=>{setSportFilter(e.target.value);feedback("sport")}}><option value="all">{i18n.t("Tous les sports")}</option>{sportOptions.map(key=><option key={key} value={key}>{iconFor(key)} {i18n.t(({soccer:"Football",basketball:"Basketball",tennis:"Tennis",icehockey:"Hockey",americanfootball:"Football américain",baseball:"Baseball",volleyball:"Volleyball"})[key]||key)}</option>)}</select><select aria-label={i18n.t("Date")} className="min-h-11 rounded-lg border px-3 text-sm" value={dayFilter} onChange={e=>setDayFilter(e.target.value)}><option value="all">{i18n.t("Toutes les dates")}</option>{dayOptions.map(day=><option key={day} value={day}>{day}</option>)}</select></div>
     <LiveStreamsPanel scores={filteredScores} scoresCached={cached} />
 
     {i18n.tx(loading || awaitingRefresh && !refreshedAt && !scores.length ? <div className="grid place-items-center py-16">
@@ -637,6 +649,7 @@ function LiveStreamsPanel({
   const [adminMessage, setAdminMessage] = useState("");
   const mountedRef = useRef(false);
   const requestRef = useRef(null);
+  const goalTracker = useRef(null);
   const load = useCallback(async () => {
     if (requestRef.current) return;
     const controller = new AbortController();
@@ -750,7 +763,7 @@ function LiveStreamsPanel({
         })}</label><label className="min-w-[160px] text-sm font-semibold text-slate-600">{i18n.rich("Pays de visionnage{{v0}}", {
           v0: <select value={region} onChange={event => setRegion(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-neutral-300 bg-white px-3 py-3 text-base text-slate-900">{i18n.tx(COUNTRIES.map(([code, name]) => <option key={code} value={code}>{i18n.tx(name)}</option>))}</select>
         })}</label></div>
-    <div className="mb-6 flex flex-wrap gap-2" aria-label={i18n.t("Filtrer les diffusions par sport")}>{i18n.tx([["all", "Tous les sports"], ...Object.entries(SPORT_NAMES)].map(([code, name]) => <button key={code} type="button" aria-pressed={sport === code} onClick={() => setSport(code)} className={`min-h-11 rounded-full px-4 py-2 text-sm font-semibold ${sport === code ? "bg-orange-600 text-white" : "border border-neutral-200 bg-white text-slate-600"}`}>{i18n.tx(name)}</button>))}</div>
+    <div className="mb-6 flex flex-wrap gap-2" aria-label={i18n.t("Filtrer les diffusions par sport")}>{i18n.tx([["all", "Tous les sports"], ...Object.entries(SPORT_NAMES)].map(([code, name]) => <button key={code} type="button" aria-pressed={sport === code} data-feedback="sport" onClick={() => setSport(code)} className={`min-h-11 rounded-full px-4 py-2 text-sm font-semibold ${sport === code ? "bg-orange-600 text-white" : "border border-neutral-200 bg-white text-slate-600"}`}>{i18n.tx(name)}</button>))}</div>
     {i18n.tx(loading ? <Card className="grid min-h-52 place-items-center rounded-3xl bg-white p-8" aria-busy="true"><div className="text-center"><Loader2 className="mx-auto h-7 w-7 animate-spin text-orange-600" /><p className="mt-3 text-base text-slate-500">{i18n.t("Chargement du programme vid\xE9o\u2026")}</p></div></Card> : filtered.length ? <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{i18n.tx(filtered.map(item => <Card key={item.video_id} className="flex flex-col overflow-hidden rounded-3xl border-neutral-200 bg-white shadow-sm"><div className="relative overflow-hidden bg-gradient-to-br from-slate-950 via-slate-800 to-orange-800 p-6 text-white"><div aria-hidden="true" className="absolute -end-10 -top-14 h-48 w-48 rounded-full border-[25px] border-white/10" /><div className="relative flex items-center justify-between gap-3"><Badge className={item.status === "live" ? "bg-rose-600 text-white border-rose-500 text-sm" : "bg-white/10 text-white border-white/20 text-sm"}>{i18n.tx(item.status === "live" ? <><Radio className="me-1.5 h-3.5 w-3.5" />{i18n.t("En direct")}</> : <><Clock className="me-1.5 h-3.5 w-3.5" />{i18n.t("À venir")}</>)}</Badge><Tv className="h-7 w-7 text-orange-300" /></div><p className="relative mt-7 text-sm font-bold uppercase tracking-widest text-orange-200">{i18n.tx(SPORT_NAMES[item.sport] || "Sport")}</p><p className="relative mt-2 text-lg font-bold">{item.channel_title}</p></div><div className="flex flex-1 flex-col gap-4 p-6"><h3 className="text-xl font-extrabold leading-tight text-slate-900">{i18n.tx(item.title)}</h3><p className="text-sm text-slate-500">{i18n.tx(item.status === "upcoming" ? dateLabel(i18n, item.scheduled_start) : "Diffusion en cours selon le diffuseur")}</p><Button onClick={() => {
             setSelected(item);
             setFollowedId("");

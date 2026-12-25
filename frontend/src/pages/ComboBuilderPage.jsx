@@ -1,3 +1,4 @@
+import { feedback } from "@/lib/feedback";
 import { fanCopy } from "@/lib/fanCopy.mjs";
 import { marketWinProbability } from "@/components/MatchCard";
 import { probabilityWords, estimateMessage, winPercent } from "@/lib/comboProbability.mjs";
@@ -983,6 +984,7 @@ export default function ComboBuilderPage() {
       setNotice("Cette sélection n’est pas disponible avec une cote et un horaire utilisables. Actualise le catalogue.");
       return;
     }
+    feedback(selectedKeys.has(pick._key) ? "tap" : "pick");
     setSelectedPicks(previous => applyPick(previous, match, pick, Date.now()));
   }
   async function loadStats(match) {
@@ -1145,7 +1147,7 @@ export default function ComboBuilderPage() {
             })}</label><label className="cb-filter" htmlFor="cb-order">{i18n.rich("Classer par{{v0}}", {
               v0: <select id="cb-order" value={order} onChange={event => setOrder(event.target.value)}><option value="time">{i18n.t("Horaire")}</option><option value="competition">{i18n.t("Comp\xE9tition")}</option></select>
             })}</label></section>
-        <div className="cb-sports" aria-label={i18n.t("Choisir un sport")} data-testid="builder-sport-tabs">{i18n.tx(SPORT_TABS.filter(tab => tab.key !== "other" || sportCounts.other).map(tab => <button key={tab.key} type="button" onClick={() => {setSport(tab.key);setCompetitionFilter("all");}} aria-pressed={sport === tab.key} data-testid={`builder-tab-${tab.key}`}>{i18n.tx(tab.label)}<span>{i18n.tx(loading ? "—" : sportCounts[tab.key] || 0)}</span></button>))}</div>
+        <div className="cb-sports" aria-label={i18n.t("Choisir un sport")} data-testid="builder-sport-tabs">{i18n.tx(SPORT_TABS.filter(tab => tab.key !== "other" || sportCounts.other).map(tab => <button key={tab.key} type="button" data-feedback="sport" onClick={() => {setSport(tab.key);setCompetitionFilter("all");}} aria-pressed={sport === tab.key} data-testid={`builder-tab-${tab.key}`}>{i18n.tx(tab.label)}<span>{i18n.tx(loading ? "—" : sportCounts[tab.key] || 0)}</span></button>))}</div>
         <section className="cb-competition-control" aria-label={i18n.t("Compétition")}><label className="cb-filter" htmlFor="cb-competition">{i18n.t("Compétition")}<select id="cb-competition" data-testid="builder-competition-filter" value={activeCompetition} onChange={event=>setCompetitionFilter(event.target.value)}><option value="all">{i18n.t("Toutes les compétitions")} ({competitionOptions.length})</option>{competitionOptions.map(option=><option key={option.key} value={option.key}>{option.label}{option.country ? ` · ${i18n.tx(option.country)}` : ""} ({option.count})</option>)}</select></label></section>
         <section className="wp-confidence-panel" aria-labelledby="builder-confidence-title">
           <h2 id="builder-confidence-title">{probabilityWords(i18n)[0]}</h2>
@@ -1314,7 +1316,7 @@ function MatchCard({
     {i18n.tx(primary ? <div className="cb-primary"><div><span className="cb-label">{i18n.rich("Choix propos\xE9 \xB7 {{v0}}", {
             v0: i18n.bet(primary.market_label)
           })}</span><strong>{i18n.bet(primary.pick)}</strong><div><span>{primary.analysis_only ? probabilityWords(i18n)[1] : i18n.rich("Cote {{v0}}", {v0:format(i18n,primary.pick_odds)})}</span>
-            <span>{probabilityWords(i18n)[0]} · {winPercent(primary,i18n) || "—"}</span></div>{i18n.tx(primary.synthetic && <span className="cb-estimated">{i18n.t("March\xE9 estim\xE9 \xB7 cote \xE0 confirmer")}</span>)}</div><button type="button" className={`cb-button ${selectedPrimary ? "cb-button--selected" : "cb-button--primary"}`} disabled={!fresh} aria-pressed={Boolean(selectedPrimary)} onClick={() => onPickToggle(match, primary)} data-testid={`builder-quick-${match.match_id}`}>{i18n.tx(selectedPrimary ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />)}{i18n.tx(selectedPrimary ? "Retirer" : "Ajouter")}</button></div> : <div className="cb-no-pick"><Lock aria-hidden="true" /><p>{i18n.tx(match.picks.some(pick => pick.locked) ? "Des marchés de cette rencontre sont réservés aux abonnés." : "Aucune option avec une cote et un horaire disponibles.")}</p>{i18n.tx(match.picks.some(pick => pick.locked) && <Link to="/app/abonnement">{i18n.t("Voir les formules")}<ArrowRight aria-hidden="true" /></Link>)}</div>)}
+            <span>{probabilityWords(i18n)[0]} · {winPercent(primary,i18n) || "—"}</span></div>{i18n.tx(primary.synthetic && <span className="cb-estimated">{i18n.t("March\xE9 estim\xE9 \xB7 cote \xE0 confirmer")}</span>)}</div><button type="button" className={`cb-button ${selectedPrimary ? "cb-button--selected" : "cb-button--primary"}`} disabled={!fresh} aria-pressed={Boolean(selectedPrimary)} data-feedback="confirm" onClick={() => onPickToggle(match, primary)} data-testid={`builder-quick-${match.match_id}`}>{i18n.tx(selectedPrimary ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />)}{i18n.tx(selectedPrimary ? "Retirer" : "Ajouter")}</button></div> : <div className="cb-no-pick"><Lock aria-hidden="true" /><p>{i18n.tx(match.picks.some(pick => pick.locked) ? "Des marchés de cette rencontre sont réservés aux abonnés." : "Aucune option avec une cote et un horaire disponibles.")}</p>{i18n.tx(match.picks.some(pick => pick.locked) && <Link to="/app/abonnement">{i18n.t("Voir les formules")}<ArrowRight aria-hidden="true" /></Link>)}</div>)}
     {i18n.tx(selected && selected._key !== primary?._key && <p className="cb-other-selected"><Check aria-hidden="true" />{i18n.t("Une autre option de cette rencontre est dans ton ticket.")}</p>)}
     {i18n.tx(expanded && <div className="cb-expanded" id={`cb-markets-${encodeURIComponent(match.match_id)}`}>
       {detailStatus==="loading" && <p role="status" className="cb-small-note"><Loader2 className="cb-spin inline" aria-hidden="true" /> {probabilityWords(i18n)[0]}…</p>}
@@ -1331,7 +1333,7 @@ function MatchCard({
             allowed = selectable(match, pick, now),
             disabled = !allowed || !fresh;
           return <div className={`cb-option${picked ? " cb-option--selected" : ""}${pick.locked ? " cb-option--locked" : ""}`} key={pick._key}>
-          <button type="button" className="cb-option-select" disabled={disabled} aria-pressed={picked} onClick={() => onPickToggle(match, pick)} data-testid={`builder-pick-${match.match_id}-${pick.market}-${index}`}>
+          <button type="button" className="cb-option-select" disabled={disabled} aria-pressed={picked} data-feedback="confirm" onClick={() => onPickToggle(match, pick)} data-testid={`builder-pick-${match.match_id}-${pick.market}-${index}`}>
             <span className="cb-option-market">{i18n.bet(pick.market_label)}{i18n.tx(pick.locked ? <Lock aria-hidden="true" /> : picked ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />)}</span>
             <strong className="cb-option-pick">{i18n.tx(pick.locked ? "Sélection réservée" : pick.pick || "Sélection non communiquée")}</strong>
             <span className="cb-option-metrics">

@@ -1,3 +1,6 @@
+import FeedbackSettings from "@/components/FeedbackSettings";
+import { feedback } from "@/lib/feedback";
+import { createWinTracker } from "@/lib/feedbackEvents.mjs";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { visitorRegion } from "@/lib/paymentRegion";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState, Fragment, useRef } from "react";
@@ -279,9 +282,7 @@ function AppLayoutContent({
   children
 }) {
   const experienceWords = useExperienceCopy();
-  const {
-    t
-  } = useLanguage();
+  const { t, language } = useLanguage();
   const {
     user,
     logout
@@ -554,6 +555,7 @@ function AppLayoutContent({
 
         <div className="flex min-w-0 items-center gap-1 shrink-0">
           <button type="button" onClick={()=>setMoreOpen(v=>!v)} aria-label={experienceWords.account} aria-expanded={moreOpen} data-testid="mobile-more-toggle" className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl text-slate-600 hover:bg-slate-100"><Menu className="h-5 w-5" />{qualityWarningCount>0&&<span className="absolute end-1 top-1 h-2 w-2 rounded-full bg-orange-500" aria-label={t("Admin")} />}</button>
+          <FeedbackSettings language={language} />
           <ResultNotificationBell />
           <DisplaySettings />
           <Badge className={cn("hidden min-[540px]:inline-flex text-[10px] font-bold", tierLabel.cls)}>
@@ -627,7 +629,7 @@ function AppLayoutContent({
             <input id="wp-header-search" type="search" value={headerSearch} maxLength={200} onChange={event=>setHeaderSearch(event.target.value)} placeholder={experienceWords.allMatches} />
             <button type="submit" aria-label={experienceWords.open}><ArrowUpRight className="h-4 w-4" aria-hidden="true" /></button>
           </form>
-          <div className="ms-auto flex items-center gap-3"><AppearanceSwitcher /><LanguageSwitcher dark compact /><ResultNotificationBell /><Link to="/app/profil" className="wp-avatar" aria-label={experienceWords.account}>{Array.from(user?.full_name || "W")[0]}</Link></div>
+          <div className="ms-auto flex items-center gap-3"><AppearanceSwitcher /><LanguageSwitcher dark compact /><FeedbackSettings language={language} /><ResultNotificationBell /><Link to="/app/profil" className="wp-avatar" aria-label={experienceWords.account}>{Array.from(user?.full_name || "W")[0]}</Link></div>
         </div>
         <div className="flex-1 min-w-0 max-w-full overflow-x-hidden">
           {children}
@@ -949,6 +951,7 @@ function useNotificationLanguage() {
 function ResultNotificationsProvider({ children }) {
   const { user } = useAuth();
   const uid = user?.id || null;
+  const winTracker = useRef(null);
   const uidRef = useRef(uid);
   uidRef.current = uid;
   const [data, setData] = useState({ owner: null, items: [], follows: [], unread_count: 0 });
@@ -981,6 +984,7 @@ function ResultNotificationsProvider({ children }) {
       });
       if (mounted.current && uidRef.current === uid && !controller.signal.aborted) {
         const value = response.data || {};
+        if (winTracker.current?.(value.items)) feedback("win");
         setData({ owner: uid, items: Array.isArray(value.items) ? value.items : [], follows: Array.isArray(value.follows) ? value.follows : [], unread_count: Math.max(0, Number(value.unread_count) || 0) });
         setFailed(false);
         setLastUpdated(new Date().toISOString());
@@ -999,6 +1003,7 @@ function ResultNotificationsProvider({ children }) {
   }, [uid]);
   useEffect(() => {
     mounted.current = true;
+    winTracker.current = createWinTracker();
     setData({ owner: uid, items: [], follows: [], unread_count: 0 });
     setLastUpdated(null);
     setLoading(false);
@@ -1026,7 +1031,10 @@ function ResultNotificationsProvider({ children }) {
     setBusy(previous => new Set([...previous, key]));
     try {
       await request();
-      if (mounted.current && uidRef.current === uid) await refresh(true);
+      if (mounted.current && uidRef.current === uid) {
+        if (key.startsWith("follow:")) feedback("favorite");
+        await refresh(true);
+      }
       return true;
     } catch (error) {
       if (mounted.current && uidRef.current === uid) {
@@ -1054,7 +1062,7 @@ export function FollowPickButton({ matchId, pick, market, disabled = false, comp
   const unsupported = Boolean(market && !["h2h", "totals", "spreads", "btts", "draw_no_bet", "double_chance", "team_totals"].includes(market));
   const followed = state.follows.find(row => row.match_id === String(matchId) && row.pick === pick);
   const busy = state.loading || state.busy.has(`follow:${matchId}`) || (followed && state.busy.has(`unfollow:${followed.id}`));
-  return <button type="button" data-testid="follow-pick" disabled={Boolean(busy || (!followed && (disabled || unsupported)))} title={!followed && unsupported ? t("Le suivi de ce marché n’est pas encore disponible") : !followed && disabled ? t("Le suivi s’active avant le début de la rencontre") : undefined} aria-pressed={Boolean(followed)} onClick={async event => {
+  return <button type="button" data-feedback={followed ? "tap" : "confirm"} data-testid="follow-pick" disabled={Boolean(busy || (!followed && (disabled || unsupported)))} title={!followed && unsupported ? t("Le suivi de ce marché n’est pas encore disponible") : !followed && disabled ? t("Le suivi s’active avant le début de la rencontre") : undefined} aria-pressed={Boolean(followed)} onClick={async event => {
     event.preventDefault(); event.stopPropagation();
     const ok = followed ? await state.unfollow(followed.id) : await state.follow(String(matchId));
     if (ok) toast.success(t(followed ? "Suivi arrêté" : "Pronostic suivi"));

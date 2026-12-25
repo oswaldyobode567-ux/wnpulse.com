@@ -1,0 +1,50 @@
+import { useSyncExternalStore } from "react";
+import { Volume2, VolumeX, Vibrate, Play } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
+import { feedback, getFeedback, setFeedback, subscribeFeedback } from "@/lib/feedback";
+
+const copy = {
+  fr: ["Sons et vibrations", "Effets sonores", "Vibrations", "Écouter un exemple"],
+  en: ["Sound and vibration", "Sound effects", "Vibration", "Play a sample"],
+  es: ["Sonido y vibración", "Efectos de sonido", "Vibración", "Escuchar un ejemplo"],
+  pt: ["Som e vibração", "Efeitos sonoros", "Vibração", "Ouvir exemplo"],
+  de: ["Ton und Vibration", "Soundeffekte", "Vibration", "Beispiel abspielen"],
+  ar: ["الصوت والاهتزاز", "المؤثرات الصوتية", "الاهتزاز", "استمع إلى مثال"],
+};
+
+export default function FeedbackSettings({ language }) {
+  const { sound, vibration } = useSyncExternalStore(subscribeFeedback, getFeedback);
+  const [title, effects, vibrations, sample] = copy[language] || copy.fr;
+  const Icon = sound ? Volume2 : VolumeX;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" className="inline-grid h-11 w-11 shrink-0 place-items-center rounded-xl hover:bg-orange-500/10 focus-visible:ring-2 focus-visible:ring-orange-500"
+          aria-label={title} title={title} data-feedback="off" data-testid="feedback-settings">
+          <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent data-feedback="off" align="end" collisionPadding={10}
+        className="z-[90] w-64 rounded-2xl p-4 shadow-xl" dir={language === "ar" ? "rtl" : "ltr"}>
+        <h2 className="mb-1 text-sm font-bold">{title}</h2>
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+          <Icon className="h-4 w-4" aria-hidden="true" />
+          <span className="me-auto">{effects}</span>
+          <Switch dir="ltr" aria-label={effects} checked={sound} onCheckedChange={v => setFeedback("sound", v)} />
+        </label>
+        {typeof navigator.vibrate === "function" && (
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+            <Vibrate className="h-4 w-4" aria-hidden="true" />
+            <span className="me-auto">{vibrations}</span>
+            <Switch dir="ltr" aria-label={vibrations} checked={vibration} onCheckedChange={v => setFeedback("vibration", v)} />
+          </label>
+        )}
+        <button type="button" disabled={!sound} onClick={() => feedback("favorite", false)}
+          className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-orange-50 px-2 text-sm font-semibold text-orange-800 disabled:opacity-50">
+          <Play className="h-4 w-4" aria-hidden="true" />{sample}
+        </button>
+      </PopoverContent>
+    </Popover>
+  );
+}

@@ -1,4 +1,6 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { feedback } from "@/lib/feedback";
+import { proActivated } from "@/lib/feedbackEvents.mjs";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import api from "@/lib/api";
 import { trackJourneySignup, trackJourneyReturn } from "@/lib/journey";
 
@@ -16,6 +18,12 @@ function readCachedUser() {
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(readCachedUser);
   const [loading, setLoading] = useState(true);
+  const previousAccount = useRef(null);
+  useEffect(() => {
+    if (loading) return;
+    if (proActivated(previousAccount.current, user)) feedback("pro");
+    previousAccount.current = user;
+  }, [loading, user]);
 
   useEffect(() => {
     const token = localStorage.getItem("pronostix_token");

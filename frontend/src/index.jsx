@@ -1,3 +1,4 @@
+import { installFeedback } from "@/lib/feedback";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -6,6 +7,8 @@ import App from "@/App";
 import { AppearanceProvider, initializeAppearance } from "@/components/AppLayout";
 
 initializeAppearance();
+const uninstallFeedback = installFeedback();
+if (import.meta.hot) import.meta.hot.dispose(uninstallFeedback);
 
 const queryClient = new QueryClient({
   defaultOptions: {

@@ -1,3 +1,5 @@
+import { feedback } from "@/lib/feedback";
+import { newComboWin } from "@/lib/feedbackEvents.mjs";
 import { fanCopy } from "@/lib/fanCopy.mjs";
 import { initialEuro, cycleMoney, toCycleUnits } from "@/utils/montanteEuro.mjs";
 import { loadComboData } from "@/lib/comboRequest";
@@ -163,6 +165,7 @@ export default function MontantePage() {
       });
       const payload = responseData(result.data);
       if (request.signal.aborted || !mounted.current || requestGeneration !== generation.current) return;
+      if (newComboWin(activeData.current, payload)) feedback("combo");
       setData(payload);
       activeData.current = payload;
       setNow(Date.now());
@@ -236,6 +239,7 @@ export default function MontantePage() {
       });
       const payload = responseData(result.data);
       if (!mounted.current || request.signal.aborted || requestGeneration !== generation.current) return;
+      if (newComboWin(activeData.current, payload)) feedback("combo");
       setData(payload);
       activeData.current = payload;
       setRestartConfirmed(false);
