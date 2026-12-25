@@ -1,3 +1,8 @@
+import { createCueSelector } from "./feedbackSequence.mjs";
+import tapAir from "@/assets/feedback/tap-air.wav";
+import tapLight from "@/assets/feedback/tap-light.wav";
+import sportSoft from "@/assets/feedback/sport-soft.wav";
+import pickLight from "@/assets/feedback/pick-light.wav";
 import tap from "@/assets/feedback/tap.wav?inline";
 import sport from "@/assets/feedback/sport.wav";
 import pick from "@/assets/feedback/pick.wav";
@@ -11,24 +16,33 @@ import sample from "@/assets/feedback.wav";
 // Individual, level-matched clips also work with the native media player.
 // Keep tap and follow available even before the first network request.
 const cues = {
-  tap: [tap, 6], sport: [sport, 8], pick: [pick, 10], favorite: [favorite, 12],
-  win: [win, 16], combo: [combo, 18], pro: [pro, 16], goal: [goal, 12], sample: [sample, 0],
+  tap: [[tap, tapAir, tapLight], 6],
+  sport: [[sport, sportSoft], 8],
+  pick: [[pick, pickLight], 10],
+  favorite: [[favorite], 12],
+  win: [[win], 16],
+  combo: [[combo], 18],
+  pro: [[pro], 16],
+  goal: [[goal], 12],
+  sample: [[sample], 0],
 };
 const storageKey = "wnpulse.feedback.v1";
-const defaults = { sound: true, vibration: false };
+const defaults = { sound: true, navigation: true, vibration: false };
 const listeners = new Set();
 const decoded = new Map();
 const playing = new Set();
 let context, player;
 let interacted = false;
-let lastClick = -Infinity;
+let selectCue = createCueSelector();
+let lastPulse = -Infinity;
 let generation = 0;
+let previewTicket;
 let settings = readSettings();
 
 function readSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
-    return { sound: saved?.sound !== false, vibration: saved?.vibration === true };
+    return { sound: saved?.sound !== false, navigation: saved?.navigation !== false, vibration: saved?.vibration === true };
   } catch {
     return defaults;
   }
@@ -44,11 +58,16 @@ function vibrate(duration) {
   try { navigator.vibrate?.(duration); } catch { /* Optional on mobile browsers. */ }
 }
 
-function silence() {
-  generation++;
+function stopPlayers() {
   player?.pause();
   for (const source of playing) source.stop();
   playing.clear();
+}
+
+function silence() {
+  generation++;
+  selectCue = createCueSelector();
+  stopPlayers();
   if (context && context.state !== "closed") context.suspend().catch(() => {});
 }
 
@@ -118,13 +137,19 @@ async function playWeb(url, current) {
 
 export async function feedback(name, haptic = true) {
   if (!interacted || document.hidden) return false;
-  const [url, pulse] = cues[name];
+  const [variants, pulse] = cues[name];
   const now = performance.now();
-  if (name === "tap" && now - lastClick < 75) return false;
-  lastClick = now;
-  const ticket = ++generation;
-  if (haptic && settings.vibration) vibrate(pulse);
+  if (haptic && settings.vibration && now - lastPulse >= 100) {
+    lastPulse = now;
+    vibrate(pulse);
+  }
   if (!settings.sound) return false;
+  const url = selectCue(name, variants, now, settings.navigation);
+  if (!url) return false;
+  // Replaying the sample or accepting a confirmation stops its previous tail.
+  if (name === "sample" || previewTicket === generation) stopPlayers();
+  const ticket = ++generation;
+  if (name === "sample") previewTicket = ticket;
 
   const current = () => ticket === generation && !document.hidden && settings.sound;
   const paths = preferMedia() ? [playMedia, playWeb] : [playWeb, playMedia];
@@ -161,7 +186,7 @@ function onClick(event) {
     target.animate?.([{ scale: "1" }, { scale: "0.965", offset: 0.35 }, { scale: "1" }],
       { duration: 155, easing: "ease-out" });
   }
-  if (target.dataset.feedback === "confirm") return;
+  if (target.dataset.feedback === "confirm" || target.matches('[aria-current="page"], [role=tab][aria-selected="true"]')) return;
   feedback(target.dataset.feedback === "sport" ? "sport" : "tap");
 }
 

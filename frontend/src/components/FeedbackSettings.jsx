@@ -1,16 +1,16 @@
 import { useState, useSyncExternalStore } from "react";
-import { Volume2, VolumeX, Vibrate, Play } from "lucide-react";
+import { Volume2, VolumeX, Vibrate, Play, MousePointer2 } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { feedback, getFeedback, setFeedback, subscribeFeedback } from "@/lib/feedback";
 
 const copy = {
-  fr: ["Sons et vibrations", "Effets sonores", "Vibrations", "Écouter un exemple"],
-  en: ["Sound and vibration", "Sound effects", "Vibration", "Play a sample"],
-  es: ["Sonido y vibración", "Efectos de sonido", "Vibración", "Escuchar un ejemplo"],
-  pt: ["Som e vibração", "Efeitos sonoros", "Vibração", "Ouvir exemplo"],
-  de: ["Ton und Vibration", "Soundeffekte", "Vibration", "Beispiel abspielen"],
-  ar: ["الصوت والاهتزاز", "المؤثرات الصوتية", "الاهتزاز", "استمع إلى مثال"],
+  fr: ["Sons et vibrations", "Effets sonores", "Vibrations", "Écouter un exemple", "Sons de navigation"],
+  en: ["Sound and vibration", "Sound effects", "Vibration", "Play a sample", "Navigation sounds"],
+  es: ["Sonido y vibración", "Efectos de sonido", "Vibración", "Escuchar un ejemplo", "Sonidos al navegar"],
+  pt: ["Som e vibração", "Efeitos sonoros", "Vibração", "Ouvir exemplo", "Sons de navegação"],
+  de: ["Ton und Vibration", "Soundeffekte", "Vibration", "Beispiel abspielen", "Navigationstöne"],
+  ar: ["الصوت والاهتزاز", "المؤثرات الصوتية", "الاهتزاز", "استمع إلى مثال", "أصوات التنقل"],
 };
 
 const messages = {
@@ -23,8 +23,8 @@ const messages = {
 };
 
 export default function FeedbackSettings({ language }) {
-  const { sound, vibration } = useSyncExternalStore(subscribeFeedback, getFeedback);
-  const [title, effects, vibrations, sample] = copy[language] || copy.fr;
+  const { sound, navigation, vibration } = useSyncExternalStore(subscribeFeedback, getFeedback);
+  const [title, effects, vibrations, sample, clicks] = copy[language] || copy.fr;
   const [preview, setPreview] = useState(null);
   const [failure, hint] = messages[language] || messages.fr;
   async function listen() {
@@ -48,6 +48,12 @@ export default function FeedbackSettings({ language }) {
           <Icon className="h-4 w-4" aria-hidden="true" />
           <span className="me-auto">{effects}</span>
           <Switch dir="ltr" aria-label={effects} checked={sound} onCheckedChange={v => { setPreview(null); setFeedback("sound", v); }} />
+        </label>
+        <label className={`flex min-h-11 items-center gap-2 text-sm ${sound ? "cursor-pointer" : "opacity-50"}`}>
+          <MousePointer2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="me-auto">{clicks}</span>
+          <Switch dir="ltr" aria-label={clicks} disabled={!sound} checked={sound && navigation}
+            onCheckedChange={v => setFeedback("navigation", v)} />
         </label>
         {typeof navigator.vibrate === "function" && (
           <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
