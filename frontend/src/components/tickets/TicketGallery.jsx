@@ -153,7 +153,25 @@ export default function TicketGallery() {
   });
   const ready = Boolean(data?.length);
   useEffect(()=>{
-    if (ready && window.location.hash === "#combines") root.current.scrollIntoView({block:"start"});
+    if (!ready || window.location.hash !== "#combines") return;
+    // Results and fixtures above this anchor finish loading independently.
+    const element = root.current;
+    const align = () => {
+      if (window.location.hash === "#combines") element.scrollIntoView({block:"start",behavior:"instant"});
+    };
+    align();
+    if (!window.ResizeObserver) return;
+    const observer = new ResizeObserver(align);
+    observer.observe(element.parentElement);
+    const events = ["pointerdown","wheel","keydown","touchstart"];
+    function stop() {
+      observer.disconnect();
+      clearTimeout(timer);
+      events.forEach(event=>window.removeEventListener(event,stop));
+    }
+    const timer = setTimeout(stop,9000);
+    events.forEach(event=>window.addEventListener(event,stop,{passive:true}));
+    return stop;
   },[ready]);
   return <div ref={root} id="combines">
     {data?.length>0 && <Carousel key={data.map(item=>item.id).join(",")} items={data} visible={visible}/>}
