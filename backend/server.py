@@ -51,6 +51,7 @@ from auth import (
     get_current_user_payload, get_optional_user_payload,
 )
 from social_auth import install_social_auth
+from customer_reviews import install_reviews
 from odds_service import summarize_odds_cache
 from odds_service import (
     fetch_all_matches, refresh_matches_worker, fetch_all_scores,
@@ -11279,6 +11280,9 @@ async def _require_admin(payload: dict) -> dict:
     return user
 
 
+install_reviews(app, db, get_current_user_payload, _get_user_from_payload, _require_admin, _consume_security_limit)
+
+
 class BlogPostInput(BaseModel):
     title: str = Field(..., min_length=8, max_length=160)
     excerpt: str = Field(..., min_length=20, max_length=360)
@@ -18191,6 +18195,8 @@ async def startup_event():
     # Rapports du contrôle automatique : historique limité et purge TTL.
     try:
         await db.followed_predictions.create_index([("user_id", 1), ("state", 1)])
+        await db.customer_reviews.create_index("id", unique=True)
+        await db.customer_reviews.create_index([("hidden", 1), ("created_at", -1), ("id", -1)])
         await db.result_notifications.create_index([("user_id", 1), ("read_at", 1), ("confirmed_at", -1)])
     except Exception as exc:
         logging.getLogger(__name__).warning("Notification indexes unavailable: %s", type(exc).__name__)

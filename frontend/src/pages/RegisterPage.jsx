@@ -15,49 +15,31 @@ const ADULT_MESSAGES = {
   "fr": {
     "Je certifie avoir au moins 18 ans.": "Je certifie avoir au moins 18 ans.",
     "Tu dois certifier avoir au moins 18 ans pour créer un compte.": "Tu dois certifier avoir au moins 18 ans pour créer un compte.",
-    "Rejoins notre canal Telegram": "Rejoins notre canal Telegram",
-    "Retrouve les actualités et les sélections partagées par WNPulse. Adhésion facultative.": "Retrouve les actualités et les sélections partagées par WNPulse. Adhésion facultative.",
-    "Rejoindre le canal": "Rejoindre le canal",
     "Compte créé. Connecte-toi pour continuer.": "Compte créé. Connecte-toi pour continuer."
   },
   "en": {
     "Je certifie avoir au moins 18 ans.": "I certify that I am at least 18 years old.",
     "Tu dois certifier avoir au moins 18 ans pour créer un compte.": "You must certify that you are at least 18 to create an account.",
-    "Rejoins notre canal Telegram": "Join our Telegram channel",
-    "Retrouve les actualités et les sélections partagées par WNPulse. Adhésion facultative.": "Find news and selections shared by WNPulse. Joining is optional.",
-    "Rejoindre le canal": "Join the channel",
     "Compte créé. Connecte-toi pour continuer.": "Account created. Log in to continue."
   },
   "es": {
     "Je certifie avoir au moins 18 ans.": "Certifico que tengo al menos 18 años.",
     "Tu dois certifier avoir au moins 18 ans pour créer un compte.": "Debes certificar que tienes al menos 18 años para crear una cuenta.",
-    "Rejoins notre canal Telegram": "Únete a nuestro canal de Telegram",
-    "Retrouve les actualités et les sélections partagées par WNPulse. Adhésion facultative.": "Descubre las novedades y selecciones de WNPulse. Unirse es opcional.",
-    "Rejoindre le canal": "Unirse al canal",
     "Compte créé. Connecte-toi pour continuer.": "Cuenta creada. Inicia sesión para continuar."
   },
   "pt": {
     "Je certifie avoir au moins 18 ans.": "Declaro que tenho pelo menos 18 anos.",
     "Tu dois certifier avoir au moins 18 ans pour créer un compte.": "É necessário declarar que tens pelo menos 18 anos para criar uma conta.",
-    "Rejoins notre canal Telegram": "Junta-te ao nosso canal Telegram",
-    "Retrouve les actualités et les sélections partagées par WNPulse. Adhésion facultative.": "Descobre as novidades e seleções da WNPulse. A adesão é opcional.",
-    "Rejoindre le canal": "Aderir ao canal",
     "Compte créé. Connecte-toi pour continuer.": "Conta criada. Inicia sessão para continuar."
   },
   "de": {
     "Je certifie avoir au moins 18 ans.": "Ich bestätige, dass ich mindestens 18 Jahre alt bin.",
     "Tu dois certifier avoir au moins 18 ans pour créer un compte.": "Du musst bestätigen, dass du mindestens 18 Jahre alt bist, um ein Konto zu erstellen.",
-    "Rejoins notre canal Telegram": "Tritt unserem Telegram-Kanal bei",
-    "Retrouve les actualités et les sélections partagées par WNPulse. Adhésion facultative.": "Neuigkeiten und Tipps von WNPulse. Der Beitritt ist freiwillig.",
-    "Rejoindre le canal": "Kanal beitreten",
     "Compte créé. Connecte-toi pour continuer.": "Konto erstellt. Melde dich an, um fortzufahren."
   },
   "ar": {
     "Je certifie avoir au moins 18 ans.": "أقر بأن عمري 18 عامًا على الأقل.",
     "Tu dois certifier avoir au moins 18 ans pour créer un compte.": "يجب أن تقر بأن عمرك 18 عامًا على الأقل لإنشاء حساب.",
-    "Rejoins notre canal Telegram": "انضم إلى قناتنا على تيليغرام",
-    "Retrouve les actualités et les sélections partagées par WNPulse. Adhésion facultative.": "تابع أخبار وترشيحات WNPulse. الانضمام اختياري.",
-    "Rejoindre le canal": "الانضمام إلى القناة",
     "Compte créé. Connecte-toi pour continuer.": "تم إنشاء الحساب. سجّل الدخول للمتابعة."
   }
 };
@@ -183,11 +165,6 @@ export default function RegisterPage() {
             </form>
             <SocialSignIn signup ageConfirmed={ageConfirmed} referral={referralCode} disabled={loading} />
             <p className="mt-4 text-center text-xs leading-relaxed text-slate-500">{t("Aucun paiement demandé à l’inscription. WinPulse fournit des analyses statistiques et ne garantit aucun gain.")}</p>
-            <aside className="mt-4 rounded-xl border border-sky-200 bg-sky-50 p-4" aria-label={t("Rejoins notre canal Telegram")}>
-              <h2 className="text-sm font-bold text-slate-900">{t("Rejoins notre canal Telegram")}</h2>
-              <p className="mt-1 text-xs leading-5 text-slate-600">{t("Retrouve les actualités et les sélections partagées par WNPulse. Adhésion facultative.")}</p>
-              <a href="https://t.me/wnplus" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center rounded-lg bg-sky-600 px-4 py-2 text-sm font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-800" data-testid="register-telegram">{t("Rejoindre le canal")} ↗</a>
-            </aside>
             <Link to="/legal/confidentialite" className="mt-3 block text-center text-xs text-orange-700 underline">{t("Politique de confidentialité")}</Link>
             <div className="mt-6 border-t border-slate-100 pt-5 text-center text-sm text-slate-500">{t("Déjà inscrit ?")} <Link to={intent ? `/login?${intent}` : "/login"} className="font-semibold text-orange-600" data-testid="goto-login-link">{t("Se connecter")}</Link></div>
           </Card>
