@@ -203,3 +203,17 @@ class TranslationProvider(unittest.IsolatedAsyncioTestCase):
 
         async with AsyncClient(transport=httpx.MockTransport(respond)) as client:
             self.assertEqual(await generate(client, {}), {"finishReason":"STOP"})
+
+    def test_keep_original_and_reject_bad_outputs(self):
+        import json
+        from review_translation import parse_translations, TranslationError
+        text = "Excellente application."
+        def result(**fields):
+            data = dict(source="fr", en="Great app.", de="Tolle App.", ar="تطبيق ممتاز.",
+                        es="Excelente aplicación.", pt="Excelente aplicação.")
+            return {"finishReason":"STOP", "content":{"parts":[{"text":json.dumps({**data,**fields})}]}}
+        self.assertNotIn("fr",parse_translations(text, result(fr="Paraphrase")))
+        self.assertEqual(parse_translations(text,result())["de"],"Tolle App.")
+        for invalid in ("", "https://example.com", "<a>"):
+            with self.assertRaises(TranslationError):
+                parse_translations(text,result(de=invalid))

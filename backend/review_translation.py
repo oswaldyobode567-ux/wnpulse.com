@@ -45,6 +45,33 @@ async def generate(client, payload):
     return response.json()["candidates"][0]
 
 
+class TranslationError(ValueError):
+    """Only these fixed diagnostic messages are safe to log."""
+
+
+def parse_translations(text, candidate):
+    if candidate.get("finishReason") != "STOP":
+        raise TranslationError("incomplete")
+    raw = "".join(p.get("text", "") for p in candidate["content"]["parts"] if not p.get("thought"))
+    result = json.loads(raw)
+    if not isinstance(result, dict):
+        raise TranslationError("invalid shape")
+    source = str(result.get("source", "")).lower().strip().split("-")[0]
+    translations = {}
+    for lang in LANGUAGES:
+        value = result.get(lang)
+        if lang == source or value == text:
+            continue
+        if not isinstance(value, str) or not value.strip():
+            raise TranslationError("missing " + lang)
+        if len(value) > 3*len(text)+100:
+            raise TranslationError("too long " + lang)
+        if re.search(r"@|(?:https?://|www\.|t\.me/|wa\.me/)|[<>\u202a-\u202e\u2066-\u2069]", value, re.I):
+            raise TranslationError("unsafe " + lang)
+        translations[lang] = value.strip()
+    return translations
+
+
 async def translate(text):
     keys = ("source", *LANGUAGES)
     payload = {
@@ -53,44 +80,41 @@ async def translate(text):
         "generationConfig": {
             "temperature": 0, "maxOutputTokens": 6000, "responseMimeType": "application/json",
             "responseSchema": {"type": "OBJECT", "required": list(keys),
-                               "properties": {k: {"type": "STRING"} for k in keys}},
+                               "properties": {"source": {"type": "STRING", "enum": [*LANGUAGES, "und"]},
+                                              **{k: {"type": "STRING"} for k in LANGUAGES}}},
         },
     }
     async with httpx.AsyncClient(timeout=20) as client:
         candidate = await generate(client, payload)
-    if candidate.get("finishReason") != "STOP":
-        raise ValueError("Incomplete response")
-    raw = "".join(p.get("text", "") for p in candidate["content"]["parts"] if not p.get("thought"))
-    result = json.loads(raw)
-    if not isinstance(result, dict) or not re.fullmatch(r"[a-z]{2}|und", str(result.get("source"))):
-        raise ValueError("Invalid source")
-    for lang in LANGUAGES:
-        value = result.get(lang)
-        if (not isinstance(value, str) or not value.strip() or len(value) > 3*len(text)+100
-                or re.search(r"@|(?:https?://|www\.|t\.me/|wa\.me/)|[<>\u202a-\u202e\u2066-\u2069]", value, re.I)):
-            raise ValueError("Invalid translation")
-    return {lang: result[lang].strip() for lang in LANGUAGES if lang != result["source"]}
+    return parse_translations(text, candidate)
 
 
 async def populate(collection, review_id, field, revision):
     """Claim work across workers, and never write a stale result after an edit or hide."""
     cache = field + "_translations"
-    retry = field + "_translation_retry"
+    retry = field + "_translation_lease"
     now = datetime.now(timezone.utc)
     query = {"id": review_id, "hidden": False, FIELDS[field]: revision}
     try:
         row = await collection.find_one_and_update(
             {**query, cache: {"$exists": False}, "$or": [{retry: {"$exists": False}}, {retry: {"$lte": now.isoformat()}}]},
-            {"$set": {retry: (now + timedelta(minutes=15)).isoformat()}},
+            {"$set": {retry: (now + timedelta(seconds=40)).isoformat()}},
             projection={field: 1, "_id": 0})
         if not row or not row.get(field):
             return
         translations = await asyncio.wait_for(translate(row[field]), timeout=25)
-        await collection.update_one(query, {"$set": {cache: translations}, "$unset": {retry: "", field + "_translate_after": ""}})
+        await collection.update_one(query, {"$set": {cache: translations}, "$unset": {retry: "", field + "_translate_after": "", field + "_translation_retry": ""}})
     except Exception as exc:
         # Never log review content, prompts, keys, or the provider response.
-        logger.warning("Review translation unavailable (%s, HTTP %s)", type(exc).__name__,
+        logger.warning("Review translation unavailable (%s, HTTP %s)",
+                       str(exc) if isinstance(exc, TranslationError) else type(exc).__name__,
                        getattr(getattr(exc, "response", None), "status_code", "-"))
+        # Back off after failure instead of polling while there is no work in progress.
+        try:
+            await collection.update_one({**query, cache: {"$exists": False}},
+                                        {"$set": {retry: (now + timedelta(minutes=30)).isoformat()}})
+        except Exception:
+            logger.warning("Review translation retry could not be scheduled")
 
 
 def localize(row, item, lang, tasks, collection):
@@ -105,11 +129,11 @@ def localize(row, item, lang, tasks, collection):
             if value and value != row[field]:
                 item[field + "_translation"] = value
         elif ai_service.GEMINI_API_KEY:
-            after = row.get(field + "_translation_retry")
+            after = row.get(field + "_translation_lease")
             now = datetime.now(timezone.utc)
             if not after or after <= now.isoformat():
                 tasks.add_task(populate, collection, row["id"], field, row[stamp])
                 pending = True
-            elif after > (now + timedelta(minutes=14)).isoformat():
+            elif after <= (now + timedelta(seconds=40)).isoformat():
                 pending = True
     return pending
