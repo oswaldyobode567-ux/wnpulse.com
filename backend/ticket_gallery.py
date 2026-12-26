@@ -15,13 +15,30 @@ from pymongo.errors import DuplicateKeyError
 
 
 # No year was shown on the screenshots. Each row is home, away, score,
-# both teams to score (yes/no), decimal odds. Monetary amounts are euro cents.
+# selection (boolean for both teams to score, otherwise market key), decimal odds.
+# Monetary amounts and total odds are as displayed, not recalculated returns.
 def record(key, day, odds, stake, payout, legs):
     return dict(id=key, date=day, odds=odds, count=len(legs), stake=stake,
                 payout=payout, legs=legs, published=True)
 
 
 ORIGINALS = [
+    # Selections and final scores matched to /api/track-record?result_mode=match
+    # on 26 Dec 2026. A settled selection is not confirmation of a payout.
+    record("dec26", "26/12", 11.15, 50000, 557500, [
+        ["Hull City", "Liverpool", "1–1", "under_3.5", 1.51],
+        ["Kilmarnock", "Rangers", "1–4", "away", 1.32],
+        ["Avellino", "Juve Stabia", "6–0", "home", 2.05],
+        ["Tottenham Hotspur", "Bournemouth", "1–0", "under_2.5", 2.10],
+        ["Leicester City", "Wimbledon", "4–1", "home", 1.30],
+    ]),
+    # The four rounded prices yield 5.76. The ticket itself shows 5.78.
+    record("dec25", "25/12", 5.78, 50000, 289000, [
+        ["UNLV Rebels", "San Diego State Aztecs", "47–25", "home", 1.77],
+        ["Philadelphia Eagles", "Houston Texans", "13–17", "away", 1.36],
+        ["New York Knicks", "San Antonio Spurs", "91–93", "away", 1.65],
+        ["Chicago Bears", "Green Bay Packers", "21–19", "home", 1.45],
+    ]),
     record("dec15", "15/12", 10.46, 50000, 523000, [
         ["Omonia Aradippou", "Omónia Nicosie", "2–2", True, 1.78],
         ["Al Ahli SC", "Al-Ettifaq", "3–1", True, 1.90],
@@ -58,9 +75,6 @@ ORIGINALS = [
         ["NK Osijek", "Varaždin", "2–1", True, 1.88],
         ["Real Sociedad", "Getafe", "2–0", False, 1.90],
     ]),
-    # The last two images show no final scores. A settled image is required.
-    dict(id="dec26", date="26/12", odds=11.15, count=5, published=False),
-    dict(id="dec25", date="25/12", odds=5.78, count=4, published=False),
 ]
 BASE = {row["id"]: row for row in ORIGINALS}
 

@@ -1,49 +1,63 @@
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import * as Dialog from "@radix-ui/react-dialog";
 import useEmblaCarousel from "embla-carousel-react";
-import { ArrowRight, ChevronLeft, ChevronRight, Maximize2, Pause, Play, Ticket, X } from "lucide-react";
+import { Download, ArrowRight, ChevronLeft, ChevronRight, Maximize2, Pause, Play, Ticket, X } from "lucide-react";
 import api, { API } from "@/lib/api";
 import { useLanguage } from "@/components/AppLayout";
 import { ticketCopy } from "./copy";
+import { ticketArt } from "./ticketArt.mjs";
 import "./gallery.css";
 
+function saveImage(event, image, id) {
+  // The link still downloads the vector version if PNG export is unavailable.
+  if (!image?.naturalWidth) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = image.naturalWidth * 2;
+  canvas.height = image.naturalHeight * 2;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const png = canvas.toDataURL("image/png");
+  if (!png.startsWith("data:image/png")) return;
+  const link = document.createElement("a");
+  link.download = "WinPulse-"+id+".png";
+  link.href = png;
+  event.preventDefault();
+  link.click();
+}
+
 function Slip({ ticket, t, locale, large = false }) {
-  const { date, count, odds, legs, image_id, id } = ticket;
+  const graphic = useRef(null);
+  const { date, count, odds, image_id, id } = ticket;
+  const art = useMemo(()=>image_id ? null : ticketArt(ticket,t,locale),[image_id,ticket,t,locale]);
   const number = new Intl.NumberFormat(locale,{minimumFractionDigits:2,maximumFractionDigits:2});
-  const money = new Intl.NumberFormat(locale,{style:"currency",currency:"EUR"});
   const label = [date || t.date, count+" "+t.matches, t.odds+" "+number.format(odds)].join(" · ");
+  if (art) return <span className="tg-slip tg-art">
+    <img ref={graphic} className="tg-graphic" src={art.src} alt={art.alt} width="800" height="1090" draggable={false}/>
+    {large ? <a onClick={event=>saveImage(event,graphic.current,id)} href={art.src} download={"WinPulse-"+id+".svg"} className="tg-open">
+      <Download size={16}/>{t.save}
+    </a> : <span className="tg-open"><Maximize2 size={14}/>{t.open}</span>}
+  </span>;
   return <span className="tg-slip">
     <span className="tg-top">
-      <span><Ticket size={17} />{image_id ? t.photo : t.transcript}</span>
+      <span><Ticket size={17} />{t.photo}</span>
       <span dir="ltr">{date || t.date}</span>
     </span>
-    {image_id ?
-      <img className="tg-photo" alt={label} loading={large ? "eager" : "lazy"}
-        src={API+"/ticket-gallery/"+id+"/"+image_id+"/"+(large?"photo":"thumb")} /> :
-      <span className="tg-matches">
-        {legs.map(([home,away,score,yes,price]) =>
-          <span className="tg-leg" key={home+away}>
-            <span className="tg-score" dir="ltr"><span>{home}</span><b>{score}</b><span>{away}</span></span>
-            <span className="tg-pick"><span>{t.market} · <strong>{yes?t.yes:t.no}</strong></span><b>{number.format(price)}</b></span>
-          </span>)}
-      </span>}
+    <img className="tg-photo" alt={label} loading={large ? "eager" : "lazy"}
+      src={API+"/ticket-gallery/"+id+"/"+image_id+"/"+(large?"photo":"thumb")} />
     <span className="tg-bottom">
       <span>{count} {t.matches}</span>
       <span>{t.odds} <b>{number.format(odds)}</b></span>
     </span>
-    {!image_id && <span className="tg-money">
-      <span>{t.stake}<b>{money.format(ticket.stake/100)}</b></span>
-      <span>{t.payout}<b>{money.format(ticket.payout/100)}</b></span>
-    </span>}
     {!large && <span className="tg-open"><Maximize2 size={14}/>{t.open}</span>}
   </span>;
 }
 
 function Carousel({ items, visible }) {
   const {language, locale} = useLanguage();
-  const t = ticketCopy(language);
+  const t = useMemo(()=>ticketCopy(language),[language]);
   const [viewport, slider] = useEmblaCarousel({ loop:true, containScroll:false, align:"center", duration:36 });
   const [index, setIndex] = useState(0);
   const [open, setOpen] = useState(false);
