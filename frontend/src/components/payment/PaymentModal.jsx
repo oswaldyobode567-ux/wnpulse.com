@@ -1,3 +1,4 @@
+import { ReviewShowcase } from "@/components/reviews/Reviews";
 import { useNavigate } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -15,6 +16,7 @@ export default function PaymentModal({ isOpen, onClose }) {
       <DialogHeader><DialogTitle>WinPulse Pro</DialogTitle>
         <DialogDescription>{t("Compare les accès et découvre les moyens de paiement disponibles.")}</DialogDescription>
       </DialogHeader>
+      {isOpen && <ReviewShowcase small />}
       <Button className="wp-gradient-warm min-h-11 text-white" onClick={() => {
         trackJourney("pro");
         onClose?.();

@@ -1,3 +1,4 @@
+import { ReviewLink, ReviewShowcase } from "@/components/reviews/Reviews";
 import FeedbackSettings from "@/components/FeedbackSettings";
 import Matchday from "@/components/Matchday";
 import { previewRows, publicRead } from "@/lib/publicRead.mjs";
@@ -450,7 +451,10 @@ export default function LandingPage() {
                   {user ? t("Ouvrir l’application") : t("Créer mon compte gratuit")}
                 </Button>
               </div>
-              <Link to="/resultats" className="wp-result-link mt-4 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-600" data-testid="hero-results-btn">{t("Consulter l’historique complet")}<ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" /></Link>
+              <div className="mt-4 flex flex-wrap items-center gap-x-5">
+              <Link to="/resultats" className="wp-result-link inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-600" data-testid="hero-results-btn">{t("Consulter l’historique complet")}<ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" /></Link>
+              <ReviewLink />
+              </div>
               <div className="wp-enter mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 text-sm text-slate-500 sm:gap-6" style={{ "--wp-delay": "320ms" }}>
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="h-4 w-4 text-emerald-500" />
@@ -618,6 +622,9 @@ export default function LandingPage() {
         </div>
       </section>
 
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8" data-testid="landing-reviews">
+        <ReviewShowcase />
+      </div>
       <section id="pricing" className="wp-editorial-pricing bg-slate-950 text-white border-t border-neutral-200 relative overflow-hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 relative">
           <div data-wp-reveal className="text-center mb-12">
@@ -735,6 +742,8 @@ export default function LandingPage() {
             <Link to="/legal/confidentialite" className="text-slate-600 hover:text-orange-600 font-semibold" data-testid="footer-legal-confidentialite">{t("Confidentialité")}</Link>
             <span className="text-slate-300">·</span>
             <Link to="/legal/jeu-responsable" className="text-rose-600 hover:text-rose-700 font-semibold" data-testid="footer-legal-jeu">{t("Jeu responsable · 18+")}</Link>
+            <span className="text-slate-300">·</span>
+            <ReviewLink />
             <span className="text-slate-300">·</span>
             <Link to="/resultats" className="text-slate-600 hover:text-orange-600 font-semibold">{t("Track record")}</Link>
             <span className="text-slate-300">·</span>

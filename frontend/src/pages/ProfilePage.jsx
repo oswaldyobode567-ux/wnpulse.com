@@ -1,3 +1,4 @@
+import { ReviewLink } from "@/components/reviews/Reviews";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AppLayout, { usePageLanguage } from "@/components/AppLayout";
@@ -232,6 +233,7 @@ export default function ProfilePage() {
           </div>
         </Card>
 
+        <div className="mb-3"><ReviewLink write /></div>
         <nav aria-label={i18n.t("Mon compte")} className="mb-5 grid gap-2 sm:grid-cols-3" data-testid="profile-quick-links"><Link to="/app/abonnement" className="rounded-xl border border-slate-200 bg-white p-3 text-sm font-bold text-orange-700 hover:bg-orange-50">{i18n.t("Abonnement")} →</Link><Link to="/app/parrainage" className="rounded-xl border border-slate-200 bg-white p-3 text-sm font-bold text-orange-700 hover:bg-orange-50">{i18n.t("Parrainage")} →</Link><Link to="/app/vue-ensemble" className="rounded-xl border border-slate-200 bg-white p-3 text-sm font-bold text-orange-700 hover:bg-orange-50">{i18n.t("Vue d’ensemble")} →</Link></nav>
         <Tabs value={tab} onValueChange={setTab} className="space-y-5">
           <TabsList className="grid h-auto w-full grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">

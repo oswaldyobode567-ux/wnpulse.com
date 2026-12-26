@@ -1,3 +1,4 @@
+import { ReviewInvitation } from "@/components/reviews/Reviews";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import api from "@/lib/api";
 import SportsQuickNav from "@/components/SportsQuickNav";
@@ -1542,6 +1543,7 @@ export function MatchCataloguePage() {
               </details>)}
           </div>
         </section>}
+        <ReviewInvitation />
         <section id="dashboard-matches" className="scroll-mt-6" aria-labelledby="dashboard-matches-title" data-testid="dashboard-matches">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
             <div className="min-w-0"><h2 id="dashboard-matches-title" className="flex items-center gap-2 font-heading text-lg sm:text-xl font-bold text-slate-900"><Activity className="h-5 w-5 shrink-0 text-orange-500" aria-hidden="true" />{t("Explorer les rencontres")}</h2>

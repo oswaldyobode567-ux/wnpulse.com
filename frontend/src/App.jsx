@@ -11,6 +11,7 @@ import { RefreshCw } from "lucide-react";
 import api from "@/lib/api";
 import { warmJournal } from "@/lib/resultJournal";
 
+const ReviewsPage = lazy(() => import("@/pages/ReviewsPage"));
 const LandingPage = lazy(() => import("@/pages/LandingPage"));
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const RegisterPage = lazy(() => import("@/pages/RegisterPage"));
@@ -88,6 +89,7 @@ export default function App() {
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password/:token" element={<ResetPasswordPage />} />
 
+          <Route path="/avis" element={<ReviewsPage />} />
           <Route path="/resultats" element={<TrackRecordPage />} />
           <Route path="/blog" element={<BlogPage />} />
           <Route path="/blog/:slug" element={<BlogPostPage />} />
@@ -176,7 +178,7 @@ function PublicLanguageBar() {
   } = useLocation();
   const { t, language } = useLanguage();
   useEffect(() => {
-    if (pathname === "/blog" || pathname.startsWith("/blog/")) return;
+    if (pathname === "/avis" || pathname === "/blog" || pathname.startsWith("/blog/")) return;
     const titles = {
       fr: "Analyses sportives et résultats", en: "Sports analysis and results",
       es: "Análisis deportivos y resultados", pt: "Análises desportivas e resultados",

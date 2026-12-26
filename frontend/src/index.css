@@ -693,3 +693,15 @@ html[data-wp-theme] .wp-premium .wp-series .text-white {color:#fff}
 html[data-wp-theme] .wp-premium .wp-series :is(.text-slate-300, .text-slate-400) {color:#dbe5f3}
 html[data-wp-theme] .wp-premium .wp-series .text-orange-200 {color:#fed7aa}
 .wp-series svg[aria-hidden="true"] {pointer-events:none}
+
+/* Keep the review header and calls to action legible in either appearance. */
+.wp-premium .wp-review-banner {
+  background: radial-gradient(ellipse at 92% 120%, #763512 0, transparent 53%), #101b2c;
+  color: #fff;
+}
+html[data-wp-theme] .wp-premium .wp-review-banner :is(a,h1,p) { color: #fff; }
+html[data-wp-theme] .wp-premium .wp-review-action {
+  background: #ba410b;
+  color: #fff;
+}
+html[data-wp-theme] .wp-premium .wp-review-action:hover { background:#983509; }

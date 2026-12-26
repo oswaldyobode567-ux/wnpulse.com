@@ -1,3 +1,4 @@
+import { ReviewShowcase } from "@/components/reviews/Reviews";
 import WinningExamples from "@/components/WinningExamples";
 import { winsCopy } from "@/lib/verifiedWins.mjs";
 import { EuropeanDurationOffers, WeroInstructions, periodLabel, weroCopy } from "@/components/WeroPayment";
@@ -280,6 +281,7 @@ export default function SubscriptionPage() {
           onPay={weroAvailable && !isCurrent && !returning ? openPayment : null} />}
         <PaymentReturnStatus refreshUser={refresh} />
         <WinningExamples />
+        <ReviewShowcase />
         <PaymentHelp i18n={i18n} />
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,.8fr)]">
           <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 sm:p-6" data-testid="pro-comparison"><h2 className="text-xl font-extrabold text-slate-900">{w.compare}</h2><div className="mt-5 grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b pb-3 text-xs font-bold text-slate-500"><span>{w.feature}</span><span>Free</span><span className="text-orange-700">Pro</span></div>{[[w.selections,w.freeSelections,w.paidSelections],[w.availableData,w.preview,w.included],[w.savedSearches,'3','8'],[w.follow,w.included,w.included],[w.history,w.included,w.included],[w.combos,w.preview,w.included]].map(([label,free,pro],index)=><div key={index} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-4 text-xs leading-5 sm:text-sm"><span className="break-words font-semibold text-slate-800">{label}</span><span className="break-words text-slate-500">{free}</span><span className="break-words font-bold text-orange-700">{pro}</span></div>)}<p className="mt-4 text-xs leading-6 text-slate-500">{w.coverage}</p></section>

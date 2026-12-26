@@ -77,6 +77,7 @@ export function trackJourneyReturn(userId) {
 
 export function proIntent(search) {
   const params = new URLSearchParams(search);
+  if (params.get("next") === "avis") return "next=avis";
   if (params.get("next") !== "pro") return "";
   const ref = params.get("reference");
   return "next=pro" + (/^PE-[A-F0-9]{8}$/.test(ref || "") ? `&reference=${ref}` : "");
@@ -84,6 +85,7 @@ export function proIntent(search) {
 export function destinationAfterAuth(search) {
   const intent = proIntent(search);
   if (!intent) return "/app";
+  if (intent === "next=avis") return "/avis#donner";
   const reference = new URLSearchParams(intent).get("reference");
   return "/app/abonnement" + (reference ? `?payment=return&reference=${reference}` : "");
 }
