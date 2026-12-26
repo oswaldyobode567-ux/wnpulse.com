@@ -76,7 +76,7 @@ function Editor({mine,t,language,onChange}) {
           change("scores",next);
         }}/>)}</div>
       </details>
-      <p className="text-xs leading-5 text-slate-600">{t("notice")}</p>
+      <p className="text-xs leading-5 text-slate-600">{t("notice")} {t("translationNotice")}</p>
       <button type="submit" className={primary+" w-full"} disabled={busy}>{busy?"…":t(old?"save":"publish")}</button>
     </>}
     {old && <button type="button" className="min-h-11 text-sm font-semibold text-rose-700" disabled={busy} onClick={()=>submit(true)}>{t("remove")}</button>}
@@ -147,7 +147,7 @@ export default function ReviewsPage() {
         </div>
         <details className="rounded-2xl border bg-white p-4 text-sm leading-6">
           <summary className="cursor-pointer font-bold">{t("rules")}</summary>
-          <p className="mt-3 text-slate-600">{t("policy")}</p>
+          <p className="mt-3 text-slate-600">{t("policy")} {t("translationNotice")}</p>
           <a className="text-orange-700 underline" href="mailto:contact@wnpulse.com">contact@wnpulse.com</a>
         </details>
       </aside>

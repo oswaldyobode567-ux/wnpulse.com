@@ -8,10 +8,11 @@ import api from "@/lib/api";
 import { reviewCopy } from "./copy";
 
 export function useReviews(page = 1, highlights = false) {
+  const {language} = useLanguage();
   return useQuery({
-    queryKey: ["reviews", "public", page, highlights],
-    queryFn: async ({signal}) => (await api.get("/reviews", { params:{page, highlights}, signal, publicJournal:true, timeout:9000 })).data,
-    retry: 1, staleTime: 15000, refetchOnWindowFocus:true, refetchInterval: highlights ? false : 30000,
+    queryKey: ["reviews", "public", page, highlights, language],
+    queryFn: async ({signal}) => (await api.get("/reviews", { params:{page, highlights, lang:language}, signal, publicJournal:true, timeout:9000 })).data,
+    retry: 1, staleTime: 15000, refetchOnWindowFocus:true, refetchInterval: query => query.state.data?.translation_pending ? 5000 : (highlights ? false : 30000),
   });
 }
 
@@ -31,6 +32,26 @@ export function Summary({data}) {
     <Star className="h-4 w-4 fill-amber-400 text-amber-500" aria-hidden="true"/>
     {data.average.toLocaleString(language, {maximumFractionDigits:2})}/5 · {data.count} {t("count")}
   </span>;
+}
+
+function ReviewText({original, translation, compact = false}) {
+  const {language} = useLanguage();
+  const t = reviewCopy(language);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const translated = Boolean(translation && !showOriginal);
+  return <div className="min-w-0">
+    <p dir="auto" lang={translated ? language : undefined}
+       className={"text-sm leading-6 [overflow-wrap:anywhere] "+(compact?"line-clamp-4":"")}>
+      {translated ? translation : original}
+    </p>
+    {translation && <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+      <span>{t(translated ? "translated" : "original")}</span>
+      <button type="button" className="min-h-9 font-semibold text-orange-700 underline underline-offset-2"
+        onClick={()=>setShowOriginal(value=>!value)}>
+        {t(translated ? "showOriginal" : "showTranslation")}
+      </button>
+    </div>}
+  </div>;
 }
 
 export function ReviewCard({item, compact=false, children}) {
@@ -53,12 +74,14 @@ export function ReviewCard({item, compact=false, children}) {
       <span className="inline-flex gap-1" role="img" aria-label={item.rating+"/5"}>{[1,2,3,4,5].map(n=><Star key={n} className={"h-4 w-4 "+(n<=item.rating?"fill-amber-400 text-amber-500":"text-slate-300")}/>)}</span>
       {item.featured && <span className="text-xs font-semibold text-orange-700">{t("featured")}</span>}
     </div>
-    <p dir="auto" className={"text-sm leading-6 [overflow-wrap:anywhere] "+(compact?"line-clamp-4":"")}>{item.text}</p>
+    <ReviewText key={language+item.updated_at} original={item.text} translation={item.text_translation} compact={compact}/>
     {!compact && Object.keys(item.scores || {}).length>0 && <details>
       <summary className="cursor-pointer text-xs font-semibold text-slate-600">{t("overall")} · {item.rating}/5</summary>
       {Object.entries(item.scores).map(([k,v])=><div key={k} className="mt-2 flex justify-between text-sm"><span>{t(k)}</span><b>{v}/5</b></div>)}
     </details>}
-    {!compact && item.reply && <div className="rounded-xl bg-slate-50 p-4 text-sm leading-6 [overflow-wrap:anywhere]"><b>{t("reply")}</b><p dir="auto">{item.reply}</p></div>}
+    {!compact && item.reply && <div className="rounded-xl bg-slate-50 p-4 text-sm leading-6 [overflow-wrap:anywhere]"><b>{t("reply")}</b>
+      <ReviewText key={language+item.reply_at} original={item.reply} translation={item.reply_translation}/>
+    </div>}
     {children}
   </article>;
 }

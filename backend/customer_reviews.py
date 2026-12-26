@@ -136,7 +136,7 @@ def install_reviews(app, db, auth, account, admin, limit):
         if lang in LANGUAGES:
             for field in FIELDS:
                 projection[field + "_translations"] = 1
-                projection[field + "_translate_after"] = 1
+                projection[field + "_translation_retry"] = 1
         rows = await reviews.find({"hidden": False}, projection).sort(order).skip(
             (page-1)*size).to_list(length=size)
         result = {**await summary(), "items": [present(r) for r in rows]}
@@ -168,7 +168,7 @@ def install_reviews(app, db, auth, account, admin, limit):
             # be republished by editing it, including during concurrent requests.
             await reviews.update_one({"_id": uid, "hidden": False}, {"$set": fields,
                 "$unset": {field + suffix: "" for field in FIELDS
-                           for suffix in ("_translations", "_translate_after")},
+                           for suffix in ("_translations", "_translation_retry", "_translate_after")},
                 "$setOnInsert": {"id": uuid4().hex, "created_at": now, "reports": []}}, upsert=True)
         except DuplicateKeyError:
             raise HTTPException(409, "Review under moderation")
@@ -225,7 +225,7 @@ def install_reviews(app, db, auth, account, admin, limit):
             change["featured"] = body.action == "feature"
         update = {"$set": change}
         if body.action == "reply":
-            update["$unset"] = {"reply_translations": "", "reply_translate_after": ""}
+            update["$unset"] = {"reply_translations": "", "reply_translation_retry": "", "reply_translate_after": ""}
         result = await reviews.update_one(query, update)
         if not result.matched_count:
             raise HTTPException(409, "Review changed")

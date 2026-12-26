@@ -1,4 +1,9 @@
 const words = {
+  translated: "Traduction automatique|Automatic translation|Traducción automática|Tradução automática|Automatisch übersetzt|ترجمة آلية",
+  original: "Texte original|Original text|Texto original|Texto original|Originaltext|النص الأصلي",
+  showOriginal: "Voir l’original|Show original|Ver original|Ver original|Original anzeigen|عرض النص الأصلي",
+  showTranslation: "Voir la traduction|Show translation|Ver traducción|Ver tradução|Übersetzung anzeigen|عرض الترجمة",
+  translationNotice: "Le texte public peut être traduit automatiquement par Google Gemini.|Public text may be automatically translated by Google Gemini.|Google Gemini puede traducir automáticamente el texto público.|O texto público pode ser traduzido automaticamente pelo Google Gemini.|Öffentliche Texte können von Google Gemini automatisch übersetzt werden.|قد يترجم Google Gemini النص العام تلقائيًا.",
   title: "Avis clients|Customer reviews|Opiniones|Avaliações|Bewertungen|آراء المستخدمين",
   heading: "WinPulse vu par ses utilisateurs|What users say about WinPulse|Opiniones sobre WinPulse|O que dizem sobre a WinPulse|WinPulse aus Nutzersicht|وين بالس بعيون المستخدمين",
   count: "avis|reviews|opiniones|avaliações|Bewertungen|تقييمات",

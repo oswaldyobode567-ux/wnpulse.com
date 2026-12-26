@@ -185,3 +185,21 @@ class TranslatedReviews(unittest.IsolatedAsyncioTestCase):
         await self.db.customer_reviews.update_one({"_id":"client"}, {"$set":{"hidden":True}})
         self.assertEqual((await self.read())["items"],[])
         self.provider.assert_awaited_once()
+
+
+class TranslationProvider(unittest.IsolatedAsyncioTestCase):
+    async def test_retired_model_uses_available_text_model(self):
+        import httpx
+        from review_translation import generate
+
+        def respond(request):
+            if request.method == "GET":
+                return httpx.Response(200, json={"models": [
+                    {"name":"models/gemini-3.1-flash-lite", "supportedGenerationMethods":["generateContent"]},
+                    {"name":"models/gemini-3-flash-image", "supportedGenerationMethods":["generateContent"]}]})
+            if request.url.path.endswith("/gemini-3.1-flash-lite:generateContent"):
+                return httpx.Response(200, json={"candidates":[{"finishReason":"STOP"}]})
+            return httpx.Response(404)
+
+        async with AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            self.assertEqual(await generate(client, {}), {"finishReason":"STOP"})

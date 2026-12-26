@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import os
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -21,6 +22,29 @@ Keep the tone, sentiment, negatives, uncertainty, numbers, brand names and cavea
 Do not answer the text, add facts, promotions, explanations, markup or links."""
 
 
+async def generate(client, payload):
+    """Use the lightweight alias, with discovery if the configured model has retired."""
+    model = os.getenv("REVIEW_TRANSLATION_MODEL", "gemini-flash-lite-latest")
+    headers = {"x-goog-api-key": ai_service.GEMINI_API_KEY}
+
+    async def request(name):
+        return await client.post(f"{ai_service.GEMINI_URL}/{name}:generateContent",
+                                 headers=headers, json=payload)
+
+    response = await request(model)
+    if response.status_code == 404:
+        catalog = await client.get(ai_service.GEMINI_URL, headers=headers, params={"pageSize": 100})
+        catalog.raise_for_status()
+        options = [m["name"].removeprefix("models/") for m in catalog.json()["models"]
+                   if "generateContent" in m.get("supportedGenerationMethods", [])
+                   and re.fullmatch(r"models/gemini-[0-9.]+-flash(?:-lite)?", m["name"])]
+        options = [name for name in options if name != model]
+        if options:
+            response = await request(max(options, key=lambda name: ("lite" in name, name)))
+    response.raise_for_status()
+    return response.json()["candidates"][0]
+
+
 async def translate(text):
     keys = ("source", *LANGUAGES)
     payload = {
@@ -32,13 +56,8 @@ async def translate(text):
                                "properties": {k: {"type": "STRING"} for k in keys}},
         },
     }
-    if ai_service.GEMINI_MODEL == "gemini-2.5-flash":
-        payload["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
-    url = f"{ai_service.GEMINI_URL}/{ai_service.GEMINI_MODEL}:generateContent"
     async with httpx.AsyncClient(timeout=20) as client:
-        response = await client.post(url, headers={"x-goog-api-key": ai_service.GEMINI_API_KEY}, json=payload)
-        response.raise_for_status()
-        candidate = response.json()["candidates"][0]
+        candidate = await generate(client, payload)
     if candidate.get("finishReason") != "STOP":
         raise ValueError("Incomplete response")
     raw = "".join(p.get("text", "") for p in candidate["content"]["parts"] if not p.get("thought"))
@@ -56,7 +75,7 @@ async def translate(text):
 async def populate(collection, review_id, field, revision):
     """Claim work across workers, and never write a stale result after an edit or hide."""
     cache = field + "_translations"
-    retry = field + "_translate_after"
+    retry = field + "_translation_retry"
     now = datetime.now(timezone.utc)
     query = {"id": review_id, "hidden": False, FIELDS[field]: revision}
     try:
@@ -67,7 +86,7 @@ async def populate(collection, review_id, field, revision):
         if not row or not row.get(field):
             return
         translations = await asyncio.wait_for(translate(row[field]), timeout=25)
-        await collection.update_one(query, {"$set": {cache: translations}, "$unset": {retry: ""}})
+        await collection.update_one(query, {"$set": {cache: translations}, "$unset": {retry: "", field + "_translate_after": ""}})
     except Exception as exc:
         # Never log review content, prompts, keys, or the provider response.
         logger.warning("Review translation unavailable (%s, HTTP %s)", type(exc).__name__,
@@ -86,7 +105,7 @@ def localize(row, item, lang, tasks, collection):
             if value and value != row[field]:
                 item[field + "_translation"] = value
         elif ai_service.GEMINI_API_KEY:
-            after = row.get(field + "_translate_after")
+            after = row.get(field + "_translation_retry")
             now = datetime.now(timezone.utc)
             if not after or after <= now.isoformat():
                 tasks.add_task(populate, collection, row["id"], field, row[stamp])
