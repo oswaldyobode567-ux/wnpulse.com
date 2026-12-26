@@ -12,8 +12,11 @@ test("logging in to review preserves the intent without accepting arbitrary dest
   assert.equal(ctx.destinationAfterAuth("?next=pro&reference=PE-AABBCCDD"),"/app/abonnement?payment=return&reference=PE-AABBCCDD");
 });
 
-test("no regional Telegram invitation in the public acquisition funnel", () => {
-  for (const path of ["index.html","public/index.html","src/pages/RegisterPage.jsx","src/pages/LandingPage.jsx"]) {
-    assert.doesNotMatch(readFileSync(new URL("../"+path,import.meta.url),"utf8"), /t\.me\/wnplus|Rejoin(?:s|dre).*canal Telegram/i);
+test("the public invitations point to the WinPulse Telegram channel", () => {
+  for (const page of ["RegisterPage", "LandingPage"]) {
+    const source = readFileSync(new URL("../src/pages/"+page+".jsx",import.meta.url),"utf8");
+    const links = source.match(/<a href="https:\/\/t\.me\/wnplus"[^>]*/g) || [];
+    assert.equal(links.length, 1, page);
+    assert.match(links[0], /target="_blank" rel="noopener noreferrer"/);
   }
 });

@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
+  Send,
   Zap,
   TrendingUp,
   Brain,
@@ -198,6 +199,7 @@ export default function LandingPage() {
   const [paymentCountry] = usePaymentCountry();
   const { config: regionalConfig } = useRegionalPaymentConfig(paymentCountry);
   const regionalOffer = regionalPrice(paymentCountry, regionalConfig);
+  const telegramLabel = ({fr: "Rejoindre notre canal Telegram", en: "Join our Telegram channel", es: "Únete a nuestro canal de Telegram", pt: "Junta-te ao nosso canal Telegram", de: "Unserem Telegram-Kanal beitreten", ar: "انضم إلى قناتنا على تيليغرام"})[language] || "Rejoindre notre canal Telegram";
   const motionRoot = useLandingMotion();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -451,6 +453,7 @@ export default function LandingPage() {
                   {user ? t("Ouvrir l’application") : t("Créer mon compte gratuit")}
                 </Button>
               </div>
+              <div className="mt-3 max-lg:order-[-2]"><a href="https://t.me/wnplus" target="_blank" rel="noopener noreferrer" onClick={() => trackJourney("telegram")} className="inline-flex min-h-11 max-sm:w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-bold text-sky-700 hover:bg-sky-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500" data-testid="landing-telegram"><Send aria-hidden="true" className="h-4 w-4 shrink-0" />{telegramLabel}</a></div>
               <div className="mt-4 flex flex-wrap items-center gap-x-5">
               <Link to="/resultats" className="wp-result-link inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-600" data-testid="hero-results-btn">{t("Consulter l’historique complet")}<ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" /></Link>
               <ReviewLink />
