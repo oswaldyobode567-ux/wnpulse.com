@@ -5,9 +5,11 @@ from uuid import uuid4
 import re
 import unicodedata
 
-from fastapi import Depends, HTTPException, Query, Response
+from fastapi import BackgroundTasks, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pymongo.errors import DuplicateKeyError
+
+from review_translation import FIELDS, LANGUAGES, localize
 
 
 Rating = Annotated[int, Field(strict=True, ge=1, le=5)]
@@ -122,15 +124,27 @@ def install_reviews(app, db, auth, account, admin, limit):
             "count": 0, "average": None}
 
     @app.get("/api/reviews")
-    async def public_reviews(response: Response, page: int = Query(1, ge=1, le=100000), highlights: bool = False):
+    async def public_reviews(response: Response, tasks: BackgroundTasks, page: int = Query(1, ge=1, le=100000),
+                             highlights: bool = False, lang: str = Query("", max_length=32)):
+        lang = lang.lower().replace("_", "-").split("-")[0]
         response.headers["Cache-Control"] = "no-store"
         order = [("created_at", -1), ("id", -1)]
         if highlights:
             order.insert(0, ("featured", -1))
         size = 3 if highlights else 10
-        rows = await reviews.find({"hidden": False}, {k: 1 for k in PUBLIC}).sort(order).skip(
+        projection = {k: 1 for k in PUBLIC}
+        if lang in LANGUAGES:
+            for field in FIELDS:
+                projection[field + "_translations"] = 1
+                projection[field + "_translate_after"] = 1
+        rows = await reviews.find({"hidden": False}, projection).sort(order).skip(
             (page-1)*size).to_list(length=size)
-        return {**await summary(), "items": [present(r) for r in rows]}
+        result = {**await summary(), "items": [present(r) for r in rows]}
+        if lang in LANGUAGES:
+            for row, item in zip(rows, result["items"]):
+                if localize(row, item, lang, tasks, reviews):
+                    result["translation_pending"] = True
+        return result
 
     @app.get("/api/reviews/mine")
     async def mine(response: Response, user=Depends(member)):
@@ -153,6 +167,8 @@ def install_reviews(app, db, auth, account, admin, limit):
             # Atomic account key prevents duplicates. A moderated review cannot
             # be republished by editing it, including during concurrent requests.
             await reviews.update_one({"_id": uid, "hidden": False}, {"$set": fields,
+                "$unset": {field + suffix: "" for field in FIELDS
+                           for suffix in ("_translations", "_translate_after")},
                 "$setOnInsert": {"id": uuid4().hex, "created_at": now, "reports": []}}, upsert=True)
         except DuplicateKeyError:
             raise HTTPException(409, "Review under moderation")
@@ -207,7 +223,10 @@ def install_reviews(app, db, auth, account, admin, limit):
         else:
             query["hidden"] = False
             change["featured"] = body.action == "feature"
-        result = await reviews.update_one(query, {"$set": change})
+        update = {"$set": change}
+        if body.action == "reply":
+            update["$unset"] = {"reply_translations": "", "reply_translate_after": ""}
+        result = await reviews.update_one(query, update)
         if not result.matched_count:
             raise HTTPException(409, "Review changed")
         return {"ok": True}

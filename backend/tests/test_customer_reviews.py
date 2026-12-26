@@ -119,3 +119,69 @@ class Reviews(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.listing())["count"], 1)
         await self.publish(rating=2)
         self.assertEqual((await change("feature")).status_code, 409)
+
+
+@unittest.skipUnless(AsyncMongoMockClient, "Install mongomock-motor")
+class TranslatedReviews(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        from unittest.mock import patch
+        app, self.db = app_and_db()
+        self.c = AsyncClient(transport=ASGITransport(app=app), base_url="https://test/api/")
+        self.addAsyncCleanup(self.c.aclose)
+        self.user = {"Authorization": "Bearer client"}
+        self.staff = {"Authorization": "Bearer staff"}
+        self.form = dict(alias="Alex", country="FR", rating=2, text="La page est lente.")
+        self.enterContext(patch("review_translation.ai_service.GEMINI_API_KEY", "test"))
+        self.provider = self.enterContext(patch("review_translation.translate"))
+        self.provider.return_value = {"de": "Die Seite ist langsam.", "en": "The page is slow."}
+        await self.c.put("reviews/mine", headers=self.user, json=self.form)
+
+    async def read(self, lang="de-DE"):
+        return (await self.c.get("reviews", params={"lang":lang, "highlights": True})).json()
+
+    async def test_language_cache_edits_and_replies(self):
+        self.assertTrue((await self.read())["translation_pending"])
+        item = (await self.read())["items"][0]
+        self.assertEqual(item["text"], self.form["text"])
+        self.assertEqual(item["rating"], 2)
+        self.assertEqual(item["text_translation"], "Die Seite ist langsam.")
+        self.assertNotIn("text_translations", item)
+        self.assertNotIn("text_translation", (await self.read("fr"))["items"][0])
+        self.assertEqual((await self.read("en"))["items"][0]["text_translation"], "The page is slow.")
+        self.provider.assert_awaited_once_with(self.form["text"])
+        path = "admin/reviews/"+item["id"]
+        self.provider.return_value = {"de":"Vielen Dank!"}
+        await self.c.post(path, headers=self.staff,
+                          json={"version":item["updated_at"], "action":"reply","reply":"Merci !"})
+        await self.read()
+        result = (await self.read())["items"][0]
+        self.assertEqual(result["reply_translation"], "Vielen Dank!")
+        self.assertEqual(result["text_translation"], item["text_translation"])
+        self.assertNotIn("translation", (await self.c.get("reviews/mine", headers=self.user)).text)
+        self.assertNotIn("translation", (await self.c.get("admin/reviews", headers=self.staff)).text)
+        await self.c.put("reviews/mine", headers=self.user, json={**self.form, "text":"Nouvel avis ici."})
+        result = (await self.read())["items"][0]
+        self.assertNotIn("reply_translation", result)
+        self.assertNotIn("text_translation", result)
+        self.assertFalse(result["reply"])
+
+    async def test_failure_does_not_block_or_repeat(self):
+        self.provider.side_effect = TimeoutError()
+        for _ in range(2):
+            item = (await self.read())["items"][0]
+            self.assertEqual(item["text"], self.form["text"])
+            self.assertNotIn("text_translation", item)
+        self.provider.assert_awaited_once()
+
+    async def test_concurrent_edit_discards_late_translation(self):
+        async def edit(_):
+            await self.c.put("reviews/mine", headers=self.user, json={**self.form,"text":"Un autre avis."})
+            return {"de":"Old"}
+        self.provider.side_effect = edit
+        await self.read()
+        doc = await self.db.customer_reviews.find_one({"_id":"client"})
+        self.assertNotIn("text_translations",doc)
+        self.assertEqual(doc["text"], "Un autre avis.")
+        await self.db.customer_reviews.update_one({"_id":"client"}, {"$set":{"hidden":True}})
+        self.assertEqual((await self.read())["items"],[])
+        self.provider.assert_awaited_once()
