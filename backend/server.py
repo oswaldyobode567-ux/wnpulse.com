@@ -52,6 +52,7 @@ from auth import (
 )
 from social_auth import install_social_auth
 from customer_reviews import install_reviews
+from ticket_gallery import install_ticket_gallery
 from odds_service import summarize_odds_cache
 from odds_service import (
     fetch_all_matches, refresh_matches_worker, fetch_all_scores,
@@ -11281,6 +11282,7 @@ async def _require_admin(payload: dict) -> dict:
 
 
 install_reviews(app, db, get_current_user_payload, _get_user_from_payload, _require_admin, _consume_security_limit)
+install_ticket_gallery(app, db, get_current_user_payload, _require_admin)
 
 
 class BlogPostInput(BaseModel):

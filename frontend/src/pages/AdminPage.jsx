@@ -1,3 +1,4 @@
+import TicketAdmin from "@/components/tickets/TicketAdmin";
 import ReviewAdmin from "@/components/reviews/ReviewAdmin";
 import ForecastAudit, {ClosingTrial} from "@/components/ForecastAudit";
 import CampaignReport from "@/components/CampaignReport";
@@ -229,7 +230,10 @@ const PAYMENT_SUPPORT_MESSAGE = "Bonjour, ici le support WinPulse. Nous souhaito
 
 export default function AdminPage() {
   const ui = useAdminText();
-  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).get("tab")==="reviews"?"reviews":"quality");
+  const [activeTab, setActiveTab] = useState(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    return ["gallery", "reviews"].includes(tab) ? tab : "quality";
+  });
   const [statusFilter, setStatusFilter] = useState("pending");
   const [comboTier, setComboTier] = useState("balanced");
   const [broadcasting, setBroadcasting] = useState(false);
@@ -393,6 +397,7 @@ export default function AdminPage() {
             <TabsTrigger value="ranking" data-testid="tab-ranking">{ui("Comparatif des pronostics")}</TabsTrigger>
             <TabsTrigger value="enrichment" data-testid="tab-enrichment"><EnrichmentTabLabel /></TabsTrigger>
             <TabsTrigger value="payments" data-testid="tab-payments">{ui("Paiements")}</TabsTrigger>
+            <TabsTrigger value="gallery" data-testid="tab-gallery">Galerie</TabsTrigger>
             <TabsTrigger value="reviews" data-testid="tab-reviews">Avis clients</TabsTrigger>
             <TabsTrigger value="users" data-testid="tab-users">{ui("Utilisateurs")}</TabsTrigger>
             <TabsTrigger value="whatsapp-contacts" data-testid="tab-whatsapp-contacts"><MessageCircle className="mr-1.5 h-3.5 w-3.5" />{ui("Contacts WhatsApp")}</TabsTrigger>
@@ -490,6 +495,7 @@ export default function AdminPage() {
             </Card>
           </TabsContent>
 
+          <TabsContent value="gallery"><TicketAdmin /></TabsContent>
           <TabsContent value="reviews"><ReviewAdmin /></TabsContent>
           <TabsContent value="users">
             <Card className="bg-white border-neutral-200">

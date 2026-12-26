@@ -1,3 +1,4 @@
+import TicketGallery from "@/components/tickets/TicketGallery";
 import { ReviewLink, ReviewShowcase } from "@/components/reviews/Reviews";
 import FeedbackSettings from "@/components/FeedbackSettings";
 import Matchday from "@/components/Matchday";
@@ -563,6 +564,8 @@ export default function LandingPage() {
         </div>
       </section>
       )}
+
+      <TicketGallery />
 
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
         <div data-wp-reveal className="text-center mb-12">
