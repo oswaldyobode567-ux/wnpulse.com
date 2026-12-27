@@ -2,7 +2,7 @@
 
 These images are used to identify teams only. Rights remain with the respective owners. Source links document origin and do not imply a redistribution licence or endorsement. Exact team names are scoped to their competition.
 
-| Competition | Feed name | ESPN team | Source |
+| Competition | Feed name | Team per ESPN | Source |
 | --- | --- | --- | --- |
 | americanfootball_ncaaf | Air Force Falcons | Air Force Falcons | [ncaa-2005.png](https://a.espncdn.com/i/teamlogos/ncaa/500/2005.png) |
 | americanfootball_ncaaf | Army Black Knights | Army Black Knights | [ncaa-349.png](https://a.espncdn.com/i/teamlogos/ncaa/500/349.png) |
@@ -90,3 +90,33 @@ These images are used to identify teams only. Rights remain with the respective 
 | icehockey_pwhl | San Jose Sea Lions | San Jose Sea Lions | [pwhl-135286.png](https://a.espncdn.com/i/teamlogos/pwhl/500/135286.png) |
 | icehockey_pwhl | Seattle Torrent | Seattle Torrent | [pwhl-135288.png](https://a.espncdn.com/i/teamlogos/pwhl/500/135288.png) |
 | icehockey_pwhl | Toronto Sceptres | Toronto Sceptres | [pwhl-135285.png](https://a.espncdn.com/i/teamlogos/pwhl/500/135285.png) |
+
+## Hockey and EuroLeague
+
+| Competition | Feed name | Wikimedia file |
+| --- | --- | --- |
+| icehockey_minor_leagues | Lulea Hockey | [hockey-lulea.png](https://thumb.wikimedia.org/wikipedia/en/thumb/9/95/Lulea_Hockey_logo.svg/250px-Lulea_Hockey_logo.svg.png) |
+| icehockey_sweden_hockey_league | Linköping HC | [hockey-linkoping.png](https://thumb.wikimedia.org/wikipedia/en/thumb/6/6c/Link%C3%B6pings_HC_Logo.svg/250px-Link%C3%B6pings_HC_Logo.svg.png) |
+| icehockey_minor_leagues | Malmo IF | [hockey-malmo.png](https://thumb.wikimedia.org/wikipedia/en/thumb/c/cf/Malm%C3%B6_Redhawks_Logo.svg/250px-Malm%C3%B6_Redhawks_Logo.svg.png) |
+| icehockey_minor_leagues | Timraa IK | [hockey-timra.png](https://thumb.wikimedia.org/wikipedia/en/thumb/d/d9/Timra_IK_logo.svg/250px-Timra_IK_logo.svg.png) |
+| icehockey_minor_leagues | Shanghai Dragons | [hockey-shanghai-dragons.png](https://thumb.wikimedia.org/wikipedia/en/thumb/f/ff/Shanghai_Dragons_Official_Logo.png/250px-Shanghai_Dragons_Official_Logo.png) |
+| icehockey_minor_leagues | HC Dynamo Moscow | [hockey-dynamo-moscow.png](https://thumb.wikimedia.org/wikipedia/commons/thumb/9/99/HC_Dynamo_Moscow_Logo_2019.svg/250px-HC_Dynamo_Moscow_Logo_2019.svg.png) |
+| icehockey_minor_leagues | CSKA Moscow | [hockey-cska-moscow.png](https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3d/CSKA_Moscow_logo.svg/250px-CSKA_Moscow_logo.svg.png) |
+| icehockey_liiga | HIFK | [hockey-hifk.png](https://thumb.wikimedia.org/wikipedia/commons/thumb/2/21/HIFK-J%C3%A4%C3%A4kiekko.svg/250px-HIFK-J%C3%A4%C3%A4kiekko.svg.png) |
+| icehockey_liiga | Kiekko-Espoo | [hockey-kiekko-espoo.png](https://thumb.wikimedia.org/wikipedia/en/thumb/2/23/Kiekko-Espoo_logo_2021.png/250px-Kiekko-Espoo_logo_2021.png) |
+| icehockey_liiga | SaiPa | [hockey-saipa.png](https://thumb.wikimedia.org/wikipedia/en/thumb/b/be/Saimaan_Pallo_%28SaiPa%29_logo.svg/250px-Saimaan_Pallo_%28SaiPa%29_logo.svg.png) |
+| icehockey_liiga | TPS | [hockey-tps.png](https://thumb.wikimedia.org/wikipedia/en/thumb/e/ee/HC_TPS_logo.svg/250px-HC_TPS_logo.svg.png) |
+| icehockey_ahl | W-B/Scranton Penguins | [hockey-scranton-penguins.png](https://thumb.wikimedia.org/wikipedia/en/thumb/4/43/Wilkes-Barre_Scranton_Penguins_logo.svg/250px-Wilkes-Barre_Scranton_Penguins_logo.svg.png) |
+| icehockey_minor_leagues | Linkopings HC | [hockey-linkoping.png](https://thumb.wikimedia.org/wikipedia/en/thumb/6/6c/Link%C3%B6pings_HC_Logo.svg/250px-Link%C3%B6pings_HC_Logo.svg.png) |
+| basketball_euroleague | Fenerbahce SK | [basket-fenerbahce.png](https://thumb.wikimedia.org/wikipedia/en/thumb/0/0b/Fenerbah%C3%A7e_Men%27s_Basketball_logo.svg/250px-Fenerbah%C3%A7e_Men%27s_Basketball_logo.svg.png) |
+| basketball_euroleague | Maccabi Tel Aviv | [basket-maccabi.png](https://thumb.wikimedia.org/wikipedia/en/thumb/6/6b/Maccabi_Tel_Aviv_BC_logo.svg/250px-Maccabi_Tel_Aviv_BC_logo.svg.png) |
+| basketball_euroleague | Saski Baskonia | [basket-baskonia.png](https://thumb.wikimedia.org/wikipedia/en/thumb/6/6a/Saski_Baskonia.png/250px-Saski_Baskonia.png) |
+| basketball_euroleague | KK Partizan NIS | [basket-partizan.png](https://thumb.wikimedia.org/wikipedia/en/thumb/8/80/KK_Partizan_logo.svg/250px-KK_Partizan_logo.svg.png) |
+| basketball_euroleague | Žalgiris | [basket-zalgiris.png](https://thumb.wikimedia.org/wikipedia/en/thumb/0/0e/BC_%C5%BDalgiris_logo.svg/250px-BC_%C5%BDalgiris_logo.svg.png) |
+| basketball_euroleague | Real Madrid | [basket-real-madrid.png](https://thumb.wikimedia.org/wikipedia/en/thumb/b/be/Real_Madrid_Baloncesto.png/250px-Real_Madrid_Baloncesto.png) |
+| basketball_euroleague | ASVEL Lyon Villeurbanne | [basket-asvel.png](https://thumb.wikimedia.org/wikipedia/en/thumb/7/71/LDLC_ASVEL_Basket.svg/120px-LDLC_ASVEL_Basket.svg.png) |
+| basketball_euroleague | Olympiacos | [basket-olympiacos.png](https://thumb.wikimedia.org/wikipedia/en/thumb/7/7f/Olympiacos_BC_logo.svg/250px-Olympiacos_BC_logo.svg.png) |
+| basketball_euroleague | FC Bayern München | [basket-bayern.png](https://thumb.wikimedia.org/wikipedia/commons/thumb/9/93/FC_Bayern_Munich_%28basketball%29_logo.svg/250px-FC_Bayern_Munich_%28basketball%29_logo.svg.png) |
+| basketball_euroleague | Beşiktaş J.K. | [basket-besiktas.png](https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e0/Be%C5%9Fikta%C5%9F_logo.png/250px-Be%C5%9Fikta%C5%9F_logo.png) |
+| basketball_euroleague | Virtus Segafredo Bologna | [basket-virtus.png](https://thumb.wikimedia.org/wikipedia/commons/thumb/1/14/Virtus_Bologna_2027.png/250px-Virtus_Bologna_2027.png) |
+| basketball_euroleague | Pallacanestro Olimpia Milano | [basket-milano.png](https://thumb.wikimedia.org/wikipedia/en/thumb/3/3d/Pallacanestro_Olimpia_Milano_logo.svg/250px-Pallacanestro_Olimpia_Milano_logo.svg.png) |

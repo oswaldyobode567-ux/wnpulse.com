@@ -10,6 +10,9 @@ test("supplementary team badges match the competition, never just a city", () =>
   assert.equal(marks.americanfootball_ncaaf["illinois fighting illini"], "ncaa-356.png");
   assert.equal(marks.icehockey_pwhl["minnesota frost"], "pwhl-135284.png");
   assert.equal(marks.americanfootball_ncaaf["pittsburgh"], undefined);
+  assert.equal(marks.icehockey_minor_leagues["linkopings hc"], marks.icehockey_sweden_hockey_league["linköping hc"]);
+  assert.equal(marks.basketball_euroleague["real madrid"], "basket-real-madrid.png");
+  assert.equal(marks.basketball_euroleague["žalgiris"], "basket-zalgiris.png");
 });
 
 test("mapped files are local PNGs with recorded provenance", () => {
@@ -18,7 +21,7 @@ test("mapped files are local PNGs with recorded provenance", () => {
   for (const teams of Object.values(marks)) {
     for (const [name, filename] of Object.entries(teams)) {
       assert.equal(name, name.trim().toLowerCase());
-      assert.match(filename, /^[a-z]+-\d+\.png$/);
+      assert.match(filename, /^[a-z]+-[a-z0-9-]+\.png$/);
       assert.ok(sources.includes(filename));
       assert.equal(readFileSync(new URL(filename, base)).subarray(0,8).toString("hex"), "89504e470d0a1a0a");
     }

@@ -38,6 +38,20 @@
     "wake forest demon deacons": "ncaa-154.png",
     "wyoming cowboys": "ncaa-2751.png"
   },
+  "basketball_euroleague": {
+    "asvel lyon villeurbanne": "basket-asvel.png",
+    "beşiktaş j.k.": "basket-besiktas.png",
+    "fc bayern münchen": "basket-bayern.png",
+    "fenerbahce sk": "basket-fenerbahce.png",
+    "kk partizan nis": "basket-partizan.png",
+    "maccabi tel aviv": "basket-maccabi.png",
+    "olympiacos": "basket-olympiacos.png",
+    "pallacanestro olimpia milano": "basket-milano.png",
+    "real madrid": "basket-real-madrid.png",
+    "saski baskonia": "basket-baskonia.png",
+    "virtus segafredo bologna": "basket-virtus.png",
+    "žalgiris": "basket-zalgiris.png"
+  },
   "basketball_ncaab": {
     "boise state broncos": "ncaa-68.png",
     "butler bulldogs": "ncaa-2086.png",
@@ -56,6 +70,24 @@
     "virginia cavaliers": "ncaa-258.png",
     "washington huskies": "ncaa-264.png"
   },
+  "icehockey_ahl": {
+    "w-b/scranton penguins": "hockey-scranton-penguins.png"
+  },
+  "icehockey_liiga": {
+    "hifk": "hockey-hifk.png",
+    "kiekko-espoo": "hockey-kiekko-espoo.png",
+    "saipa": "hockey-saipa.png",
+    "tps": "hockey-tps.png"
+  },
+  "icehockey_minor_leagues": {
+    "cska moscow": "hockey-cska-moscow.png",
+    "hc dynamo moscow": "hockey-dynamo-moscow.png",
+    "linkopings hc": "hockey-linkoping.png",
+    "lulea hockey": "hockey-lulea.png",
+    "malmo if": "hockey-malmo.png",
+    "shanghai dragons": "hockey-shanghai-dragons.png",
+    "timraa ik": "hockey-timra.png"
+  },
   "icehockey_pwhl": {
     "hamilton havoc": "pwhl-135289.png",
     "minnesota frost": "pwhl-135284.png",
@@ -63,6 +95,9 @@
     "san jose sea lions": "pwhl-135286.png",
     "seattle torrent": "pwhl-135288.png",
     "toronto sceptres": "pwhl-135285.png"
+  },
+  "icehockey_sweden_hockey_league": {
+    "linköping hc": "hockey-linkoping.png"
   },
   "soccer_australia_aleague": {
     "wellington phoenix fc": "soccer-8352.png"
