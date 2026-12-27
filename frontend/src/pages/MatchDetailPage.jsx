@@ -4,7 +4,7 @@ import { fixtureStatus } from "@/lib/fixtureStatus.mjs";
 import { matchStory } from "@/lib/matchStory.mjs";
 import { fanCopy, sportsText } from "@/lib/fanCopy.mjs";
 import { sportBrief } from "@/utils/sportBrief.mjs";
-import { CompetitionMark } from "@/components/MatchPulse";
+import { CompetitionMark } from "@/components/CompetitionMark";
 import { lineBoard, leadForecasts } from "@/utils/lineBoard.mjs";
 import { MatchInsights, TeamBadge, badgeUrl, badgeUrls, MediaCredits, MarketQuotes, PredictionEvidence, MultiMarketBoard, marketWinProbability, matchMarketOverview } from "@/components/MatchCard";
 import { useMemo, useEffect, useRef, useState } from "react";
@@ -248,7 +248,7 @@ export default function MatchDetailPage() {
         <Card className={`wp-detail-header relative mb-4 overflow-hidden rounded-2xl border-slate-200 bg-gradient-to-br from-white via-white to-orange-50 p-4 shadow-sm sm:p-6 ${data.is_live ? "ring-2 ring-rose-500/40" : ""}`} data-testid="match-header"><StadiumBackdrop/><div className="wp-detail-header-content">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-slate-600">
-              <CompetitionMark sport={data.sport_key}/><Badge variant="outline" className="max-w-full whitespace-normal break-words bg-white font-semibold">{i18n.tx(data.sport_title)}</Badge>
+              <CompetitionMark match={data} large/><Badge variant="outline" className="max-w-full whitespace-normal break-words bg-white font-semibold">{i18n.tx(data.sport_title)}</Badge>
               <span>·</span>
               <span>{i18n.formatPattern(data.commence_time, "dddd D MMM · HH:mm")}</span>
             </div> {i18n.tx(data.is_live && <span className="inline-flex items-center gap-1 rounded-full bg-rose-500 text-white px-2.5 py-1 text-[11px] font-black uppercase tracking-wider animate-pulse" data-testid="match-live-badge">

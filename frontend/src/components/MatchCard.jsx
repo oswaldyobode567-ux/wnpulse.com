@@ -1,9 +1,10 @@
+import { CompetitionMark } from "./CompetitionMark";
 import TeamScenarios from "./TeamScenarios";
 import { fixtureStatus } from "@/lib/fixtureStatus.mjs";
 import MatchBrief from "./MatchBrief";
 import collegeMarks from "@/lib/collegeMarks.json";
 import { fanCopy } from "@/lib/fanCopy.mjs";
-import { CompetitionMark, MatchPulse } from "./MatchPulse";
+import { MatchPulse } from "./MatchPulse";
 import ObservedTrends from "@/components/ObservedTrends";
 import { useMatchShareBasket } from "@/contexts/MatchShareBasket";
 import PickShareImagePanel from "@/components/PickShareImagePanel";
@@ -426,7 +427,7 @@ export default function MatchCard({ match, isAdmin, isFree, onUpgrade }) {
     <Link to={`/app/match/${event.id}`} className="wp-match-link" data-testid="match-card-link">
       <div className="wp-match-meta">
         <div className="wp-match-competition-row">
-          <span className="wp-competition"><CompetitionMark sport={event.sport_key}/><bdi>{event.sport_title}</bdi></span>
+          <span className="wp-competition"><CompetitionMark match={event}/><bdi>{event.sport_title}</bdi></span>
           {isLive ? <span className="wp-live-label"><Radio className="h-3 w-3" aria-hidden="true" />{t("LIVE")}</span> : isFinished ? <span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-600">{t("TERMINÉ")}</span> : null}
         </div>
         <time data-testid="match-start-time" className="wp-match-start" dateTime={event.commence_time || pred.commence_time || undefined}>

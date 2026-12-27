@@ -561,7 +561,6 @@ html[data-wp-theme='light'] .wp-premium :is(.wp-home-hero,.wp-catalogue-header,.
 
 /* Match catalogue navigation and crest presentation */
 .wp-premium .wp-fixture-teams { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 16px; }
-.wp-premium .wp-league-mark { background:linear-gradient(145deg,#fff,#eee6fc); color:#463267; border-color:#ddd1ef; }
 .wp-premium [data-testid='participant-image'][data-image-size='compact'] { border-radius:7px; box-shadow:none; }
 .wp-premium [data-testid='dashboard-league'] > button { padding-inline:8px; }
 .wp-premium [data-testid='dashboard-league'] > button[aria-expanded='true'] { background:#9471c21a; box-shadow:inset 3px 0 #9870ce; }
@@ -658,7 +657,8 @@ html[data-wp-theme="light"] .wp-section-title { color: #1e293b; }
 }
 @media (prefers-reduced-motion: reduce) { .wp-premium :is(.wp-match-link,.wp-sidebar nav a,.wp-bottom-nav a,.wp-catalogue [role="group"] button,.cb-page button):active { transform:none; } }
 
-.wp-mark { display:inline-block; flex:none; padding:3px; background:white; border-radius:6px; vertical-align:middle; }
+.wp-mark { display:inline-block; flex:none; width:26px; height:26px; padding:2px; background:#fff; border-radius:6px; vertical-align:middle; }
+.wp-mark.wp-league-mark { width:40px; height:40px; padding:3px; border:1px solid #dfe5ed; border-radius:10px; }
 .wp-competition { display:flex; align-items:center; gap:8px; font-weight:700; }
 .wp-premium .wp-match-card .wp-match-teams {
   margin-block:12px; padding:16px 10px; isolation:isolate; overflow:hidden; border-radius:14px;

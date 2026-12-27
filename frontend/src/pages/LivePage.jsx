@@ -1,3 +1,4 @@
+import { CompetitionMark } from "@/components/CompetitionMark";
 import { feedback } from "@/lib/feedback";
 import { createGoalTracker } from "@/lib/feedbackEvents.mjs";
 import { fanCopy } from "@/lib/fanCopy.mjs";
@@ -325,6 +326,7 @@ export default function LivePage() {
           {i18n.tx(live.length === 0 ? <EmptyState msg={i18n.t("Aucun match en direct actuellement.")} icon="📡" /> : <div className="space-y-2">
               {liveLeagues.map(([key, { title, matches }], index) => <details key={key} open={index === 0} className="rounded-xl border border-slate-200 bg-white p-2">
                 <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm font-bold text-slate-900">
+                  <CompetitionMark match={matches[0]}/>
                   <span className="ms-2">{i18n.tx(title)}</span>
                   <span className="ms-2 text-xs font-semibold text-rose-700">{i18n.tx(matches.length)}</span>
                 </summary>
@@ -369,7 +371,7 @@ function MatchRow({
   return <Card className={cn("p-3 bg-white border-neutral-200", status === "live" && "border-rose-300 ring-2 ring-rose-500/10")} data-testid={`live-match-${match?.id || match?.match_id || "unknown"}`}>
 <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-slate-500 font-bold mb-2">
 <span className="flex items-center gap-1 min-w-0">
-<span>{i18n.tx(iconFor(match?.sport_key))}</span>
+<CompetitionMark match={match}/>
 <span className="truncate max-w-[180px]">
 {i18n.tx(match?.sport_title || match?.sport_key || "Compétition")}
 </span>

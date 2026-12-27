@@ -1,3 +1,4 @@
+import { CompetitionMark } from "@/components/CompetitionMark";
 import { ReviewInvitation } from "@/components/reviews/Reviews";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import api from "@/lib/api";
@@ -1523,6 +1524,7 @@ export function MatchCataloguePage() {
             {[...new Set(liveFixtures.map(({ match }) => match.sport_title || match.league_name))].map((league, index) =>
               <details key={league} open={index === 0} className="py-2">
                 <summary className="cursor-pointer rounded-md bg-slate-100 px-3 py-2 text-sm font-bold text-slate-800">
+                  <CompetitionMark match={liveFixtures.find(({match}) => (match.sport_title || match.league_name) === league)?.match} />
                   <span className="ms-2">{league}</span>
                   <span className="ms-2 text-xs text-rose-700">{formatNumber(liveFixtures.filter(({ match }) => (match.sport_title || match.league_name) === league).length)}</span>
                 </summary>
@@ -1635,40 +1637,6 @@ export function MatchCataloguePage() {
   );
 
 }
-function getLeagueEmoji(match) {
-  const sport = String(match?.sport_key || match?.prediction?.sport_key || "").toLowerCase().split("_")[0];
-  const icons = {
-    soccer: "⚽", football: "⚽", icehockey: "🏒", hockey: "🏒",
-    americanfootball: "🏈", basketball: "🏀", tennis: "🎾", baseball: "⚾",
-    mma: "🥊", boxing: "🥊", rugby: "🏉", cricket: "🏏", golf: "⛳",
-    volleyball: "🏐", handball: "🤾", aussierules: "🏉", motorsport: "🏎️",
-    badminton: "🏸", tabletennis: "🏓", snooker: "🎱",
-  };
-  return icons[sport] || "🏆";
-}
-const COMPETITION_CREST_CODES = {
-  soccer_epl: "PL",
-  soccer_spain_la_liga: "PD",
-  soccer_germany_bundesliga: "BL1",
-  soccer_italy_serie_a: "SA",
-  soccer_france_ligue_one: "FL1",
-  soccer_uefa_champs_league: "CL",
-  soccer_portugal_primeira_liga: "PPL",
-  soccer_uefa_europa_league: "EL",
-  soccer_conmebol_copa_libertadores: "CLI",
-};
-
-function CompetitionMark({ match }) {
-  const code = COMPETITION_CREST_CODES[match?.sport_key];
-  const [failedCode, setFailedCode] = useState(null);
-  return <span className="wp-league-mark grid h-9 w-9 shrink-0 place-items-center rounded-xl border text-lg" aria-hidden="true">
-    {code && failedCode !== code
-      ? <img src={`https://crests.football-data.org/${code}.png`} alt="" width="24" height="24" loading="lazy" decoding="async"
-          referrerPolicy="no-referrer" className="h-6 w-6 object-contain" onError={() => setFailedCode(code)} />
-      : getLeagueEmoji(match)}
-  </span>;
-}
-
 function useTodayScores() {
   const [scores, setScores] = useState(null);
   useEffect(() => {
@@ -1808,7 +1776,7 @@ function LeagueSection({ dayKey, league, matches, isAdmin, isFree, onUpgrade, sh
   const visible = expandedAll || showAllMatches ? matches : matches.slice(0, 6);
   return <div className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50/60 p-2 sm:p-4" data-testid="dashboard-league">
     <button type="button" onClick={() => setExpanded(value => !value)} aria-expanded={expanded} className="mb-3 flex min-h-11 w-full flex-wrap items-center gap-2 rounded-lg text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400">
-      <CompetitionMark match={matches[0]} />
+      <CompetitionMark match={matches[0]} large />
       <h4 className="min-w-0 flex-1 basis-28 break-words font-heading text-sm sm:text-base font-bold leading-5 sm:leading-6 text-slate-900"><bdi>{league === "Autre" ? t("Autre") : league}</bdi></h4>
       {liveCount > 0 && <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-1 text-xs font-bold text-rose-600">{formatNumber(liveCount)} {t("LIVE")}</span>}
       <span className="rounded-full bg-white px-2 py-1 text-xs font-bold tabular-nums text-slate-500">{formatNumber(matches.length)}</span>
@@ -1913,12 +1881,13 @@ function PreferenceEditor({matches}){
   const w=useExperienceCopy(); const {preferences,loading,busy,failed,save,retry}=useExperiencePreferences();
   const [sports,setSports]=useState(preferences.sports),[leagues,setLeagues]=useState(preferences.leagues),[notice,setNotice]=useState(""),[leagueQuery,setLeagueQuery]=useState("");
   useEffect(()=>{setSports(preferences.sports);setLeagues(preferences.leagues);},[preferences]);
+  const leagueMatches = new Map(matches.map(m => [m.sport_title,m]));
   const options=[...new Set([...preferences.leagues,...matches.filter(m=>!sports.length||sports.includes(sportFamily(m))).map(m=>m.sport_title).filter(Boolean)])].sort((a,b)=>a.localeCompare(b));
   return <details className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5" data-testid="home-preferences"><summary className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-bold text-slate-800"><SlidersHorizontal className="h-5 w-5 text-orange-600" />{w.preferences}</summary>
     <p className="mt-3 text-sm leading-6 text-slate-500">{w.preferenceHint}</p>
     {failed&&<p role="alert" className="mt-3 text-sm text-amber-800">{w.error}<button type="button" onClick={retry} className="ms-3 min-h-11 px-3 font-bold">↻</button></p>}
     <fieldset disabled={busy||loading||failed} className="mt-4"><legend className="text-sm font-bold">{w.sports}</legend><div className="mt-2 flex flex-wrap gap-2">{HOME_SPORTS.map(key=><label key={key} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-sm font-semibold ${sports.includes(key)?'border-orange-300 bg-orange-50 text-orange-800':'border-slate-200 text-slate-600'}`}><input type="checkbox" checked={sports.includes(key)} onChange={()=>{setNotice("");setSports(old=>old.includes(key)?old.filter(x=>x!==key):[...old,key]);}} className="accent-orange-600" />{w[key]}</label>)}</div></fieldset>
-    <label className="mt-5 block text-sm font-bold" htmlFor="home-leagues">{w.leagues}</label><input id="home-leagues" type="search" value={leagueQuery} onChange={event=>setLeagueQuery(event.target.value)} placeholder={w.leagues} className="mt-2 min-h-11 w-full rounded-xl border border-slate-200 px-3 text-base"/><fieldset disabled={busy||loading||failed} className="mt-2 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2"><legend className="sr-only">{w.leagues}</legend>{options.filter(name=>name.toLocaleLowerCase().includes(leagueQuery.toLocaleLowerCase())).slice(0,80).map(name=><label key={name} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-700 hover:bg-white"><input type="checkbox" checked={leagues.includes(name)} disabled={!leagues.includes(name)&&leagues.length>=20} onChange={()=>{setNotice("");setLeagues(old=>old.includes(name)?old.filter(x=>x!==name):[...old,name]);}} className="shrink-0 accent-orange-600"/><span className="break-words">{name}</span></label>)}</fieldset>
+    <label className="mt-5 block text-sm font-bold" htmlFor="home-leagues">{w.leagues}</label><input id="home-leagues" type="search" value={leagueQuery} onChange={event=>setLeagueQuery(event.target.value)} placeholder={w.leagues} className="mt-2 min-h-11 w-full rounded-xl border border-slate-200 px-3 text-base"/><fieldset disabled={busy||loading||failed} className="mt-2 max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2"><legend className="sr-only">{w.leagues}</legend>{options.filter(name=>name.toLocaleLowerCase().includes(leagueQuery.toLocaleLowerCase())).slice(0,80).map(name=><label key={name} className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-700 hover:bg-white"><input type="checkbox" checked={leagues.includes(name)} disabled={!leagues.includes(name)&&leagues.length>=20} onChange={()=>{setNotice("");setLeagues(old=>old.includes(name)?old.filter(x=>x!==name):[...old,name]);}} className="shrink-0 accent-orange-600"/><CompetitionMark match={leagueMatches.get(name) || {sport_title:name}}/><span className="break-words">{name}</span></label>)}</fieldset>
     <div className="mt-4 flex flex-wrap items-center gap-3"><button type="button" disabled={busy||loading||failed} onClick={async()=>{const ok=await save({sports,leagues});setNotice(ok?w.saved:w.error);}} className="min-h-11 rounded-xl bg-orange-600 px-5 py-2 text-sm font-bold text-white hover:bg-orange-700 disabled:opacity-50">{busy?w.saving:w.save}</button><p role="status" className="text-sm text-slate-600">{notice}</p></div>
   </details>;
 }
@@ -1949,7 +1918,7 @@ function ExperienceHome(){
  const counts=getAvailablePickCounts(matches);const paid=experiencePaid(user);
  return <div className="wp-home mx-auto min-w-0 max-w-7xl px-4 py-6 sm:px-6 sm:py-8" data-testid="experience-home">
    <section className="wp-home-hero"><StadiumBackdrop/><div className="wp-hero-shade" aria-hidden="true"/><div className="wp-hero-content"><p className="wp-eyebrow">WinPulse / {i18n.formatDate(new Date(now),{day:'numeric',month:'long'})}</p><h1>{w.hello}</h1><p className="wp-hero-intro">{w.homeIntro}</p><div className="wp-hero-links"><Link to="/app/aujourdhui" className="wp-primary-button">{w.allMatches}<ArrowRight className="h-4 w-4 rtl:rotate-180"/></Link><Link to="/app/suivi" className="wp-quiet-button">{w.follow}<Bookmark className="h-4 w-4"/></Link></div></div>
-     {featured&&<div className="min-w-0 space-y-3" data-testid="featured-pick-actions" data-navigation-match-id={featured.id || featured.match_id}><Link to={`/app/match/${featured.id}`} className="wp-featured-match" data-testid="premium-featured-match"><div className="wp-featured-meta"><span>{w.upcoming}</span><time dateTime={featured.commence_time}>{i18n.formatDate(featured.commence_time,{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</time></div><p className="wp-featured-league">{featured.sport_title}</p><div className="wp-featured-teams">{[['home',featured.home_team],['away',featured.away_team]].map(([side,name])=><div key={side}><TeamBadge name={name} src={badgeUrl(featured,side)} fallbackSrcs={badgeUrls(featured,side)} sport={featured.sport_key} kind={featured[`${side}_media`]?.kind} size="large"/><strong><bdi>{name}</bdi></strong></div>)}<span aria-hidden="true">VS</span></div><div className="wp-featured-pick"><div><small>{i18n.bet(featuredDisplay.market_label || 'Pronostic')}</small><strong><bdi>{i18n.bet(featuredDisplay.pick)}</bdi></strong></div><bdi>{Number.isFinite(Number(featuredDisplay.pick_odds))&&Number(featuredDisplay.pick_odds)>1?i18n.formatNumber(Number(featuredDisplay.pick_odds),{minimumFractionDigits:2,maximumFractionDigits:2}):'—'}</bdi></div><span className="wp-featured-open">{w.open}<ArrowRight className="h-4 w-4 rtl:rotate-180"/></span></Link>{featuredCanFollow && <FollowPickButton matchId={featured.id || featured.match_id} pick={featuredDisplay.pick} market={featured.prediction.market} compact disabled={Boolean(featured.is_live || featured.is_finished || featured.prediction.is_live || featured.prediction.is_finished)}/>}</div>}
+     {featured&&<div className="min-w-0 space-y-3" data-testid="featured-pick-actions" data-navigation-match-id={featured.id || featured.match_id}><Link to={`/app/match/${featured.id}`} className="wp-featured-match" data-testid="premium-featured-match"><div className="wp-featured-meta"><span>{w.upcoming}</span><time dateTime={featured.commence_time}>{i18n.formatDate(featured.commence_time,{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</time></div><p className="wp-featured-league"><CompetitionMark match={featured}/> {featured.sport_title}</p><div className="wp-featured-teams">{[['home',featured.home_team],['away',featured.away_team]].map(([side,name])=><div key={side}><TeamBadge name={name} src={badgeUrl(featured,side)} fallbackSrcs={badgeUrls(featured,side)} sport={featured.sport_key} kind={featured[`${side}_media`]?.kind} size="large"/><strong><bdi>{name}</bdi></strong></div>)}<span aria-hidden="true">VS</span></div><div className="wp-featured-pick"><div><small>{i18n.bet(featuredDisplay.market_label || 'Pronostic')}</small><strong><bdi>{i18n.bet(featuredDisplay.pick)}</bdi></strong></div><bdi>{Number.isFinite(Number(featuredDisplay.pick_odds))&&Number(featuredDisplay.pick_odds)>1?i18n.formatNumber(Number(featuredDisplay.pick_odds),{minimumFractionDigits:2,maximumFractionDigits:2}):'—'}</bdi></div><span className="wp-featured-open">{w.open}<ArrowRight className="h-4 w-4 rtl:rotate-180"/></span></Link>{featuredCanFollow && <FollowPickButton matchId={featured.id || featured.match_id} pick={featuredDisplay.pick} market={featured.prediction.market} compact disabled={Boolean(featured.is_live || featured.is_finished || featured.prediction.is_live || featured.prediction.is_finished)}/>}</div>}
    </section>
    {featured&&<MediaCredits match={featured}/>}
    {warming&&<p role="status" className="my-3 text-sm text-slate-600">{dashboardText("Chargement des pronostics…")}</p>}

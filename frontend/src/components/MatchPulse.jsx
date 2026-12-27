@@ -1,9 +1,3 @@
-const marks = { soccer_epl:"premierleague", basketball_nba:"nba", soccer_india_super_league:"indiansuperleague" };
-export function CompetitionMark({sport}) {
-  const icon = marks[sport];
-  return icon && <img className="wp-mark" width="24" height="24" loading="lazy" src={`/marks/${icon}.svg`} alt=""/>;
-}
-
 const copy = {
   fr:["Classement","pts","Écart","Dernier duel de l’échantillon","victoires sur","matchs"],
   en:["Standings","pts","Gap","Latest meeting in the sample","wins in","games"],
