@@ -2794,7 +2794,7 @@ async def _refresh_badge_presentation(db,stat_ids,media_ids,signature):
     cache.update(attempted_at=time.monotonic(),signature=signature)
 
 
-async def enrich_match_badges(db,matches):
+async def enrich_match_badges(db,matches,*,refresh_wait=2.5):
     """Keep each fixture and available crest even when another cache source times out."""
     if not matches:return matches
     codes=set(COMPETITION_MAP.values()) if any(_as_sport(m)=='football' for m in matches) else set()
@@ -2811,16 +2811,20 @@ async def enrich_match_badges(db,matches):
     global _badge_presentation_task
     now=time.monotonic()
     cache=_BADGE_PRESENTATION
-    if signature!=cache['signature'] or now-cache['attempted_at']>30 or not cache['attempted_at']:
+    deadline = now + refresh_wait
+    # A catalogue refresh can be in flight when the journal asks for different
+    # teams. Join it, then load our own set if needed, within the same budget.
+    while signature != cache['signature'] or not cache['attempted_at'] or now - cache['attempted_at'] > 30:
         if _badge_presentation_task is None or _badge_presentation_task.done():
             _badge_presentation_task=asyncio.create_task(_refresh_badge_presentation(db,stat_ids,media_ids,signature))
             _badge_presentation_task.add_done_callback(lambda task: None if task.cancelled() else task.exception())
-        # Concurrent catalogue requests share the same refresh. A slow optional
-        # source keeps running even after a page has rendered with cached images.
         try:
-            await asyncio.wait_for(asyncio.shield(_badge_presentation_task),timeout=2.5)
+            await asyncio.wait_for(asyncio.shield(_badge_presentation_task), timeout=max(0, deadline-now))
         except asyncio.TimeoutError:
-            pass
+            break
+        now = time.monotonic()
+        if now >= deadline:
+            break
     global_crests=_global_fd_crests(cache['stats'].values())
     directory_indexes = {
         identity: _media_directory_index(doc['teams'], identity.split(':')[1] if identity.startswith('media_directory:') else 'american_football')

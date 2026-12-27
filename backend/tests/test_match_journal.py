@@ -1,4 +1,5 @@
 """Run production journal code against isolated archives without external services."""
+import logging
 import ast, asyncio, copy, hashlib, json, math, re, statistics, sys, time, types, unicodedata, unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -177,3 +178,49 @@ class Journal(unittest.IsolatedAsyncioTestCase):
         self.rows.reverse()
         again = await self.journal()
         self.assertEqual([x["id"] for x in first["results"]], [x["id"] for x in again["results"]])
+
+    async def test_slow_badges_are_prepared_once_for_pagination_and_filters(self):
+        for i in range(45):
+            self.add(1, home_team=f"Team {i}")
+        original = copy.deepcopy(self.rows)
+
+        async def resolve(db, rows):
+            await asyncio.sleep(.08)  # longer than the old 60ms cancellation
+            return [dict(row, home_logo="badge-" + row["home_team"]) for row in rows]
+
+        resolver = self.ctx["enrich_match_badges"] = AsyncMock(side_effect=resolve)
+        snapshot, first = await self.ctx["_prepare_match_journal"]()
+        for opts in (dict(page=2), dict(page=3), dict(sport="football", q="Team 2")):
+            data = await self.ctx["get_track_record_public"](prepared=snapshot, result_mode="match", **opts)
+            self.assertTrue(data["results"])
+            for row in data["results"]:
+                self.assertEqual(row["home_logo"], "badge-" + row["home_team"])
+                self.assertNotIn("_journal_badges_ready", row)
+            self.assertEqual(data["stats"], first["stats"])
+        resolver.assert_awaited_once()
+        self.assertEqual(self.rows, original)
+
+    async def test_picture_source_failure_preserves_scores(self):
+        self.add(1)
+        self.ctx["enrich_match_badges"] = AsyncMock(side_effect=TimeoutError())
+        result = await self.journal()
+        self.assertEqual(result["results"][0]["final_score"], "3-1")
+        self.assertEqual(result["stats"]["wins"], 1)
+
+    async def test_old_matches_outside_prepared_window_get_separate_lookup(self):
+        for i in range(501):
+            self.add(0, result="won", home_team=f"Team {i}")
+
+        async def resolve(db, rows, **options):
+            return [dict(row, away_logo="crest") for row in rows]
+
+        resolver = self.ctx["enrich_match_badges"] = AsyncMock(side_effect=resolve)
+        snapshot, first = await self.ctx["_prepare_match_journal"]()
+        self.assertEqual(len(resolver.await_args_list[0].args[1]), 500)
+        await self.ctx["get_track_record_public"](prepared=snapshot, result_mode="match",
+                                                   per_page=100, page=1)
+        last = await self.ctx["get_track_record_public"](prepared=snapshot, result_mode="match",
+                                                         per_page=100, page=6)
+        self.assertEqual(last["results"][0]["away_logo"], "crest")
+        self.assertEqual(sum(len(call.args[1]) for call in resolver.await_args_list), 501)
+        self.assertEqual(resolver.await_args.kwargs, {"refresh_wait": 0.35})

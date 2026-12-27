@@ -2,7 +2,7 @@ import FeedbackSettings from "@/components/FeedbackSettings";
 import { MatchShareBasketProvider } from "@/contexts/MatchShareBasket";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigationType, Link } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
-import { Toaster } from "@/components/ui/sonner";
+import { Toaster, toast } from "@/components/ui/sonner";
 import WhatsAppWidget from "@/components/WhatsAppWidget";
 import PageTracker from "@/components/PageTracker";
 import { LanguageProvider, LanguageSwitcher, useLanguage, FollowedPicksPage, ExperienceProvider, useExperienceCopy } from "@/components/AppLayout";
@@ -163,6 +163,7 @@ export default function App() {
 
         <PageTracker />
         <QualitySignals />
+        <ReleaseNotice />
         <ContextualWhatsAppWidget />
         <LocalizedToaster />
       </BrowserRouter>
@@ -229,6 +230,53 @@ function RouteBoundary({children}){const {pathname}=useLocation();const w=useExp
 
 function LegacyCatalogueRedirect(){const {search,hash}=useLocation();return <Navigate to={{pathname:"/app",search,hash}} replace />;}
 function ContextualWhatsAppWidget(){const {pathname}=useLocation();return pathname==='/app/profil'?<WhatsAppWidget/>:null;}
+
+// A suspended mobile tab can keep running the previous bundle for days.
+// Offer a reload on return, never interrupt a form or a payment automatically.
+function ReleaseNotice() {
+  const { pathname } = useLocation();
+  const { language } = useLanguage();
+  const checked = useRef(Date.now());
+  useEffect(() => {
+    if (!import.meta.env.PROD || !["/app", "/resultats"].includes(pathname)) return;
+    const script = document.querySelector('script[type="module"][src^="/assets/"]');
+    if (!script) return;
+    const controller = new AbortController();
+    async function check() {
+      if (document.hidden || Date.now() - checked.current < 120000) return;
+      checked.current = Date.now();
+      try {
+        const response = await fetch("/release.json", {
+          cache: "no-store", credentials: "omit", signal: controller.signal,
+        });
+        if (!response.ok) return;
+        const { entry } = await response.json();
+        if (!entry?.startsWith("/assets/") || entry === script.getAttribute("src") || controller.signal.aborted) return;
+        const copy = {
+          fr: ["Nouvelle version de WinPulse disponible", "Actualiser"],
+          en: ["WinPulse update available", "Refresh"],
+          es: ["Nueva versión de WinPulse disponible", "Actualizar"],
+          pt: ["Nova versão do WinPulse disponível", "Atualizar"],
+          de: ["Neue WinPulse-Version verfügbar", "Neu laden"],
+          ar: ["يتوفر إصدار جديد من WinPulse", "تحديث"],
+        };
+        const [title, label] = copy[language] || copy.en;
+        toast(title, { id: "release", duration: 15000, closeButton: true,
+          action: { label, onClick: () => window.location.reload() } });
+      } catch { /* Offline tabs keep their current screen. */ }
+    }
+    check();
+    window.addEventListener("pageshow", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      controller.abort();
+      window.removeEventListener("pageshow", check);
+      document.removeEventListener("visibilitychange", check);
+      toast.dismiss("release");
+    };
+  }, [pathname, language]);
+  return null;
+}
 
 function QualitySignals() {
   const {

@@ -23,3 +23,10 @@ test('compiled assets do not retain unhandled CRA process.env expressions', asyn
     assert.doesNotMatch(source, /process\.env\.REACT_APP_BACKEND_URL/);
   }
 });
+
+test('the mobile resume check compares against the deployed entry point', async () => {
+  const html = await readFile(new URL('../build/index.html', import.meta.url), 'utf8');
+  const release = JSON.parse(await readFile(new URL('../build/release.json', import.meta.url), 'utf8'));
+  assert.ok(release.entry.startsWith('/assets/'));
+  assert.ok(html.includes('src="' + release.entry + '"'));
+});

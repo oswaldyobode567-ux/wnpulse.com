@@ -15019,6 +15019,19 @@ async def _prepare_match_journal():
     (projected, partial), metadata = await asyncio.gather(
         _match_view_rows(resolved), _journal_metadata()
     )
+    # Resolve recent team identities once per publication, before readers filter
+    # or paginate. Bound the work as the journal grows and keep official rows intact.
+    recent = sorted(range(len(projected)),
+                    key=lambda i: str(projected[i].get("commence_time") or ""),
+                    reverse=True)[:500]
+    if recent:
+        try:
+            decorated = await asyncio.wait_for(
+                enrich_match_badges(db, [projected[i] for i in recent]), timeout=4)
+            for i, row in zip(recent, decorated):
+                projected[i] = dict(row, _journal_badges_ready=True)
+        except Exception as exc:
+            logging.getLogger("winpulse.results").warning("Journal badge preparation deferred (%s)", type(exc).__name__)
     prepared = (archived, official, projected, metadata, partial)
     page = await get_track_record_public(result_mode="match", prepared=prepared, warming=True)
     return prepared, page
@@ -15324,12 +15337,18 @@ async def get_track_record_public(
     start = (page - 1) * per_page
     page_items = results_desc[start:start + per_page]
 
-    try:
-        # The first page is prepared off the request path. Filters use cached badges.
-        page_items = await asyncio.wait_for(enrich_match_badges(db, page_items),
-                                            timeout=4 if warming or not match_view else 0.06)
-    except Exception:
-        pass  # optional pictures never hide a published result
+    # Older or pending rows may be outside the prepared window. Limit the
+    # database wait inside the resolver so it can still apply cached identities.
+    missing = [i for i, row in enumerate(page_items) if not row.get("_journal_badges_ready")]
+    if missing:
+        try:
+            options = {"refresh_wait": 0.35} if match_view and not warming else {}
+            decorated = await asyncio.wait_for(
+                enrich_match_badges(db, [page_items[i] for i in missing], **options), timeout=4)
+            for i, row in zip(missing, decorated):
+                page_items[i] = row
+        except Exception as exc:
+            logging.getLogger("winpulse.results").warning("Journal badges deferred (%s)", type(exc).__name__)
     # Separate match-level outcome from the immutable official-pick statistics.
     match_outcomes = {}
     try:

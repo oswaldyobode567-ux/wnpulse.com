@@ -3,6 +3,7 @@ import TeamScenarios from "./TeamScenarios";
 import { fixtureStatus } from "@/lib/fixtureStatus.mjs";
 import MatchBrief from "./MatchBrief";
 import collegeMarks from "@/lib/collegeMarks.json";
+import teamMarks from "@/lib/teamMarks.json";
 import { fanCopy } from "@/lib/fanCopy.mjs";
 import { MatchPulse } from "./MatchPulse";
 import ObservedTrends from "@/components/ObservedTrends";
@@ -734,6 +735,9 @@ export function TeamBadge({ name = "", src, size = "small", kind, fallbackSrcs =
   const local=Object.prototype.hasOwnProperty.call(collegeMarks,key) && collegeMarks[key];
   if (local && (!sport || /^(basketball|americanfootball|american_football|icehockey|baseball|volleyball)/.test(sport)))
     sources.unshift("/marks/college/"+local);
+  // Only an exact name within the correct competition identifies a team.
+  const league = Object.hasOwn(teamMarks, sport) && teamMarks[sport];
+  if (league && Object.hasOwn(league, key)) sources.unshift("/marks/teams/" + league[key]);
   const candidateKey=sources.join("|");
   useEffect(()=>{setFailed([]);},[name,sport,candidateKey]);
   const url=sources.find(value=>!failed.includes(value));

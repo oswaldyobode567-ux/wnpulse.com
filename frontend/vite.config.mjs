@@ -6,8 +6,15 @@ import { fileURLToPath, URL } from "node:url";
 // On direct visits, fetch the lazy results route while the main bundle loads.
 // Use Vite's output graph so hashed filenames and shared dependencies stay current.
 const journalPreload = {
-  name: "journal-preload",
+  name: "release-and-journal-preload",
   apply: "build",
+  generateBundle(_, bundle) {
+    const entry = Object.values(bundle).find(item => item.type === "chunk" && item.isEntry);
+    if (entry) this.emitFile({
+      type: "asset", fileName: "release.json",
+      source: JSON.stringify({ entry: "/" + entry.fileName }),
+    });
+  },
   transformIndexHtml(html, { bundle }) {
     const route = Object.values(bundle).find(item =>
       item.type === "chunk" && item.facadeModuleId?.endsWith("/pages/TrackRecordPage.jsx"));

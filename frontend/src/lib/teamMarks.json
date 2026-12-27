@@ -1,0 +1,108 @@
+{
+  "americanfootball_ncaaf": {
+    "air force falcons": "ncaa-2005.png",
+    "army black knights": "ncaa-349.png",
+    "baylor bears": "ncaa-239.png",
+    "duke blue devils": "ncaa-150.png",
+    "east carolina pirates": "ncaa-151.png",
+    "georgia bulldogs": "ncaa-61.png",
+    "illinois fighting illini": "ncaa-356.png",
+    "iowa hawkeyes": "ncaa-2294.png",
+    "james madison dukes": "ncaa-256.png",
+    "louisiana tech bulldogs": "ncaa-2348.png",
+    "lsu tigers": "ncaa-99.png",
+    "marshall thundering herd": "ncaa-276.png",
+    "memphis tigers": "ncaa-235.png",
+    "miami hurricanes": "ncaa-2390.png",
+    "missouri tigers": "ncaa-142.png",
+    "nebraska cornhuskers": "ncaa-158.png",
+    "new mexico lobos": "ncaa-167.png",
+    "north carolina tar heels": "ncaa-153.png",
+    "north dakota state bison": "ncaa-2449.png",
+    "northwestern wildcats": "ncaa-77.png",
+    "notre dame fighting irish": "ncaa-87.png",
+    "ohio bobcats": "ncaa-195.png",
+    "oklahoma sooners": "ncaa-201.png",
+    "oregon ducks": "ncaa-2483.png",
+    "penn state nittany lions": "ncaa-213.png",
+    "pittsburgh panthers": "ncaa-221.png",
+    "san diego state aztecs": "ncaa-21.png",
+    "smu mustangs": "ncaa-2567.png",
+    "south carolina gamecocks": "ncaa-2579.png",
+    "texas longhorns": "ncaa-251.png",
+    "tulane green wave": "ncaa-2655.png",
+    "ucf knights": "ncaa-2116.png",
+    "utsa roadrunners": "ncaa-2636.png",
+    "virginia cavaliers": "ncaa-258.png",
+    "virginia tech hokies": "ncaa-259.png",
+    "wake forest demon deacons": "ncaa-154.png",
+    "wyoming cowboys": "ncaa-2751.png"
+  },
+  "basketball_ncaab": {
+    "boise state broncos": "ncaa-68.png",
+    "butler bulldogs": "ncaa-2086.png",
+    "campbell fighting camels": "ncaa-2097.png",
+    "cornell big red": "ncaa-172.png",
+    "florida st seminoles": "ncaa-52.png",
+    "georgetown hoyas": "ncaa-46.png",
+    "marquette golden eagles": "ncaa-269.png",
+    "miami hurricanes": "ncaa-2390.png",
+    "mississippi st bulldogs": "ncaa-344.png",
+    "nc state wolfpack": "ncaa-152.png",
+    "new mexico lobos": "ncaa-167.png",
+    "oregon st beavers": "ncaa-204.png",
+    "santa clara broncos": "ncaa-2541.png",
+    "uconn huskies": "ncaa-41.png",
+    "virginia cavaliers": "ncaa-258.png",
+    "washington huskies": "ncaa-264.png"
+  },
+  "icehockey_pwhl": {
+    "hamilton havoc": "pwhl-135289.png",
+    "minnesota frost": "pwhl-135284.png",
+    "new york sirens": "pwhl-135283.png",
+    "san jose sea lions": "pwhl-135286.png",
+    "seattle torrent": "pwhl-135288.png",
+    "toronto sceptres": "pwhl-135285.png"
+  },
+  "soccer_australia_aleague": {
+    "wellington phoenix fc": "soccer-8352.png"
+  },
+  "soccer_belgium_first_div": {
+    "leuven": "soccer-5579.png",
+    "sv zulte-waregem": "soccer-4691.png"
+  },
+  "soccer_france_ligue_two": {
+    "pau fc": "soccer-10678.png",
+    "rodez af": "soccer-7719.png",
+    "usl dunkerque": "soccer-7732.png"
+  },
+  "soccer_italy_serie_b": {
+    "us catanzaro 1929": "soccer-3257.png"
+  },
+  "soccer_portugal_primeira_liga": {
+    "cf estrela": "soccer-21610.png",
+    "nacional": "soccer-3472.png"
+  },
+  "soccer_saudi_arabia_pro_league": {
+    "abha club": "soccer-21833.png",
+    "al-ahli": "soccer-8346.png",
+    "al-ettifaq": "soccer-8363.png",
+    "al-faisaly ksa fc": "soccer-21446.png",
+    "al-fateh": "soccer-13033.png",
+    "al-fayha": "soccer-21827.png",
+    "al-hilal": "soccer-929.png",
+    "al-ittihad": "soccer-2276.png",
+    "al-khaleej": "soccer-21829.png",
+    "al-kholood": "soccer-22028.png",
+    "al-nassr": "soccer-817.png",
+    "al-qadsiah": "soccer-22022.png",
+    "al-riyadh": "soccer-21965.png",
+    "al-shabab": "soccer-793.png",
+    "al-taawoun": "soccer-18459.png",
+    "diriyah club": "soccer-131746.png"
+  },
+  "soccer_spain_segunda_division": {
+    "real valladolid cf": "soccer-95.png",
+    "sabadell fc": "soccer-11487.png"
+  }
+}
