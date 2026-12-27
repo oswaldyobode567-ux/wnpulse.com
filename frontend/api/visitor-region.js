@@ -1,4 +1,5 @@
-import { AFRICAN_COUNTRIES } from "../src/lib/africanCountries.mjs";
+// Keep the edge function self-contained. The regional test checks this list against the site.
+const AFRICAN_COUNTRIES = ["DZ","AO","BJ","BW","BF","BI","CV","CM","CF","TD","KM","CG","CD","CI","DJ","EG","GQ","ER","SZ","ET","GA","GM","GH","GN","GW","KE","LS","LR","LY","MG","MW","ML","MR","MU","MA","MZ","NA","NE","NG","RW","ST","SN","SC","SL","SO","ZA","SS","SD","TZ","TG","TN","UG","ZM","ZW","RE","YT","EH","SH","IO"];
 
 const LANGUAGES = {
   FR: "fr", MC: "fr", BJ: "fr", BF: "fr", BI: "fr", CD: "fr", CF: "fr", CG: "fr",

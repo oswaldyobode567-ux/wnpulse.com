@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { AFRICAN_COUNTRIES } from "../src/lib/africanCountries.mjs";
 import visitorRegion from "../api/visitor-region.js";
 
 test("logging in to review preserves the intent without accepting arbitrary destinations", () => {
@@ -55,5 +56,13 @@ test("the public HTML does not disclose the regional channel", () => {
   for (const file of ["index.html", "public/index.html"]) {
     const source = readFileSync(new URL("../"+file,import.meta.url), "utf8");
     assert.doesNotMatch(source, /t\.me\/wnplus/);
+  }
+});
+
+test("the standalone visitor function agrees with the African country list for all country codes", () => {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  for (const a of alphabet) for (const b of alphabet) {
+    const code = a+b;
+    assert.equal(Boolean(detect(code).telegramUrl), AFRICAN_COUNTRIES.includes(code), code);
   }
 });
