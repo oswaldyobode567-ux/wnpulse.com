@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import api from "@/lib/api";
 
-export const AFRICAN_COUNTRIES = ["DZ","AO","BJ","BW","BF","BI","CV","CM","CF","TD","KM","CG","CD","CI","DJ","EG","GQ","ER","SZ","ET","GA","GM","GH","GN","GW","KE","LS","LR","LY","MG","MW","ML","MR","MU","MA","MZ","NA","NE","NG","RW","ST","SN","SC","SL","SO","ZA","SS","SD","TZ","TG","TN","UG","ZM","ZW","RE","YT","EH","SH","IO"];
+import { AFRICAN_COUNTRIES } from "./africanCountries.mjs";
+export { AFRICAN_COUNTRIES };
 export const EUROPEAN_COUNTRIES = ["AL","AD","AT","BY","BE","BA","BG","HR","CY","CZ","DK","EE","FO","FI","FR","DE","GI","GR","GG","VA","HU","IS","IE","IM","IT","JE","XK","LV","LI","LT","LU","MT","MC","ME","NL","MK","NO","PL","PT","RO","RU","SM","RS","SK","SI","ES","SE","CH","TR","UA","GB","AX"];
 export const PAYMENT_COUNTRIES = [...new Set([...AFRICAN_COUNTRIES, ...EUROPEAN_COUNTRIES])];
 const COUNTRY_KEY = "wnpulse_payment_country";
@@ -32,6 +33,22 @@ export function visitorRegion() {
     })();
   }
   return visitorRequest;
+}
+
+// Invitations depend only on the edge-detected country, never the editable billing country.
+export function useRegionalTelegram() {
+  const [url, setUrl] = useState(null);
+  useEffect(() => {
+    let active = true;
+    visitorRegion().then(({country, telegramUrl}) => {
+      if (active && AFRICAN_COUNTRIES.includes(country) && typeof telegramUrl === "string"
+          && /^https:\/\/t\.me\/[a-zA-Z0-9_]+$/.test(telegramUrl)) {
+        setUrl(telegramUrl);
+      }
+    });
+    return () => { active = false; };
+  }, []);
+  return url;
 }
 
 export function usePaymentCountry() {

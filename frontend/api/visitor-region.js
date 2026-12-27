@@ -1,3 +1,5 @@
+import { AFRICAN_COUNTRIES } from "../src/lib/africanCountries.mjs";
+
 const LANGUAGES = {
   FR: "fr", MC: "fr", BJ: "fr", BF: "fr", BI: "fr", CD: "fr", CF: "fr", CG: "fr",
   CI: "fr", DJ: "fr", GA: "fr", GN: "fr", MG: "fr", ML: "fr", NE: "fr", SN: "fr",
@@ -14,5 +16,7 @@ export default function handler(req, res) {
     .map(value => value.trim().split(";")[0].split("-")[0].toLowerCase())
     .find(value => ["fr", "en", "es", "pt", "de", "ar"].includes(value));
   res.setHeader("Cache-Control", "private, no-store");
-  res.status(200).json({ country, language: LANGUAGES[country] || preferred || "fr" });
+  const region = { country, language: LANGUAGES[country] || preferred || "fr" };
+  if (AFRICAN_COUNTRIES.includes(country)) region.telegramUrl = "https://t.me/wnplus";
+  res.status(200).json(region);
 }

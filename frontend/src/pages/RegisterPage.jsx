@@ -1,4 +1,4 @@
-import { usePaymentCountry, EUROPEAN_COUNTRIES } from "@/lib/paymentRegion";
+import { useRegionalTelegram, usePaymentCountry, EUROPEAN_COUNTRIES } from "@/lib/paymentRegion";
 import { proIntent, destinationAfterAuth } from "@/lib/journey";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -64,6 +64,7 @@ const ADULT_MESSAGES = {
 
 export default function RegisterPage() {
   const [paymentCountry] = usePaymentCountry();
+  const telegramUrl = useRegionalTelegram();
   const { t: globalTranslate, language } = useLanguage();
   const t = (key) => ADULT_MESSAGES[language]?.[key] || globalTranslate(key);
   const { registerWithWhatsapp } = useAuth();
@@ -183,11 +184,11 @@ export default function RegisterPage() {
             </form>
             <SocialSignIn signup ageConfirmed={ageConfirmed} referral={referralCode} disabled={loading} />
             <p className="mt-4 text-center text-xs leading-relaxed text-slate-500">{t("Aucun paiement demandé à l’inscription. WinPulse fournit des analyses statistiques et ne garantit aucun gain.")}</p>
-            <aside className="mt-4 rounded-xl border border-sky-200 bg-sky-50 p-4" aria-label={t("Rejoins notre canal Telegram")}>
+            {telegramUrl && <aside className="mt-4 rounded-xl border border-sky-200 bg-sky-50 p-4" aria-label={t("Rejoins notre canal Telegram")}>
               <h2 className="text-sm font-bold text-slate-900">{t("Rejoins notre canal Telegram")}</h2>
               <p className="mt-1 text-xs leading-5 text-slate-600">{t("Retrouve les actualités et les sélections partagées par WNPulse. Adhésion facultative.")}</p>
-              <a href="https://t.me/wnplus" target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center rounded-lg bg-sky-600 px-4 py-2 text-sm font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-800" data-testid="register-telegram"><Send aria-hidden="true" className="me-2 h-4 w-4" />{t("Rejoindre le canal")}</a>
-            </aside>
+              <a href={telegramUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center rounded-lg bg-sky-600 px-4 py-2 text-sm font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-800" data-testid="register-telegram"><Send aria-hidden="true" className="me-2 h-4 w-4" />{t("Rejoindre le canal")}</a>
+            </aside>}
             <Link to="/legal/confidentialite" className="mt-3 block text-center text-xs text-orange-700 underline">{t("Politique de confidentialité")}</Link>
             <div className="mt-6 border-t border-slate-100 pt-5 text-center text-sm text-slate-500">{t("Déjà inscrit ?")} <Link to={intent ? `/login?${intent}` : "/login"} className="font-semibold text-orange-600" data-testid="goto-login-link">{t("Se connecter")}</Link></div>
           </Card>
