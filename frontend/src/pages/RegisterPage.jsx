@@ -1,4 +1,4 @@
-import { useRegionalTelegram, usePaymentCountry, EUROPEAN_COUNTRIES } from "@/lib/paymentRegion";
+import { useRegionalTelegram, usePaymentCountry, EUR_COUNTRIES } from "@/lib/paymentRegion";
 import { proIntent, destinationAfterAuth } from "@/lib/journey";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -154,7 +154,7 @@ export default function RegisterPage() {
               <p className="mt-2 text-sm leading-relaxed text-slate-500">{t("Crée ton compte pour découvrir WinPulse.")}</p>
             </div>
             <div className="mb-6 grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-3 text-center lg:hidden">
-              <div><div className="text-xs font-bold">{t("Gratuit")}</div><div className="mt-0.5 text-xs text-slate-500">{EUROPEAN_COUNTRIES.includes(paymentCountry) ? "0 €" : paymentCountry ? t("0 FCFA") : "0"}</div></div>
+              <div><div className="text-xs font-bold">{t("Gratuit")}</div><div className="mt-0.5 text-xs text-slate-500">{EUR_COUNTRIES.includes(paymentCountry) ? "0 €" : paymentCountry ? t("0 FCFA") : "0"}</div></div>
               <div className="border-x border-slate-200"><div className="text-xs font-bold">{t("Sans CB")}</div><div className="mt-0.5 text-xs text-slate-500">{t("Aucun paiement")}</div></div>
               <div><div className="text-xs font-bold">{t("Libre")}</div><div className="mt-0.5 text-xs text-slate-500">{t("Sans engagement")}</div></div>
             </div>

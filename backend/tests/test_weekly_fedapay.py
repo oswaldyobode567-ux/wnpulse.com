@@ -10,7 +10,7 @@ class WeeklyFedaPayTests(unittest.TestCase):
         tree = ast.parse((Path(__file__).parents[1] / "server.py").read_text())
         names = {
             "WINPULSE_MONTHLY_PRICE_XOF", "SUBSCRIPTION_PLANS", "WEEKLY_FEDAPAY_PLAN",
-            "EUROPE_PAYMENT_COUNTRIES", "AFRICA_PAYMENT_COUNTRIES", "_payment_country",
+            "INTERNATIONAL_PAYMENT_COUNTRIES", "EUROPE_PAYMENT_COUNTRIES", "AFRICA_PAYMENT_COUNTRIES", "_payment_country",
             "_canonical_subscription_plans", "_regional_plans",
             "_regional_payment_config", "PAYMENT_WHATSAPP_NUMBER", "WERO_TRANSFER_NUMBER", "_fedapay_configured",
         }

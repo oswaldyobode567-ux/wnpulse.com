@@ -34,9 +34,10 @@ def environment():
 
 def available(country):
     # Merchant onboarding countries and customer billing countries differ.
-    # Only use markets reviewed for this account, intersected with Europe by the caller.
-    markets = {item.strip().upper() for item in os.getenv("STRIPE_EUROPE_COUNTRIES", "").split(",")}
-    return bool(country and country in markets and environment())
+    markets = {item.strip().upper()
+               for key in ("STRIPE_EUROPE_COUNTRIES", "STRIPE_INTERNATIONAL_COUNTRIES")
+               for item in os.getenv(key, "").split(",")}
+    return bool(country and country in markets and country not in {"RU", "BY", "UA"} and environment())
 
 
 def _client():
@@ -64,7 +65,15 @@ async def check_configuration(host):
         if not re.fullmatch("[A-Z]{2}", country):
             country = "unknown"
         cards = (account.get("capabilities") or {}).get("card_payments") == "active"
-        return f"country={country} charges={account.get('charges_enabled') is True} cards={cards}"
+        # A match helps identify a key from a different site without logging
+        # any account details. It is not proof of business eligibility.
+        site = (account.get("business_profile") or {}).get("url") or ""
+        profile = "unlisted"
+        if site:
+            profile = "match" if re.fullmatch(
+                r"(?:https?://)?(?:www\.)?wnpulse\.com(?:/.*)?", site.strip(), re.I) else "different"
+        return (f"country={country} charges={account.get('charges_enabled') is True} "
+                f"cards={cards} winpulse_profile={profile}")
 
     async def destination_state():
         endpoints = await client.v1.webhook_endpoints.list_async({"limit": 100})
@@ -131,9 +140,12 @@ async def create_checkout(db, user, plan, country, journey_id, reference):
         site = origin + "/app/abonnement"
     params = {
         "mode": "payment", "payment_method_types": ["card"], "customer_email": req["user_email"],
+        # Local currency is offered by Stripe when eligible. Keep the order and
+        # settlement checks in the original integration currency.
+        "adaptive_pricing": {"enabled": True},
         "client_reference_id": ref,
         "metadata": {"winpulse_site": "wnpulse.com", "winpulse_reference": ref, "winpulse_plan": plan["id"],
-                     "winpulse_user": str(user["id"])},
+                     "winpulse_user": str(user["id"]), "winpulse_country": country},
         "success_url": f"{site}?payment=return&reference={ref}",
         "cancel_url": f"{site}?payment=cancel&reference={ref}",
         "line_items": [{"quantity": 1, "price_data": {"currency": "eur",
@@ -240,9 +252,15 @@ async def reconcile(db, req, plans, expiry, send_email):
     else:
         raise HTTPException(503, "Activation à réessayer.")
     now = datetime.now(timezone.utc).isoformat()
+    presentment = session.get("presentment_details") or intent.get("presentment_details") or {}
+    paid_local = {}
+    if (isinstance(presentment, dict) and isinstance(presentment.get("presentment_amount"), int)
+            and re.fullmatch("[a-z]{3}", str(presentment.get("presentment_currency")))):
+        paid_local = {"presentment_amount": presentment["presentment_amount"],
+                      "presentment_currency": presentment["presentment_currency"].upper()}
     result = await db.subscription_requests.update_one(
         {"_id": req["_id"], "status": "pending", "activation_applied": {"$ne": True}},
-        {"$set": {"status": "approved", "payment_status": "approved", "stripe_verified_at": now,
+        {"$set": {"status": "approved", "payment_status": "approved", "stripe_verified_at": now, **paid_local,
                   "stripe_payment_intent": intent["id"], "paid_at": now, "approved_at": now,
                   "activation_applied": True, "activation_expires_at": until}})
     if result.modified_count and mode == "live":

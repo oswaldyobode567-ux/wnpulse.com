@@ -18,7 +18,8 @@ from test_wero import HANDLERS, ENV
 from test_wero import datetime, timezone, timedelta, uuid, ReturnDocument
 
 TEST = {**ENV, "STRIPE_ENABLED": "true", "STRIPE_SECRET_KEY": "rk_test_fixture",
-        "STRIPE_SANDBOX": "true", "STRIPE_EUROPE_COUNTRIES": "FR,DE,GB,BJ",
+        "STRIPE_SANDBOX": "true", "STRIPE_EUROPE_COUNTRIES": "FR,DE,GB,BJ,RU,UA,BY",
+        "STRIPE_INTERNATIONAL_COUNTRIES": "US, CA, mx,BR,CO,AR,IN,SG,KR,AU,NZ",
         "STRIPE_WEBHOOK_SECRET": "whsec_fixture", "RAILWAY_ENVIRONMENT_NAME": "test"}
 
 
@@ -43,8 +44,8 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
     def session(self, obj):
         return stripe.checkout.Session.construct_from({"object":"checkout.session", **obj}, "fake")
 
-    async def order(self, tier="pro-6m"):
-        payload = SimpleNamespace(tier=tier, country="FR", journey_token=None)
+    async def order(self, tier="pro-6m", country="FR"):
+        payload = SimpleNamespace(tier=tier, country=country, journey_token=None)
         result = await self.api["subscription_checkout"](payload, {"sub": "u"})
         self.assertEqual(result["payment_provider"], "stripe")
         self.req = await self.db.subscription_requests.find_one({"reference": result["reference"]})
@@ -75,6 +76,42 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(config("FR")["enabled"])
         with patch.dict(os.environ, {"STRIPE_ENABLED": "false"}):
             self.assertEqual(config("FR")["provider"], "manual_wero")
+
+    async def test_global_catalog_respects_country_settings_and_africa(self):
+        config = self.api["_regional_payment_config"]
+        for code in ("US", "ca", "MX", "BR", "CO", "AR", "IN", "SG", "KR", "AU", "NZ"):
+            offer = config(code)
+            self.assertEqual((offer["provider"], offer["currency"]), ("stripe", "EUR"))
+            self.assertEqual([p["amount_minor"] for p in offer["plans"]], [2500, 8900, 14900])
+        for code in ("RU", "BY", "UA", "CL"):
+            self.assertFalse(config(code)["enabled"])
+        for code in ("XX", "KP", "IR", "JP", "SY", "CU"):
+            with self.assertRaises(HTTPException) as error:
+                config(code)
+            self.assertEqual(error.exception.status_code, 422)
+        for settings in ({"STRIPE_ENABLED": "false"}, {"STRIPE_WEBHOOK_SECRET": ""},
+                         {"STRIPE_INTERNATIONAL_COUNTRIES": ""}):
+            with patch.dict(os.environ, settings):
+                self.assertIsNone(config("US")["provider"])
+                self.assertEqual(config("BJ")["provider"], "fedapay")
+                with self.assertRaises(HTTPException) as unavailable:
+                    await self.order(country="US")
+                self.assertEqual(unavailable.exception.status_code, 503)
+        self.calls.create_async.assert_not_awaited()
+
+    async def test_local_currency_does_not_replace_server_price(self):
+        await self.order(country="CA")
+        params = self.calls.create_async.await_args.args[0]
+        self.assertEqual(params["adaptive_pricing"], {"enabled": True})
+        self.assertEqual(params["payment_method_types"], ["card"])
+        self.assertEqual(params["metadata"]["winpulse_country"], "CA")
+        self.assertEqual(params["line_items"][0]["price_data"]["currency"], "eur")
+        local = {"presentment_amount": 13875, "presentment_currency": "cad"}
+        with self.assertRaises(HTTPException):
+            await self.resolve(amount_total=1, presentment_details=local)
+        paid = await self.resolve(presentment_details=local)
+        self.assertEqual((paid["status"], paid["amount_minor"], paid["currency"]), ("approved", 8900, "EUR"))
+        self.assertEqual((paid["presentment_amount"], paid["presentment_currency"]), (13875, "CAD"))
 
     async def test_repeated_checkout_and_parallel_settlement(self):
         first = await self.order()
@@ -139,6 +176,7 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
         client = payments._client().v1
         client.accounts.retrieve_current_async = AsyncMock(return_value=SimpleNamespace(
             to_dict=lambda: {"country":"FR", "charges_enabled": True, "email": "private@example.org",
+                             "business_profile": {"url": "https://wnpulse.com.other.example"},
                              "capabilities": {"card_payments":"active"}}))
         target = {"url":"https://service.test/api/payments/stripe/webhook", "livemode":False,
                   "status":"enabled", "enabled_events":list(payments.EVENTS)}
@@ -154,7 +192,7 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
             with self.assertLogs("uvicorn.error.winpulse.stripe", level="INFO") as logs:
                 await payments.check_configuration("service.test")
             output = " ".join(logs.output)
-            self.assertIn("charges=True cards=True", output)
+            self.assertIn("charges=True cards=True winpulse_profile=different", output)
             self.assertIn(expected, output)
             self.assertNotIn("other.example", output)
             self.assertNotIn("private@", output)

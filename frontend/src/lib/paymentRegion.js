@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import api from "@/lib/api";
 
 import { AFRICAN_COUNTRIES } from "./africanCountries.mjs";
-export { AFRICAN_COUNTRIES };
-export const EUROPEAN_COUNTRIES = ["AL","AD","AT","BY","BE","BA","BG","HR","CY","CZ","DK","EE","FO","FI","FR","DE","GI","GR","GG","VA","HU","IS","IE","IM","IT","JE","XK","LV","LI","LT","LU","MT","MC","ME","NL","MK","NO","PL","PT","RO","RU","SM","RS","SK","SI","ES","SE","CH","TR","UA","GB","AX"];
-export const PAYMENT_COUNTRIES = [...new Set([...AFRICAN_COUNTRIES, ...EUROPEAN_COUNTRIES])];
+import { EUR_COUNTRIES, PAYMENT_COUNTRIES } from "./paymentCountries.mjs";
+export { AFRICAN_COUNTRIES, EUR_COUNTRIES, PAYMENT_COUNTRIES };
+
 const COUNTRY_KEY = "wnpulse_payment_country";
 const CHANGE_EVENT = "wnpulse-payment-country";
 let visitorRequest;
@@ -108,7 +108,7 @@ export function regionalPrice(country, config) {
       planId: config.plan_id || "pro",
     };
   }
-  return EUROPEAN_COUNTRIES.includes(country)
+  return EUR_COUNTRIES.includes(country)
     ? { amount: 25, currency: "EUR", duration: 30, planId: "pro" }
     : { amount: 10500, currency: "XOF", duration: 30, planId: "pro" };
 }

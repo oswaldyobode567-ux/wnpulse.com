@@ -2,7 +2,17 @@
 
 Un règlement par carte achète une période Pro de 30 jours, 6 mois ou 12 mois. Aucun renouvellement automatique. Les montants en centimes viennent de la fonction serveur `_regional_plans`. Le parcours Afrique reste indépendant.
 
+## Pays et devises
+
+Le site présélectionne le pays via Vercel. Le client peut corriger ce choix. Le pays de facturation guide le parcours de paiement, sans constituer une preuve de résidence. Les clients des pays africains conservent le parcours en XOF. Les autres marchés utilisent le tarif de référence en EUR et trois durées fixes.
+
+[Adaptive Pricing](https://docs.stripe.com/payments/currencies/localize-prices/adaptive-pricing) est demandé par session WinPulse. Stripe détermine si la conversion est disponible et affiche le total avant le paiement. Le prix en devise locale peut inclure des frais de change. Les contrôles sur la session et le PaymentIntent restent en EUR. Les champs facultatifs `presentment_amount` et `presentment_currency` conservent le montant en unités mineures et la devise présentés au client.
+
+Le catalogue du serveur et celui du site doivent rester synchronisés. Pour retirer un marché, retirer son code des variables Railway et conserver le catalogue pour les commandes en cours. Les zones sous restrictions en Ukraine ne sont pas distinguées par le sélecteur national. Les codes UA, RU et BY sont donc exclus du circuit carte par précaution. Le Japon est exclu du catalogue en raison des restrictions spécifiques aux pronostics.
+
 ## Préparation
+
+- [Stripe exige des comptes distincts](https://docs.stripe.com/get-started/account/multiple-accounts) pour les sites qui fonctionnent indépendamment. Le contrôle de démarrage compare le domaine public du profil à wnpulse.com sans journaliser l’adresse. Cette comparaison ne confirme pas l’éligibilité.
 
 - Faire confirmer au support Stripe l’éligibilité de la vente d’analyses et de pronostics sportifs par abonnement sur wnpulse.com. Préciser le fonctionnement des pronostics et les exemples de gains présentés sur le site.
 - Utiliser un environnement de test avec une base distincte et des utilisateurs fictifs. L’activation de test écrit dans sa base. Ne jamais le relier à la base de production.
@@ -16,9 +26,10 @@ Un règlement par carte achète une période Pro de 30 jours, 6 mois ou 12 mois.
 | STRIPE_SECRET_KEY | Clé restreinte de l’environnement, à sceller dans Railway |
 | STRIPE_WEBHOOK_SECRET | Secret de signature de la destination, à sceller dans Railway |
 | STRIPE_EUROPE_COUNTRIES | Codes pays de facturation européens autorisés pour ce compte, séparés par des virgules |
+| STRIPE_INTERNATIONAL_COUNTRIES | Autres codes autorisés hors Afrique, séparés par des virgules |
 | STRIPE_SANDBOX | true en test uniquement. Une clé de test est refusée dans l’environnement Railway production |
 | STRIPE_TEST_ORIGIN | Origine HTTPS du site de test. Par défaut http://127.0.0.1:5193 en local |
-| STRIPE_ENABLED | false conserve Wero. Passer à true une fois la configuration complète pour remplacer Wero sur les nouvelles commandes européennes |
+| STRIPE_ENABLED | false conserve Wero en Europe et ferme les autres marchés hors Afrique. true ouvre les listes de pays Stripe et remplace Wero pour les nouvelles commandes |
 
 Le réglage Stripe actif interdit les nouvelles commandes Wero même dans les pays non configurés. Les demandes Wero précédentes restent vérifiables par l’administrateur. En cas de retour à Wero, désactiver STRIPE_ENABLED et conserver les secrets et la destination Stripe pour terminer les encaissements ouverts.
 

@@ -10353,9 +10353,19 @@ EUROPE_PAYMENT_COUNTRIES = frozenset(["AL","AD","AT","BY","BE","BA","BG","HR","C
 AFRICA_PAYMENT_COUNTRIES = frozenset(["DZ","AO","BJ","BW","BF","BI","CV","CM","CF","TD","KM","CG","CD","CI","DJ","EG","GQ","ER","SZ","ET","GA","GM","GH","GN","GW","KE","LS","LR","LY","MG","MW","ML","MR","MU","MA","MZ","NA","NE","NG","RW","ST","SN","SC","SL","SO","ZA","SS","SD","TZ","TG","TN","UG","ZM","ZW","RE","YT","EH","SH","IO"])
 
 
+# Customer countries outside the historical Europe and Africa routes.
+# This catalog is also used to reconcile orders after a market is disabled.
+INTERNATIONAL_PAYMENT_COUNTRIES = frozenset("""
+    AG AI AR AW BB BL BM BO BQ BR BS BZ CA CL CO CR CW DM DO EC FK GD GF GL GP GT GY HN HT JM KN KY LC MF MQ MS MX NI PA PE PM PR PY SR SV SX TC TT US UY VC VE VG VI
+    AE AM AZ BD BH BN BT CN GE HK ID IL IN IQ JO KG KH KR KW KZ LA LB LK MM MN MO MV MY NP OM PH PK PS QA SA SG TH TJ TL TM TW UZ VN
+    AS AU CC CK CX FJ FM GU KI MH MP NC NF NR NU NZ PF PG PN PW SB TK TO TV VU WF WS
+    MD SJ
+""".split())
+
+
 def _payment_country(value):
     country = str(value or "").strip().upper()
-    if country and country not in EUROPE_PAYMENT_COUNTRIES | AFRICA_PAYMENT_COUNTRIES:
+    if country and country not in EUROPE_PAYMENT_COUNTRIES | AFRICA_PAYMENT_COUNTRIES | INTERNATIONAL_PAYMENT_COUNTRIES:
         raise HTTPException(status_code=422, detail="Pays de paiement non pris en charge.")
     return country
 
@@ -10363,7 +10373,7 @@ def _payment_country(value):
 def _regional_plans(country=""):
     country = _payment_country(country)
     plans = _canonical_subscription_plans()
-    if country not in EUROPE_PAYMENT_COUNTRIES:
+    if not country or country in AFRICA_PAYMENT_COUNTRIES:
         return [{**plan, "currency": "XOF", "amount_minor": plan["price_xof"]} for plan in plans]
     return [
         {"id": plan_id, "name": f"WinPulse Pro · {label}", "currency": "EUR",
@@ -10377,22 +10387,20 @@ def _regional_plans(country=""):
 
 def _regional_payment_config(country=""):
     country = _payment_country(country)
-    if country in EUROPE_PAYMENT_COUNTRIES:
+    if country and country not in AFRICA_PAYMENT_COUNTRIES:
         plans = _regional_plans(country)
+        provider = None
         if os.getenv("STRIPE_ENABLED", "").lower() == "true":
-            ready = stripe_payments.available(country)
-            return {"country": country, "currency": "EUR", "amount_minor": plans[0]["amount_minor"],
-                    "duration_days": 30, "plan_id": "pro", "provider": "stripe" if ready else None,
-                    "plans": [{k: v for k, v in plan.items() if k != "features"} for plan in plans],
-                    "enabled": ready, "fedapay_enabled": False, "stripe_enabled": ready}
-        ready = (
-            os.environ.get("WERO_PRO_CONFIRMED", "").strip().lower() == "true"
-            and os.environ.get("WERO_ALIAS", "").replace(" ", "") == WERO_TRANSFER_NUMBER.replace(" ", "")
-        )
+            if stripe_payments.available(country):
+                provider = "stripe"
+        elif (country in EUROPE_PAYMENT_COUNTRIES
+              and os.getenv("WERO_PRO_CONFIRMED", "").strip().lower() == "true"
+              and os.getenv("WERO_ALIAS", "").replace(" ", "") == WERO_TRANSFER_NUMBER.replace(" ", "")):
+            provider = "manual_wero"
         return {"country": country, "currency": "EUR", "amount_minor": plans[0]["amount_minor"],
-                "duration_days": 30, "plan_id": "pro", "provider": "manual_wero" if ready else None,
+                "duration_days": 30, "plan_id": "pro", "provider": provider,
                 "plans": [{k: v for k, v in plan.items() if k != "features"} for plan in plans],
-                "enabled": ready, "fedapay_enabled": False, "stripe_enabled": False}
+                "enabled": provider is not None, "fedapay_enabled": False, "stripe_enabled": provider == "stripe"}
     plan = _regional_plans(country)[0]
     return {"country": country, "currency": "XOF", "amount_minor": plan["amount_minor"],
             "duration_days": plan["duration_days"], "plan_id": plan["id"],
@@ -11033,7 +11041,7 @@ async def subscription_checkout(
         raise HTTPException(status_code=404, detail="Utilisateur introuvable")
 
     journey_id = journey_key(payload_in.journey_token)
-    if country in EUROPE_PAYMENT_COUNTRIES:
+    if plan["currency"] == "EUR":
         if not config["enabled"]:
             raise HTTPException(status_code=503, detail="Les paiements en euros seront disponibles prochainement.")
         if config["provider"] == "stripe":
