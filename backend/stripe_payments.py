@@ -13,7 +13,9 @@ from pymongo import ReturnDocument
 SITE = "https://www.wnpulse.com/app/abonnement"
 EVENTS = {"checkout.session.completed", "checkout.session.async_payment_succeeded",
           "checkout.session.async_payment_failed", "checkout.session.expired"}
-log = logging.getLogger("winpulse.stripe")
+log = logging.getLogger("uvicorn.error.winpulse.stripe")
+log.setLevel(logging.INFO)
+WEBHOOK_PATH = "/api/payments/stripe/webhook"
 
 
 def environment():
@@ -41,6 +43,57 @@ def _client():
     if not environment():
         raise HTTPException(503, "Paiement Stripe indisponible.")
     return stripe.StripeClient(os.environ["STRIPE_SECRET_KEY"].strip(), max_network_retries=1)
+
+
+async def check_configuration(host):
+    """Check configuration at startup without creating a checkout or touching a customer.
+
+    A restricted Checkout key may legitimately lack account or webhook-list
+    access. Report this separately from a missing destination or invalid key.
+    Never log Stripe responses, credentials, IDs or other sites' URLs.
+    """
+    mode = environment()
+    if not mode or not host:
+        return
+    client = _client()
+    target = f"https://{host}{WEBHOOK_PATH}"
+
+    async def account_state():
+        account = (await client.v1.accounts.retrieve_current_async()).to_dict()
+        country = str(account.get("country", ""))
+        if not re.fullmatch("[A-Z]{2}", country):
+            country = "unknown"
+        cards = (account.get("capabilities") or {}).get("card_payments") == "active"
+        return f"country={country} charges={account.get('charges_enabled') is True} cards={cards}"
+
+    async def destination_state():
+        endpoints = await client.v1.webhook_endpoints.list_async({"limit": 100})
+        page = endpoints.to_dict()
+        matches = [row for row in page.get("data", []) if row.get("url") == target
+                   and row.get("livemode") is (mode == "live")]
+        if not matches:
+            return "incomplete_list" if page.get("has_more") else "missing"
+        active = [row for row in matches if row.get("status") == "enabled"]
+        if not active:
+            return "disabled"
+        subscribed = {event for row in active for event in row.get("enabled_events", [])}
+        missing = set() if "*" in subscribed else EVENTS - subscribed
+        if missing:
+            return "missing_events=" + ",".join(sorted(missing))
+        return f"enabled destinations={len(active)} events=complete"
+
+    async def inspect(read):
+        try:
+            return await asyncio.wait_for(read(), timeout=10)
+        except stripe.PermissionError:
+            return "permission_denied"
+        except stripe.AuthenticationError:
+            return "authentication_failed"
+        except Exception as exc:
+            return type(exc).__name__
+
+    account, destination = await asyncio.gather(inspect(account_state), inspect(destination_state))
+    log.info("WinPulse Stripe preflight mode=%s account=%s webhook=%s", mode, account, destination)
 
 
 async def _call(operation):
@@ -115,6 +168,7 @@ def verify_event(raw_body, signature):
         raise HTTPException(400, "Notification Stripe invalide.") from None
     if event.get("livemode") is not (mode == "live"):
         raise HTTPException(400, "Environnement Stripe incorrect.")
+    log.info("WinPulse Stripe webhook signature verified mode=%s", mode)
     if event.get("type") not in EVENTS:
         return None
     session = (event.get("data") or {}).get("object") or {}

@@ -134,3 +134,38 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(HTTPException) as error:
                     payments.verify_event(b"{}", signature)
                 self.assertEqual(error.exception.status_code, status)
+
+    async def test_preflight_separates_shared_destinations_without_logging_secrets(self):
+        client = payments._client().v1
+        client.accounts.retrieve_current_async = AsyncMock(return_value=SimpleNamespace(
+            to_dict=lambda: {"country":"FR", "charges_enabled": True, "email": "private@example.org",
+                             "capabilities": {"card_payments":"active"}}))
+        target = {"url":"https://service.test/api/payments/stripe/webhook", "livemode":False,
+                  "status":"enabled", "enabled_events":list(payments.EVENTS)}
+        other = dict(target, url="https://other.example/secret", enabled_events=["*"])
+        for rows, expected in [
+            ([other], "webhook=missing"),
+            ([other, dict(target, status="disabled")], "webhook=disabled"),
+            ([other, dict(target, enabled_events=["checkout.session.completed"])], "missing_events="),
+            ([other, target], "webhook=enabled destinations=1 events=complete"),
+        ]:
+            client.webhook_endpoints.list_async = AsyncMock(return_value=SimpleNamespace(
+                to_dict=lambda: {"data":rows}))
+            with self.assertLogs("uvicorn.error.winpulse.stripe", level="INFO") as logs:
+                await payments.check_configuration("service.test")
+            output = " ".join(logs.output)
+            self.assertIn("charges=True cards=True", output)
+            self.assertIn(expected, output)
+            self.assertNotIn("other.example", output)
+            self.assertNotIn("private@", output)
+            self.assertNotIn("whsec_", output)
+        self.calls.create_async.assert_not_awaited()
+
+    async def test_preflight_distinguishes_restricted_key_from_missing_destination(self):
+        client = payments._client().v1
+        client.accounts.retrieve_current_async = AsyncMock(side_effect=stripe.PermissionError("hidden"))
+        client.webhook_endpoints.list_async = AsyncMock(side_effect=stripe.AuthenticationError("hidden"))
+        with self.assertLogs("uvicorn.error.winpulse.stripe", level="INFO") as logs:
+            await payments.check_configuration("service.test")
+        self.assertIn("account=permission_denied webhook=authentication_failed", logs.output[0])
+        self.assertNotIn("hidden", logs.output[0])

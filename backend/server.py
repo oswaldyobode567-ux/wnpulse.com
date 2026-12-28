@@ -11128,7 +11128,14 @@ async def _settle_stripe(req):
         send_subscription_activated_email)
 
 
-@app.post("/api/payments/stripe/webhook")
+@app.on_event("startup")
+async def _check_stripe_setup():
+    if stripe_payments.environment() and os.getenv("RAILWAY_PUBLIC_DOMAIN"):
+        app.state.stripe_preflight = asyncio.create_task(
+            stripe_payments.check_configuration(os.environ["RAILWAY_PUBLIC_DOMAIN"]))
+
+
+@app.post(stripe_payments.WEBHOOK_PATH)
 async def stripe_webhook(request: Request):
     sid = stripe_payments.verify_event(await request.body(), request.headers.get("stripe-signature"))
     if sid:
