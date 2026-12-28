@@ -79,7 +79,7 @@ async def create_checkout(db, user, plan, country, journey_id, reference):
     params = {
         "mode": "payment", "payment_method_types": ["card"], "customer_email": req["user_email"],
         "client_reference_id": ref,
-        "metadata": {"winpulse_reference": ref, "winpulse_plan": plan["id"],
+        "metadata": {"winpulse_site": "wnpulse.com", "winpulse_reference": ref, "winpulse_plan": plan["id"],
                      "winpulse_user": str(user["id"])},
         "success_url": f"{site}?payment=return&reference={ref}",
         "cancel_url": f"{site}?payment=cancel&reference={ref}",
@@ -103,6 +103,8 @@ async def create_checkout(db, user, plan, country, journey_id, reference):
 
 
 def verify_event(raw_body, signature):
+    if not signature:
+        raise HTTPException(400, "Signature Stripe manquante.")
     mode = environment()
     if not mode:
         raise HTTPException(503, "Stripe indisponible.")
@@ -115,9 +117,16 @@ def verify_event(raw_body, signature):
         raise HTTPException(400, "Environnement Stripe incorrect.")
     if event.get("type") not in EVENTS:
         return None
-    session = event["data"]["object"]
-    if not (session.get("metadata") or {}).get("winpulse_reference"):
-        return None  # The same merchant account can serve other applications.
+    session = (event.get("data") or {}).get("object") or {}
+    meta = session.get("metadata") or {}
+    # Stripe sends account-wide events to the destination, including other sites.
+    if meta.get("winpulse_site") != "wnpulse.com":
+        return None
+    if (session.get("object") != "checkout.session"
+            or not re.fullmatch(r"cs_[a-zA-Z0-9_]+", session.get("id") or "")
+            or not re.fullmatch(r"PE-[A-F0-9]{8}", meta.get("winpulse_reference") or "")
+            or meta["winpulse_reference"] != session.get("client_reference_id")):
+        raise HTTPException(400, "Session de paiement invalide.")
     return session["id"]
 
 
@@ -138,6 +147,7 @@ async def reconcile(db, req, plans, expiry, send_email):
     ref = req["reference"]
     if (not plan or session.get("id") != sid or session.get("mode") != "payment"
             or session.get("livemode") is not (mode == "live")
+            or meta.get("winpulse_site") != "wnpulse.com"
             or session.get("client_reference_id") != ref or meta.get("winpulse_reference") != ref
             or meta.get("winpulse_user") != str(req["user_id"]) or meta.get("winpulse_plan") != plan["id"]
             or req.get("currency") != "EUR" or session.get("currency") != "eur"

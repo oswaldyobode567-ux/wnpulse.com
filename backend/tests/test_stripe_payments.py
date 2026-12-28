@@ -115,3 +115,22 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payments.verify_event(raw, signature), "cs_test_checkout")
         with self.assertRaises(HTTPException):
             payments.verify_event(raw+b" ", signature)
+
+    async def test_shared_stripe_account_ignores_other_sites(self):
+        await self.order()
+        for metadata in ({}, {"winpulse_reference": self.req["reference"], "winpulse_site":"other.example"}):
+            raw = json.dumps(dict(id="evt_elsewhere", object="event", livemode=False,
+                                  type="checkout.session.completed",
+                                  data={"object": {**self.paid, "metadata":metadata,
+                                                   "object":"checkout.session"}})).encode()
+            now = int(time.time())
+            mac = hmac.new(b"whsec_fixture", str(now).encode()+b"."+raw, hashlib.sha256).hexdigest()
+            self.assertIsNone(payments.verify_event(raw, f"t={now},v1={mac}"))
+        self.calls.retrieve_async.assert_not_awaited()
+
+    async def test_missing_signature_or_incomplete_configuration_fails_closed(self):
+        with patch.dict(os.environ, {"STRIPE_WEBHOOK_SECRET": ""}):
+            for signature, status in [(None, 400), ("t=123,v1=invalid", 503)]:
+                with self.assertRaises(HTTPException) as error:
+                    payments.verify_event(b"{}", signature)
+                self.assertEqual(error.exception.status_code, status)
