@@ -517,6 +517,14 @@ const HOSTED_CHOICE = {
   ar: "في صفحة FedaPay اختر",
 };
 const METHOD_LABELS = { mtn_ci: "MTN Mobile Money", card: "Visa / Mastercard" };
+const DIRECT_CARD_COPY = {
+  fr: "Saisis directement ta carte sur Stripe, sans compte Link. Si Link est proposé, tu peux aussi utiliser une carte enregistrée.",
+  en: "Enter your card directly on Stripe without a Link account. If available, Link lets you use a saved card.",
+  es: "Introduce tu tarjeta directamente en Stripe sin una cuenta de Link. Si aparece Link, también puedes usar una tarjeta guardada.",
+  pt: "Introduz os dados do cartão diretamente na Stripe sem conta Link. Se o Link estiver disponível, também podes usar um cartão guardado.",
+  de: "Gib deine Kartendaten direkt bei Stripe ein. Du brauchst kein Link-Konto. Falls Link verfügbar ist, kannst du auch eine gespeicherte Karte nutzen.",
+  ar: "أدخل بيانات بطاقتك مباشرة على Stripe دون الحاجة إلى حساب Link. إذا ظهر خيار Link، يمكنك أيضًا استخدام بطاقة محفوظة.",
+};
 
 function AfricanMethods({i18n, country, methods, method, provider, disabled, onChange}) {
   const language = i18n.language || i18n.locale;
@@ -528,11 +536,20 @@ function AfricanMethods({i18n, country, methods, method, provider, disabled, onC
       {options.map(key => <button key={key} type="button" disabled={disabled}
         data-testid={`payment-method-${key}`} aria-pressed={key === method} onClick={() => onChange(key)}
         className={`flex min-h-12 items-center gap-2 rounded-xl border-2 px-3 text-sm font-bold text-slate-900 ${method === key ? "border-orange-600 bg-orange-50" : "border-slate-200 bg-white"}`}>
-        {key === method && <CheckCircle2 className="h-4 w-4 text-orange-700"/>}{METHOD_LABELS[key]}
+        {key === method && <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0 text-orange-700"/>}
+        <span className="text-start">
+          {key === "mtn_ci" ? "MTN Mobile Money" : methods[key] === "stripe" ? "Stripe" : "Visa / Mastercard"}
+          <span className="block text-xs font-medium text-slate-600">
+            {methods[key] === "stripe" ? METHOD_LABELS.card : "FedaPay"}
+          </span>
+        </span>
       </button>)}
     </div> : <strong className="text-sm text-slate-900">{METHOD_LABELS[method]}</strong>}
     <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm leading-5 text-emerald-950">
-      {provider === "stripe" ? stripeCopy(language)[1] :
+      {provider === "stripe" ? <>
+        <strong className="mb-1 block">{DIRECT_CARD_COPY[language] || DIRECT_CARD_COPY.en}</strong>
+        {stripeCopy(language)[1]}
+      </> :
         <>{HOSTED_CHOICE[language] || HOSTED_CHOICE.en} <strong>{METHOD_LABELS[method]}</strong>. {fedapayAdvice(country, language)?.debit}</>}
     </p>
   </div>;

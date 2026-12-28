@@ -12,7 +12,7 @@ Le catalogue du serveur et celui du site doivent rester synchronisés. Pour reti
 
 ## Paiements africains
 
-Une seule offre de 10 500 XOF pour 30 jours. FedaPay conserve le Bénin, le Togo et le parcours MTN en Côte d’Ivoire. Le parcours carte utilise Stripe lorsque le pays est activé, avec la carte seule au Sénégal, au Nigeria et en Côte d’Ivoire. Les autres marchés Stripe autorisent aussi Link si le compte et la session sont éligibles. Link sert à réutiliser un moyen de paiement enregistré.
+Une seule offre de 10 500 XOF pour 30 jours. FedaPay conserve le Bénin, le Togo et le parcours MTN en Côte d’Ivoire. Lorsque le pays est activé, Stripe Checkout propose la saisie directe de la carte. [Link](https://docs.stripe.com/payments/link/checkout-link) permet de réutiliser un moyen de paiement enregistré si le compte et la session sont éligibles. Il reste facultatif, y compris en Côte d’Ivoire, au Sénégal, au Nigeria et au Cameroun. Le site envoie le choix `card` pour les deux parcours. Le client choisit sur Stripe.
 
 Lorsque Stripe est désactivé, la carte passe par le parcours FedaPay existant. Le choix du client est transmis comme métadonnée. Les instructions WinPulse indiquent la méthode à sélectionner sur la page hébergée par FedaPay, qui contrôle la liste finale et peut présenter d’autres méthodes. Ne pas interpréter le choix comme la preuve de la méthode utilisée.
 

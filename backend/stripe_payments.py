@@ -142,9 +142,9 @@ async def create_checkout(db, user, plan, country, journey_id, reference):
         site = origin + "/app/abonnement"
     params = {
         "mode": "payment", "customer_email": req["user_email"],
-        # The pinned Stripe API filters enabled and eligible methods. Link saves
-        # payment details, it is not a mobile money network.
-        "allowed_payment_method_types": ["card"] if country in {"SN", "NG", "CI"} else ["card", "link"],
+        # Keep direct card entry available even when Link is not eligible.
+        # Checkout filters these methods using the account and session settings.
+        "allowed_payment_method_types": ["card", "link"],
         # Local currency is offered by Stripe when eligible. Keep the order and
         # settlement checks in the original integration currency.
         "adaptive_pricing": {"enabled": True},

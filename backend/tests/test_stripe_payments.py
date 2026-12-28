@@ -146,7 +146,7 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
     async def test_xof_is_zero_decimal_and_card_settlement_uses_server_currency(self):
         await self.order("pro", "CI", "card")
         params = self.calls.create_async.await_args.args[0]
-        self.assertEqual(params["allowed_payment_method_types"], ["card"])
+        self.assertEqual(params["allowed_payment_method_types"], ["card", "link"])
         price = params["line_items"][0]["price_data"]
         self.assertEqual((price["currency"], price["unit_amount"]), ("xof", 10500))
         for changes in ({"currency":"eur"}, {"amount_total":1050000},
@@ -157,11 +157,18 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(paid["activation_expires_at"], "2035-09-30T12:00:00+00:00")
         self.assertEqual(paid["amount_fcfa"], 10500)
 
-    async def test_card_only_and_optional_link(self):
-        for code in ("SN", "NG", "CM"):
-            await self.order("pro", code, "card")
-            params = self.calls.create_async.await_args.args[0]
-            self.assertEqual(params["allowed_payment_method_types"], ["card","link"] if code == "CM" else ["card"])
+    async def test_direct_card_and_optional_link_share_one_african_checkout(self):
+        for code in ("CI", "SN", "NG", "CM"):
+            with self.subTest(country=code):
+                methods = self.api["_regional_payment_config"](code)["methods"]
+                self.assertEqual(methods["card"], "stripe")
+                self.assertNotIn("link", methods)
+                await self.order("pro", code, "card")
+                params = self.calls.create_async.await_args.args[0]
+                self.assertEqual(params["allowed_payment_method_types"], ["card", "link"])
+                self.assertNotIn("excluded_payment_method_types", params)
+                price = params["line_items"][0]["price_data"]
+                self.assertEqual((price["currency"], price["unit_amount"]), ("xof", 10500))
 
     async def test_repeated_checkout_and_parallel_settlement(self):
         first = await self.order()
