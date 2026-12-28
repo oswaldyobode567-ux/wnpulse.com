@@ -1,4 +1,4 @@
-"""Hosted Checkout for fixed-term EUR access. No card data reaches WinPulse."""
+"""Hosted Checkout for fixed-term EUR and XOF access. No card data reaches WinPulse."""
 import asyncio
 import logging
 import os
@@ -35,9 +35,9 @@ def environment():
 def available(country):
     # Merchant onboarding countries and customer billing countries differ.
     markets = {item.strip().upper()
-               for key in ("STRIPE_EUROPE_COUNTRIES", "STRIPE_INTERNATIONAL_COUNTRIES")
+               for key in ("STRIPE_EUROPE_COUNTRIES", "STRIPE_INTERNATIONAL_COUNTRIES", "STRIPE_AFRICA_COUNTRIES")
                for item in os.getenv(key, "").split(",")}
-    return bool(country and country in markets and country not in {"RU", "BY", "UA"} and environment())
+    return bool(country and country in markets and country not in {"RU", "BY", "UA", "BJ", "TG"} and environment())
 
 
 def _client():
@@ -115,20 +115,22 @@ async def _call(operation):
 
 async def create_checkout(db, user, plan, country, journey_id, reference):
     mode = environment()
-    if not available(country) or plan["currency"] != "EUR":
+    currency = plan["currency"]
+    if not available(country) or currency not in {"EUR", "XOF"}:
         raise HTTPException(503, "Paiement Stripe indisponible.")
     now = datetime.now(timezone.utc)
     # Concurrent submits in a five-minute window reuse a single Checkout session.
     slot = f"stripe:{mode}:{user['id']}:{country}:{plan['id']}:{int(now.timestamp())//300}"
     req = await db.subscription_requests.find_one_and_update({"_id": slot}, {"$setOnInsert": {
         "reference": reference, "user_id": user["id"], "user_email": user["email"],
-        "currency": "EUR", "country": country, "plan_name": plan["name"], "plan_id": plan["id"],
+        "currency": currency, "country": country, "plan_name": plan["name"], "plan_id": plan["id"],
+        **({"amount_fcfa": plan["amount_minor"]} if currency == "XOF" else {}),
         "amount_minor": plan["amount_minor"], "duration_days": plan["duration_days"],
         "duration_months": plan["duration_months"], "payment_provider": "stripe",
         "payment_environment": mode, "status": "pending", "payment_status": "creating",
         "created_at": now.isoformat(), **({"journey_id": journey_id} if journey_id else {}),
     }}, upsert=True, return_document=ReturnDocument.AFTER)
-    if req["status"] != "pending" or req["amount_minor"] != plan["amount_minor"]:
+    if req["status"] != "pending" or req["currency"] != currency or req["amount_minor"] != plan["amount_minor"]:
         raise HTTPException(409, "Cette commande est déjà traitée ou a changé.")
     ref = req["reference"]
     site = SITE
@@ -139,7 +141,10 @@ async def create_checkout(db, user, plan, country, journey_id, reference):
             raise HTTPException(503, "Adresse de test incorrecte.")
         site = origin + "/app/abonnement"
     params = {
-        "mode": "payment", "payment_method_types": ["card"], "customer_email": req["user_email"],
+        "mode": "payment", "customer_email": req["user_email"],
+        # The pinned Stripe API filters enabled and eligible methods. Link saves
+        # payment details, it is not a mobile money network.
+        "allowed_payment_method_types": ["card"] if country in {"SN", "NG", "CI"} else ["card", "link"],
         # Local currency is offered by Stripe when eligible. Keep the order and
         # settlement checks in the original integration currency.
         "adaptive_pricing": {"enabled": True},
@@ -148,7 +153,7 @@ async def create_checkout(db, user, plan, country, journey_id, reference):
                      "winpulse_user": str(user["id"]), "winpulse_country": country},
         "success_url": f"{site}?payment=return&reference={ref}",
         "cancel_url": f"{site}?payment=cancel&reference={ref}",
-        "line_items": [{"quantity": 1, "price_data": {"currency": "eur",
+        "line_items": [{"quantity": 1, "price_data": {"currency": currency.lower(),
                         "unit_amount": plan["amount_minor"], "product_data": {"name": plan["name"]}}}],
     }
     session = await _call(_client().v1.checkout.sessions.create_async(
@@ -216,7 +221,8 @@ async def reconcile(db, req, plans, expiry, send_email):
             or meta.get("winpulse_site") != "wnpulse.com"
             or session.get("client_reference_id") != ref or meta.get("winpulse_reference") != ref
             or meta.get("winpulse_user") != str(req["user_id"]) or meta.get("winpulse_plan") != plan["id"]
-            or req.get("currency") != "EUR" or session.get("currency") != "eur"
+            or plan["currency"] not in {"EUR", "XOF"} or req.get("currency") != plan["currency"]
+            or session.get("currency") != plan["currency"].lower()
             or session.get("amount_total") != plan["amount_minor"]
             or any(req.get(k) != plan[k] for k in ("amount_minor", "duration_days", "duration_months"))):
         raise HTTPException(409, "Commande Stripe incohérente.")
@@ -229,7 +235,7 @@ async def reconcile(db, req, plans, expiry, send_email):
     intent = session.get("payment_intent")
     charge = intent.get("latest_charge") if isinstance(intent, dict) else None
     if (not isinstance(charge, dict) or intent.get("status") != "succeeded"
-            or intent.get("currency") != "eur" or intent.get("amount_received") != plan["amount_minor"]
+            or intent.get("currency") != plan["currency"].lower() or intent.get("amount_received") != plan["amount_minor"]
             or charge.get("paid") is not True or charge.get("amount_refunded") != 0
             or charge.get("disputed") is not False):
         raise HTTPException(409, "Règlement Stripe non confirmé.")

@@ -10374,7 +10374,7 @@ def _regional_plans(country=""):
     country = _payment_country(country)
     plans = _canonical_subscription_plans()
     if not country or country in AFRICA_PAYMENT_COUNTRIES:
-        return [{**plan, "currency": "XOF", "amount_minor": plan["price_xof"]} for plan in plans]
+        return [{**plan, "currency": "XOF", "duration_months": 0, "amount_minor": plan["price_xof"]} for plan in plans]
     return [
         {"id": plan_id, "name": f"WinPulse Pro · {label}", "currency": "EUR",
          "price": amount, "amount_minor": amount * 100, "features": plans[0]["features"],
@@ -10402,12 +10402,28 @@ def _regional_payment_config(country=""):
                 "plans": [{k: v for k, v in plan.items() if k != "features"} for plan in plans],
                 "enabled": provider is not None, "fedapay_enabled": False, "stripe_enabled": provider == "stripe"}
     plan = _regional_plans(country)[0]
+    # Keep the existing hosted FedaPay experience in Benin and Togo. Elsewhere
+    # never let a payment method change the monthly African price.
+    stripe_ready = bool(country and country not in {"BJ", "TG"}
+                        and os.getenv("STRIPE_ENABLED", "").lower() == "true"
+                        and stripe_payments.available(country))
+    methods = {}
+    if country == "CI" and FEDAPAY_ENABLED:
+        methods["mtn_ci"] = "fedapay"
+    if country in {"BJ", "TG", ""}:
+        methods["default"] = "fedapay" if FEDAPAY_ENABLED else "manual_momo"
+    elif stripe_ready:
+        methods["card"] = "stripe"
+    elif FEDAPAY_ENABLED:
+        # FedaPay controls the final instrument list on its hosted page.
+        methods["card"] = "fedapay"
+    provider = next(iter(methods.values()), None)
     return {"country": country, "currency": "XOF", "amount_minor": plan["amount_minor"],
             "duration_days": plan["duration_days"], "plan_id": plan["id"],
-            "provider": "fedapay" if FEDAPAY_ENABLED else "manual_momo",
-            "enabled": True, "fedapay_enabled": FEDAPAY_ENABLED,
-            "fedapay_environment": FEDAPAY_ENV if FEDAPAY_ENABLED else None,
-            "stripe_enabled": False}
+            "provider": provider, "methods": methods, "enabled": bool(methods),
+            "fedapay_enabled": "fedapay" in methods.values(),
+            "fedapay_environment": FEDAPAY_ENV if "fedapay" in methods.values() else None,
+            "stripe_enabled": stripe_ready}
 
 
 async def _create_wero_subscription_request(user, plan, country, payer_name, payer_phone, journey_id):
@@ -10879,6 +10895,8 @@ async def _create_fedapay_subscription_payment(
     payer_name: str = "",
     payer_phone: str = "",
     journey_id: Optional[str] = None,
+    country: str = "",
+    method: str = "default",
 ) -> Dict:
     if not _fedapay_configured():
         raise HTTPException(
@@ -10901,6 +10919,7 @@ async def _create_fedapay_subscription_payment(
         "payer_phone": (payer_phone or "").strip(),
         "payer_name": (payer_name or "").strip(),
         "payment_provider": "fedapay",
+        "country": country, "requested_method": method,
         "payment_environment": FEDAPAY_ENV,
         "payment_status": "creating",
         "status": "pending",
@@ -10926,6 +10945,7 @@ async def _create_fedapay_subscription_payment(
             "winpulse_reference": reference,
             "winpulse_user_id": str(user["id"]),
             "winpulse_plan_id": plan["id"],
+            "winpulse_method": method, "winpulse_country": country,
             "currency": "XOF",
         },
     }
@@ -11009,6 +11029,8 @@ async def _create_manual_subscription_request(
 
 
 class CheckoutPayload(BaseModel):
+    payment_method: str = Field(default="", max_length=16)
+    expected_provider: str = Field(default="", max_length=24)
     country: str = Field(default="", max_length=2)
     journey_token: Optional[str] = None
     tier: str
@@ -11041,21 +11063,25 @@ async def subscription_checkout(
         raise HTTPException(status_code=404, detail="Utilisateur introuvable")
 
     journey_id = journey_key(payload_in.journey_token)
-    if plan["currency"] == "EUR":
-        if not config["enabled"]:
-            raise HTTPException(status_code=503, detail="Les paiements en euros seront disponibles prochainement.")
-        if config["provider"] == "stripe":
-            return await stripe_payments.create_checkout(db, user, plan, country, journey_id, _generate_reference())
+    if not config["enabled"]:
+        raise HTTPException(503, "Paiement indisponible pour ce pays.")
+    methods = config.get("methods") or {"default": config["provider"]}
+    method = getattr(payload_in, "payment_method", "") or next(iter(methods))
+    provider = methods.get(method)
+    expected = getattr(payload_in, "expected_provider", "")
+    if not provider or (expected and expected != provider):
+        raise HTTPException(409, "Le moyen de paiement a changé. Actualise la page.")
+    if provider == "stripe":
+        return await stripe_payments.create_checkout(db, user, plan, country, journey_id, _generate_reference())
+    if provider == "manual_wero":
         return await _create_wero_subscription_request(
             user, plan, country, payload_in.payer_name, payload_in.phone, journey_id)
-    if FEDAPAY_ENABLED:
+    if provider == "fedapay":
         return await _create_fedapay_subscription_payment(
-            user,
-            plan,
-            payer_name=payload_in.payer_name,
-            payer_phone=payload_in.phone,
-            journey_id=journey_id,
-        )
+            user, plan, payer_name=payload_in.payer_name, payer_phone=payload_in.phone,
+            journey_id=journey_id, country=country, method=method)
+    if provider != "manual_momo":
+        raise HTTPException(503, "Paiement indisponible.")
 
     return await _create_manual_subscription_request(
         user,

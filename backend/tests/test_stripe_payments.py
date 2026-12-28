@@ -19,6 +19,7 @@ from test_wero import datetime, timezone, timedelta, uuid, ReturnDocument
 
 TEST = {**ENV, "STRIPE_ENABLED": "true", "STRIPE_SECRET_KEY": "rk_test_fixture",
         "STRIPE_SANDBOX": "true", "STRIPE_EUROPE_COUNTRIES": "FR,DE,GB,BJ,RU,UA,BY",
+        "STRIPE_AFRICA_COUNTRIES": "BJ,TG,CI,SN,NG,CM,ZA",
         "STRIPE_INTERNATIONAL_COUNTRIES": "US, CA, mx,BR,CO,AR,IN,SG,KR,AU,NZ",
         "STRIPE_WEBHOOK_SECRET": "whsec_fixture", "RAILWAY_ENVIRONMENT_NAME": "test"}
 
@@ -44,19 +45,21 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
     def session(self, obj):
         return stripe.checkout.Session.construct_from({"object":"checkout.session", **obj}, "fake")
 
-    async def order(self, tier="pro-6m", country="FR"):
-        payload = SimpleNamespace(tier=tier, country=country, journey_token=None)
+    async def order(self, tier="pro-6m", country="FR", method=""):
+        payload = SimpleNamespace(tier=tier, country=country, journey_token=None, payment_method=method)
+        self.plans = self.api["_regional_plans"](country)
         result = await self.api["subscription_checkout"](payload, {"sub": "u"})
         self.assertEqual(result["payment_provider"], "stripe")
         self.req = await self.db.subscription_requests.find_one({"reference": result["reference"]})
         params = self.calls.create_async.await_args.args[0]
         self.assertEqual(params["mode"], "payment")
         self.assertEqual(params["line_items"][0]["price_data"]["unit_amount"], self.req["amount_minor"])
+        currency = self.req["currency"].lower()
         self.paid = dict(id="cs_test_checkout", mode="payment", payment_status="paid", status="complete",
                          metadata=params["metadata"], client_reference_id=result["reference"], livemode=False,
-                         currency="eur", amount_total=self.req["amount_minor"],
+                         currency=currency, amount_total=self.req["amount_minor"],
                          payment_intent=dict(id="pi_mock", status="succeeded", amount_received=self.req["amount_minor"],
-                            currency="eur", latest_charge=dict(paid=True, amount_refunded=0, disputed=False)))
+                            currency=currency, latest_charge=dict(paid=True, amount_refunded=0, disputed=False)))
         return result
 
     async def resolve(self, **changes):
@@ -103,7 +106,7 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
         await self.order(country="CA")
         params = self.calls.create_async.await_args.args[0]
         self.assertEqual(params["adaptive_pricing"], {"enabled": True})
-        self.assertEqual(params["payment_method_types"], ["card"])
+        self.assertEqual(params["allowed_payment_method_types"], ["card", "link"])
         self.assertEqual(params["metadata"]["winpulse_country"], "CA")
         self.assertEqual(params["line_items"][0]["price_data"]["currency"], "eur")
         local = {"presentment_amount": 13875, "presentment_currency": "cad"}
@@ -112,6 +115,53 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
         paid = await self.resolve(presentment_details=local)
         self.assertEqual((paid["status"], paid["amount_minor"], paid["currency"]), ("approved", 8900, "EUR"))
         self.assertEqual((paid["presentment_amount"], paid["presentment_currency"]), (13875, "CAD"))
+
+    async def test_african_checkout_keeps_one_price_and_separates_methods(self):
+        config = self.api["_regional_payment_config"]
+        for code in self.api["AFRICA_PAYMENT_COUNTRIES"]:
+            plan, = self.api["_regional_plans"](code)
+            self.assertEqual((plan["currency"], plan["amount_minor"], plan["duration_days"]), ("XOF", 10500, 30))
+        for code in ("BJ", "TG"):
+            self.assertEqual(config(code)["methods"], {"default": "fedapay"})
+        self.assertEqual(config("CI")["methods"], {"mtn_ci": "fedapay", "card": "stripe"})
+        for code in ("SN", "NG", "CM"):
+            self.assertEqual(config(code)["methods"], {"card": "stripe"})
+            with self.assertRaises(HTTPException):
+                await self.order("pro", code, "mtn_ci")
+        with self.assertRaises(HTTPException):
+            await self.order("pro-12m", "CM", "card")
+        with patch.dict(os.environ, {"STRIPE_ENABLED": "false"}):
+            self.assertEqual(config("CI")["methods"], {"mtn_ci": "fedapay", "card": "fedapay"})
+            self.assertEqual(config("SN")["methods"], {"card": "fedapay"})
+            with self.assertRaises(HTTPException):
+                await self.api["subscription_checkout"](SimpleNamespace(tier="pro", country="SN",
+                    journey_token=None, payment_method="card", expected_provider="stripe"), {"sub":"u"})
+        feda = self.api["_create_fedapay_subscription_payment"] = AsyncMock()
+        await self.api["subscription_checkout"](SimpleNamespace(tier="pro", country="CI",
+            journey_token=None, payment_method="mtn_ci", payer_name="", phone=""), {"sub":"u"})
+        self.assertEqual(feda.await_args.kwargs["method"], "mtn_ci")
+        self.assertEqual(feda.await_args.args[1]["price_fcfa"], 10500)
+        self.calls.create_async.assert_not_awaited()
+
+    async def test_xof_is_zero_decimal_and_card_settlement_uses_server_currency(self):
+        await self.order("pro", "CI", "card")
+        params = self.calls.create_async.await_args.args[0]
+        self.assertEqual(params["allowed_payment_method_types"], ["card"])
+        price = params["line_items"][0]["price_data"]
+        self.assertEqual((price["currency"], price["unit_amount"]), ("xof", 10500))
+        for changes in ({"currency":"eur"}, {"amount_total":1050000},
+                        {"payment_intent":{**self.paid["payment_intent"], "currency":"eur"}}):
+            with self.assertRaises(HTTPException):
+                await self.resolve(**changes)
+        paid = await self.resolve()
+        self.assertEqual(paid["activation_expires_at"], "2035-09-30T12:00:00+00:00")
+        self.assertEqual(paid["amount_fcfa"], 10500)
+
+    async def test_card_only_and_optional_link(self):
+        for code in ("SN", "NG", "CM"):
+            await self.order("pro", code, "card")
+            params = self.calls.create_async.await_args.args[0]
+            self.assertEqual(params["allowed_payment_method_types"], ["card","link"] if code == "CM" else ["card"])
 
     async def test_repeated_checkout_and_parallel_settlement(self):
         first = await self.order()

@@ -5,7 +5,6 @@ const NETWORKS = Object.freeze({
   TG: 'Mixx by Yas, Moov Money',
   CI: 'MTN Mobile Money',
   NE: 'Airtel Money',
-  SN: 'Free Sénégal',
 });
 const COPY = {
   fr: ['Mobile Money à privilégier selon FedaPay :', 'Ne sélectionne pas Wave ou Orange Money, même si ces options apparaissent sur la page FedaPay.', 'Carte Visa ou Mastercard si proposée par FedaPay.', 'Si ton compte a été débité, contacte le support avec ta référence avant de réessayer.'],
@@ -20,5 +19,5 @@ export function fedapayAdvice(country, language) {
   if (!country) return null;
   const [label, warning, card, debit] = COPY[String(language).split('-')[0]] || COPY.fr;
   const networks = NETWORKS[country] || null;
-  return { label, networks, warning: ['CI', 'SN'].includes(country) ? warning : null, card, debit };
+  return { label, networks, warning: country === 'CI' ? warning : null, card, debit };
 }

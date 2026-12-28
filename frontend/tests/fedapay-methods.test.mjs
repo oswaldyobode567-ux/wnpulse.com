@@ -2,14 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fedapayAdvice } from '../src/lib/fedapayMethods.mjs';
 
-test('CI and SN advise only the documented mobile network in all languages', () => {
+test('CI offers MTN while SN and NG have no mobile network advice', () => {
   for (const language of ['fr','en','es','pt','de','ar']) {
-    for (const [country, network] of [['CI','MTN Mobile Money'],['SN','Free Sénégal']]) {
-      const advice = fedapayAdvice(country, language);
-      assert.equal(advice.networks, network);
-      assert.match(advice.warning, /Wave/);
-      assert.match(advice.warning, /Orange Money/);
-      assert.match(advice.card, /Visa/);
+    const advice = fedapayAdvice('CI', language);
+    assert.equal(advice.networks, 'MTN Mobile Money');
+    assert.match(advice.warning, /Wave/);
+    assert.match(advice.card, /Visa/);
+    for (const code of ['SN', 'NG']) {
+      assert.equal(fedapayAdvice(code, language).networks, null);
+      assert.equal(fedapayAdvice(code, language).warning, null);
     }
   }
 });

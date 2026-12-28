@@ -1,14 +1,20 @@
 # WinPulse · Stripe Checkout
 
-Un règlement par carte achète une période Pro de 30 jours, 6 mois ou 12 mois. Aucun renouvellement automatique. Les montants en centimes viennent de la fonction serveur `_regional_plans`. Le parcours Afrique reste indépendant.
+Un règlement par carte achète une période Pro de 30 jours, 6 mois ou 12 mois. Aucun renouvellement automatique. Le serveur fixe les montants dans `_regional_plans` en centimes pour les euros et en francs entiers pour le XOF.
 
 ## Pays et devises
 
 Le site présélectionne le pays via Vercel. Le client peut corriger ce choix. Le pays de facturation guide le parcours de paiement, sans constituer une preuve de résidence. Les clients des pays africains conservent le parcours en XOF. Les autres marchés utilisent le tarif de référence en EUR et trois durées fixes.
 
-[Adaptive Pricing](https://docs.stripe.com/payments/currencies/localize-prices/adaptive-pricing) est demandé par session WinPulse. Stripe détermine si la conversion est disponible et affiche le total avant le paiement. Le prix en devise locale peut inclure des frais de change. Les contrôles sur la session et le PaymentIntent restent en EUR. Les champs facultatifs `presentment_amount` et `presentment_currency` conservent le montant en unités mineures et la devise présentés au client.
+[Adaptive Pricing](https://docs.stripe.com/payments/currencies/localize-prices/adaptive-pricing) est demandé par session WinPulse. Stripe détermine si la conversion est disponible et affiche le total avant le paiement. Le prix en devise locale peut inclure des frais de change. Les contrôles sur la session et le PaymentIntent utilisent le montant et la devise de la commande d’origine. Les champs facultatifs `presentment_amount` et `presentment_currency` conservent le montant en unités mineures et la devise présentés au client.
 
 Le catalogue du serveur et celui du site doivent rester synchronisés. Pour retirer un marché, retirer son code des variables Railway et conserver le catalogue pour les commandes en cours. Les zones sous restrictions en Ukraine ne sont pas distinguées par le sélecteur national. Les codes UA, RU et BY sont donc exclus du circuit carte par précaution. Le Japon est exclu du catalogue en raison des restrictions spécifiques aux pronostics.
+
+## Paiements africains
+
+Une seule offre de 10 500 XOF pour 30 jours. FedaPay conserve le Bénin, le Togo et le parcours MTN en Côte d’Ivoire. Le parcours carte utilise Stripe lorsque le pays est activé, avec la carte seule au Sénégal, au Nigeria et en Côte d’Ivoire. Les autres marchés Stripe autorisent aussi Link si le compte et la session sont éligibles. Link sert à réutiliser un moyen de paiement enregistré.
+
+Lorsque Stripe est désactivé, la carte passe par le parcours FedaPay existant. Le choix du client est transmis comme métadonnée. Les instructions WinPulse indiquent la méthode à sélectionner sur la page hébergée par FedaPay, qui contrôle la liste finale et peut présenter d’autres méthodes. Ne pas interpréter le choix comme la preuve de la méthode utilisée.
 
 ## Préparation
 
@@ -27,6 +33,7 @@ Le catalogue du serveur et celui du site doivent rester synchronisés. Pour reti
 | STRIPE_WEBHOOK_SECRET | Secret de signature de la destination, à sceller dans Railway |
 | STRIPE_EUROPE_COUNTRIES | Codes pays de facturation européens autorisés pour ce compte, séparés par des virgules |
 | STRIPE_INTERNATIONAL_COUNTRIES | Autres codes autorisés hors Afrique, séparés par des virgules |
+| STRIPE_AFRICA_COUNTRIES | Pays africains ouverts à la carte Stripe en XOF, hors Bénin et Togo |
 | STRIPE_SANDBOX | true en test uniquement. Une clé de test est refusée dans l’environnement Railway production |
 | STRIPE_TEST_ORIGIN | Origine HTTPS du site de test. Par défaut http://127.0.0.1:5193 en local |
 | STRIPE_ENABLED | false conserve Wero en Europe et ferme les autres marchés hors Afrique. true ouvre les listes de pays Stripe et remplace Wero pour les nouvelles commandes |
