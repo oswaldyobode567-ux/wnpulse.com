@@ -1,7 +1,7 @@
 import { ReviewShowcase } from "@/components/reviews/Reviews";
 import WinningExamples from "@/components/WinningExamples";
 import { winsCopy } from "@/lib/verifiedWins.mjs";
-import { EuropeanDurationOffers, WeroInstructions, periodLabel, weroCopy } from "@/components/WeroPayment";
+import { EuropeanDurationOffers, WeroInstructions, periodLabel, weroCopy, stripeCopy } from "@/components/WeroPayment";
 import { SUPPORT_PHONE as WHATSAPP_NUMBER, weroProofLink } from "@/lib/wero.mjs";
 import { useSearchParams } from "react-router-dom";
 import { journeyToken, trackJourney } from "@/lib/journey";
@@ -79,7 +79,9 @@ export default function SubscriptionPage() {
     setPaymentError("");
   }, [country]);
   const weroAvailable = isEurope && paymentConfig?.provider === "manual_wero" && paymentConfig?.enabled === true;
-  const checkoutAvailable = Boolean(country && paymentConfig?.enabled && (!isEurope || (weroAvailable && selectedOffer)));
+  const stripeAvailable = isEurope && paymentConfig?.provider === "stripe" && paymentConfig?.stripe_enabled === true;
+  const [stripeLabel, stripeNotice] = stripeCopy(i18n.language);
+  const checkoutAvailable = Boolean(country && paymentConfig?.enabled && (!isEurope || ((weroAvailable || stripeAvailable) && selectedOffer)));
   const selectCountry = value => { if (!submitting) setCountry(value); };
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [paymentStep, setPaymentStep] = useState(1);
@@ -171,7 +173,12 @@ export default function SubscriptionPage() {
         try {
           safePaymentUrl = new URL(paymentUrl);
         } catch {
-          throw new Error("Lien de paiement FedaPay invalide.");
+          throw new Error("Lien de paiement invalide.");
+        }
+        if (isEurope && (!stripeAvailable || response.data.payment_provider !== "stripe"
+            || safePaymentUrl.origin !== "https://checkout.stripe.com" || safePaymentUrl.username || safePaymentUrl.password
+            || response.data.plan?.id !== plan.id || response.data.plan.amount_minor !== plan.amount_minor)) {
+          throw new Error("Session Stripe invalide.");
         }
         if (safePaymentUrl.protocol !== "https:") {
           throw new Error("Le lien de paiement doit utiliser HTTPS.");
@@ -184,7 +191,7 @@ export default function SubscriptionPage() {
         window.location.assign(safePaymentUrl.toString());
         return;
       }
-      if (response?.data?.payment_provider === "manual_wero") {
+      if (weroAvailable && response?.data?.payment_provider === "manual_wero") {
         if (response.data.plan.id !== plan.id || response.data.plan.amount_minor !== plan.amount_minor) {
           throw new Error("Offer changed");
         }
@@ -231,8 +238,8 @@ export default function SubscriptionPage() {
   };
   const europePaymentNotice = <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700" data-testid="europe-payment-options">
     <h3 className="font-bold text-slate-900">{i18n.t("Paiement en euros")}</h3>
-    <p>{weroAvailable ? i18n.t("Wero · validation manuelle") : i18n.t("Carte bancaire · activation à venir")}</p>
-    <p className="mt-2">{countryLoading ? i18n.t("Chargement…") : weroAvailable ? words.notice : i18n.t("Les paiements pour ce pays seront disponibles prochainement.")}</p>
+    <p>{stripeAvailable ? stripeLabel : weroAvailable ? i18n.t("Wero · validation manuelle") : i18n.t("Carte bancaire · activation à venir")}</p>
+    <p className="mt-2">{countryLoading ? i18n.t("Chargement…") : stripeAvailable ? stripeNotice : weroAvailable ? words.notice : i18n.t("Les paiements pour ce pays seront disponibles prochainement.")}</p>
   </div>;
   const copyReference = async () => {
     try {
@@ -278,14 +285,14 @@ export default function SubscriptionPage() {
           </button>}
         {isEurope && selectedOffer && !detectingCountry && <EuropeanDurationOffers i18n={i18n} plans={offers}
           selected={selectedOffer} onSelect={setOfferId} disabled={!checkoutAvailable}
-          onPay={weroAvailable && !isCurrent && !returning ? openPayment : null} />}
+          stripe={stripeAvailable} onPay={checkoutAvailable && !isCurrent && !returning ? openPayment : null} />}
         <PaymentReturnStatus refreshUser={refresh} />
         <WinningExamples />
         <ReviewShowcase />
         <PaymentHelp i18n={i18n} />
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,.8fr)]">
           <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 sm:p-6" data-testid="pro-comparison"><h2 className="text-xl font-extrabold text-slate-900">{w.compare}</h2><div className="mt-5 grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b pb-3 text-xs font-bold text-slate-500"><span>{w.feature}</span><span>Free</span><span className="text-orange-700">Pro</span></div>{[[w.selections,w.freeSelections,w.paidSelections],[w.availableData,w.preview,w.included],[w.savedSearches,'3','8'],[w.follow,w.included,w.included],[w.history,w.included,w.included],[w.combos,w.preview,w.included]].map(([label,free,pro],index)=><div key={index} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-4 text-xs leading-5 sm:text-sm"><span className="break-words font-semibold text-slate-800">{label}</span><span className="break-words text-slate-500">{free}</span><span className="break-words font-bold text-orange-700">{pro}</span></div>)}<p className="mt-4 text-xs leading-6 text-slate-500">{w.coverage}</p></section>
-          <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" id="current-pro-offer" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{amountText}</strong><span className="text-sm text-slate-500">/ {durationText}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{isEurope ? (weroAvailable ? i18n.t("Wero · validation manuelle") : "") : duration === 7 ? i18n.t("Accès Pro pendant 7 jours après confirmation du paiement. Sans renouvellement automatique.") : w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent ? i18n.t('Plan actuel') : subscriptionTier !== 'free' ? i18n.t('Prolonger de 7 jours') : w.upgrade}</Button>}{isEurope ? <div className="mt-4">{europePaymentNotice}</div> : <p className="mt-4 text-xs leading-6 text-slate-500">{w.payment}</p>}</section>
+          <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" id="current-pro-offer" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{amountText}</strong><span className="text-sm text-slate-500">/ {durationText}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{isEurope ? (stripeAvailable ? stripeLabel : weroAvailable ? i18n.t("Wero · validation manuelle") : "") : duration === 7 ? i18n.t("Accès Pro pendant 7 jours après confirmation du paiement. Sans renouvellement automatique.") : w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent ? i18n.t('Plan actuel') : subscriptionTier !== 'free' ? i18n.t('Prolonger de 7 jours') : w.upgrade}</Button>}{isEurope ? <div className="mt-4">{europePaymentNotice}</div> : <p className="mt-4 text-xs leading-6 text-slate-500">{w.payment}</p>}</section>
         </div>
         <p className="rounded-2xl bg-slate-100 p-4 text-xs leading-6 text-slate-600">{w.note}</p>
       </div>
@@ -411,7 +418,7 @@ export default function SubscriptionPage() {
                   {i18n.tx(submitting ? <>
                       <Loader2 className="h-4 w-4 animate-spin" />
                       {i18n.tx(paymentConfig?.fedapay_enabled ? "Ouverture du paiement…" : "Préparation du paiement…")}
-                    </> : isEurope ? i18n.t("Payer {{amount}}", { amount: amountText }) : paymentConfig?.fedapay_enabled ? i18n.t("Payer {{v0}} FCFA", {
+                    </> : stripeAvailable ? `${stripeLabel} · ${amountText}` : isEurope ? i18n.t("Payer {{amount}}", { amount: amountText }) : paymentConfig?.fedapay_enabled ? i18n.t("Payer {{v0}} FCFA", {
               v0: formatXof(i18n, amount)
             }) : i18n.t("Continuer \u2014 {{v0}} FCFA", {
               v0: formatXof(i18n, amount)

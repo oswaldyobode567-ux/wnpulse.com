@@ -79,7 +79,17 @@ export function periodLabel(plan, language) {
   return `${plan.duration_months} ${words.months}`;
 }
 
-export function EuropeanDurationOffers({ i18n, plans, selected, onSelect, disabled, onPay }) {
+const stripeText = {
+  fr: ["Payer avec Stripe", "Paiement unique par carte. L’accès Pro est activé après confirmation de Stripe, sans renouvellement automatique."],
+  en: ["Pay with Stripe", "One-time card payment. Pro access starts after Stripe confirms payment. No automatic renewal."],
+  de: ["Mit Stripe bezahlen", "Einmalige Kartenzahlung. Pro wird nach Bestätigung durch Stripe aktiviert. Keine automatische Verlängerung."],
+  es: ["Pagar con Stripe", "Pago único con tarjeta. Pro se activa cuando Stripe confirma el pago. Sin renovación automática."],
+  pt: ["Pagar com Stripe", "Pagamento único por cartão. O acesso Pro é ativado após confirmação da Stripe. Sem renovação automática."],
+  ar: ["الدفع عبر Stripe", "دفعة واحدة بالبطاقة. يتم تفعيل اشتراك Pro بعد تأكيد الدفع من Stripe دون تجديد تلقائي."],
+};
+export const stripeCopy = language => stripeText[language] || stripeText.en;
+
+export function EuropeanDurationOffers({ i18n, plans, selected, onSelect, disabled, onPay, stripe }) {
   const words = weroCopy(i18n.language);
   const money = value => i18n.formatNumber(value, {style: "currency", currency: "EUR", minimumFractionDigits: 0, maximumFractionDigits: 2});
   return <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6" data-testid="europe-duration-offers" aria-label={words.title}>
@@ -103,10 +113,10 @@ export function EuropeanDurationOffers({ i18n, plans, selected, onSelect, disabl
       })}
     </div>
     {onPay && <>
-      <p className="mt-4 text-sm leading-6 text-slate-600">{words.notice}</p>
-      <button type="button" disabled={disabled} onClick={onPay} data-testid="wero-pay"
+      <p className="mt-4 text-sm leading-6 text-slate-600">{stripe ? stripeCopy(i18n.language)[1] : words.notice}</p>
+      <button type="button" disabled={disabled} onClick={onPay} data-testid={stripe ? "stripe-pay" : "wero-pay"}
         className="mt-4 min-h-12 w-full rounded-xl bg-orange-600 px-6 py-3 font-bold text-white hover:bg-orange-700 disabled:opacity-50 sm:w-auto">
-        {i18n.t("Payer avec Wero")} · {money(selected.amount_minor / 100)}
+        {stripe ? stripeCopy(i18n.language)[0] : i18n.t("Payer avec Wero")} · {money(selected.amount_minor / 100)}
       </button>
     </>}
   </section>;

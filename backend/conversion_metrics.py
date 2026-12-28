@@ -89,6 +89,10 @@ def _valid_payment_date(row, parse_date):
             {"refunded", "reversed", "chargeback", "canceled", "cancelled", "declined", "failed"}):
         return None
     provider = row.get("payment_provider")
+    if provider == "stripe":
+        if env == "live" and row.get("activation_applied") is True and row.get("payment_status") == "approved":
+            return parse_date(row.get("stripe_verified_at"))
+        return None
     if provider == "manual_wero":
         if row.get("activation_applied") is True and row.get("payment_status") == "approved":
             return parse_date(row.get("wero_verified_at"))

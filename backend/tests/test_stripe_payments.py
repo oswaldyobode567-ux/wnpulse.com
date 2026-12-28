@@ -1,0 +1,117 @@
+"""Offline payment tests. All accounts, webhook secrets and Stripe responses are fictitious."""
+import asyncio
+import hashlib
+import hmac
+import json
+import os
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import stripe
+from fastapi import HTTPException
+from mongomock_motor import AsyncMongoMockClient
+
+import stripe_payments as payments
+from test_wero import HANDLERS, ENV
+from test_wero import datetime, timezone, timedelta, uuid, ReturnDocument
+
+TEST = {**ENV, "STRIPE_ENABLED": "true", "STRIPE_SECRET_KEY": "rk_test_fixture",
+        "STRIPE_SANDBOX": "true", "STRIPE_EUROPE_COUNTRIES": "FR,DE,GB,BJ",
+        "STRIPE_WEBHOOK_SECRET": "whsec_fixture", "RAILWAY_ENVIRONMENT_NAME": "test"}
+
+
+@patch.dict(os.environ, TEST)
+class StripeTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.db = AsyncMongoMockClient().test
+        await self.db.users.insert_one(dict(id="u", email="test@example.org", subscription="free",
+                                           subscription_expires_at="2035-08-31T12:00:00+00:00"))
+        self.email = AsyncMock()
+        self.api = dict(globals(), db=self.db, stripe_payments=payments,
+                        send_subscription_activated_email=self.email, _require_admin=AsyncMock(),
+                        journey_key=lambda token: None, FEDAPAY_ENABLED=True, FEDAPAY_ENV="live")
+        exec(HANDLERS, self.api)
+        self.plans = self.api["_regional_plans"]("FR")
+        client = self.enterContext(patch.object(payments, "_client")).return_value
+        self.calls = client.v1.checkout.sessions
+        self.calls.create_async = AsyncMock(return_value=self.session(
+            {"id": "cs_test_checkout", "livemode": False, "url": "https://checkout.stripe.com/c/pay/fake"}))
+        self.calls.retrieve_async = AsyncMock()
+
+    def session(self, obj):
+        return stripe.checkout.Session.construct_from({"object":"checkout.session", **obj}, "fake")
+
+    async def order(self, tier="pro-6m"):
+        payload = SimpleNamespace(tier=tier, country="FR", journey_token=None)
+        result = await self.api["subscription_checkout"](payload, {"sub": "u"})
+        self.assertEqual(result["payment_provider"], "stripe")
+        self.req = await self.db.subscription_requests.find_one({"reference": result["reference"]})
+        params = self.calls.create_async.await_args.args[0]
+        self.assertEqual(params["mode"], "payment")
+        self.assertEqual(params["line_items"][0]["price_data"]["unit_amount"], self.req["amount_minor"])
+        self.paid = dict(id="cs_test_checkout", mode="payment", payment_status="paid", status="complete",
+                         metadata=params["metadata"], client_reference_id=result["reference"], livemode=False,
+                         currency="eur", amount_total=self.req["amount_minor"],
+                         payment_intent=dict(id="pi_mock", status="succeeded", amount_received=self.req["amount_minor"],
+                            currency="eur", latest_charge=dict(paid=True, amount_refunded=0, disputed=False)))
+        return result
+
+    async def resolve(self, **changes):
+        self.calls.retrieve_async.return_value = self.session({**self.paid, **changes})
+        return await payments.reconcile(self.db, self.req, self.plans,
+            self.api["_subscription_expiry_for_payment"], self.email)
+
+    async def test_regional_switch_isolates_africa_and_production(self):
+        config = self.api["_regional_payment_config"]
+        self.assertEqual(config("BJ")["provider"], "fedapay")
+        self.assertEqual(config("FR")["provider"], "stripe")
+        self.assertEqual(config("DE")["provider"], "stripe")
+        self.assertFalse(config("RU")["enabled"])
+        self.assertEqual([p["amount_minor"] for p in config("GB")["plans"]], [2500, 8900, 14900])
+        for setting in ({"STRIPE_WEBHOOK_SECRET": ""}, {"RAILWAY_ENVIRONMENT_NAME": "production"}):
+            with patch.dict(os.environ, setting):
+                self.assertFalse(config("FR")["enabled"])
+        with patch.dict(os.environ, {"STRIPE_ENABLED": "false"}):
+            self.assertEqual(config("FR")["provider"], "manual_wero")
+
+    async def test_repeated_checkout_and_parallel_settlement(self):
+        first = await self.order()
+        self.assertEqual(first["reference"], (await self.order())["reference"])
+        self.assertEqual(await self.db.subscription_requests.count_documents({}), 1)
+        await asyncio.gather(self.resolve(), self.resolve())
+        await self.resolve()
+        user = await self.db.users.find_one({})
+        self.assertEqual(user["subscription_expires_at"], "2036-02-29T12:00:00+00:00")
+        self.assertEqual(user["subscription"], "pro")
+        self.email.assert_not_awaited()
+
+    async def test_unpaid_wrong_amount_and_wrong_owner(self):
+        await self.order("pro")
+        self.assertEqual((await self.resolve(payment_status="unpaid"))["status"], "pending")
+        for change in (dict(amount_total=1), dict(currency="usd"), dict(livemode=True),
+                       dict(id="cs_test_other"), dict(metadata={**self.paid["metadata"], "winpulse_user":"other"}),
+                       dict(payment_intent=None)):
+            with self.assertRaises(HTTPException):
+                await self.resolve(**change)
+        self.assertEqual((await self.db.users.find_one({}))["subscription"], "free")
+
+    async def test_expired_and_admin_cannot_force_approval(self):
+        await self.order("pro-12m")
+        for endpoint in ("admin_approve_subscription_request", "admin_reject_subscription_request"):
+            with self.assertRaises(HTTPException):
+                await self.api[endpoint](self.req["reference"], {"sub": "admin"})
+        self.assertEqual((await self.resolve(status="expired", payment_status="unpaid"))["payment_status"], "expired")
+        self.assertEqual((await self.db.users.find_one({}))["subscription"], "free")
+
+    async def test_verified_webhook(self):
+        await self.order()
+        raw = json.dumps(dict(id="evt_fake", object="event", livemode=False, type="checkout.session.completed",
+                              data={"object": {**self.paid, "object":"checkout.session"}})).encode()
+        now = int(time.time())
+        mac = hmac.new(b"whsec_fixture", str(now).encode()+b"."+raw, hashlib.sha256).hexdigest()
+        signature = f"t={now},v1={mac}"
+        self.assertEqual(payments.verify_event(raw, signature), "cs_test_checkout")
+        with self.assertRaises(HTTPException):
+            payments.verify_event(raw+b" ", signature)

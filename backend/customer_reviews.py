@@ -83,6 +83,8 @@ async def payments(db, uid):
     query = {"user_id": uid, "status": "approved", "payment_status": "approved",
              "activation_applied": True, "health_monitor_run_id": {"$exists": False},
              "$or": [
+                 {"payment_provider": "stripe", "payment_environment": "live",
+                  "stripe_verified_at": {"$type": "string", "$ne": ""}},
                  {"payment_provider": "manual_wero", "wero_verified_at": {"$type": "string", "$ne": ""}},
                  {"payment_provider": "fedapay", "payment_environment": "live",
                   "fedapay_verified_at": {"$type": "string", "$ne": ""}}]}

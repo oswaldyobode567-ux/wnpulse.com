@@ -1,0 +1,186 @@
+"""Hosted Checkout for fixed-term EUR access. No card data reaches WinPulse."""
+import asyncio
+import logging
+import os
+import re
+from datetime import datetime, timezone
+from urllib.parse import urlparse
+
+import stripe
+from fastapi import HTTPException
+from pymongo import ReturnDocument
+
+SITE = "https://www.wnpulse.com/app/abonnement"
+EVENTS = {"checkout.session.completed", "checkout.session.async_payment_succeeded",
+          "checkout.session.async_payment_failed", "checkout.session.expired"}
+log = logging.getLogger("winpulse.stripe")
+
+
+def environment():
+    key = os.getenv("STRIPE_SECRET_KEY", "").strip()
+    if not os.getenv("STRIPE_WEBHOOK_SECRET", "").strip().startswith("whsec_"):
+        return None
+    sandbox = os.getenv("STRIPE_SANDBOX", "").lower() == "true"
+    if not sandbox and key.startswith(("rk_live_", "sk_live_")):
+        return "live"
+    if (key.startswith(("rk_test_", "sk_test_"))
+            and sandbox
+            and os.getenv("RAILWAY_ENVIRONMENT_NAME", "").lower() != "production"):
+        return "test"
+    return None
+
+
+def available(country):
+    # Merchant onboarding countries and customer billing countries differ.
+    # Only use markets reviewed for this account, intersected with Europe by the caller.
+    markets = {item.strip().upper() for item in os.getenv("STRIPE_EUROPE_COUNTRIES", "").split(",")}
+    return bool(country and country in markets and environment())
+
+
+def _client():
+    if not environment():
+        raise HTTPException(503, "Paiement Stripe indisponible.")
+    return stripe.StripeClient(os.environ["STRIPE_SECRET_KEY"].strip(), max_network_retries=1)
+
+
+async def _call(operation):
+    try:
+        return (await asyncio.wait_for(operation, timeout=9)).to_dict()
+    except (stripe.StripeError, asyncio.TimeoutError) as error:
+        log.warning("Stripe request deferred (%s)", type(error).__name__)
+        raise HTTPException(502, "Stripe est momentanément indisponible.") from None
+
+
+async def create_checkout(db, user, plan, country, journey_id, reference):
+    mode = environment()
+    if not available(country) or plan["currency"] != "EUR":
+        raise HTTPException(503, "Paiement Stripe indisponible.")
+    now = datetime.now(timezone.utc)
+    # Concurrent submits in a five-minute window reuse a single Checkout session.
+    slot = f"stripe:{mode}:{user['id']}:{country}:{plan['id']}:{int(now.timestamp())//300}"
+    req = await db.subscription_requests.find_one_and_update({"_id": slot}, {"$setOnInsert": {
+        "reference": reference, "user_id": user["id"], "user_email": user["email"],
+        "currency": "EUR", "country": country, "plan_name": plan["name"], "plan_id": plan["id"],
+        "amount_minor": plan["amount_minor"], "duration_days": plan["duration_days"],
+        "duration_months": plan["duration_months"], "payment_provider": "stripe",
+        "payment_environment": mode, "status": "pending", "payment_status": "creating",
+        "created_at": now.isoformat(), **({"journey_id": journey_id} if journey_id else {}),
+    }}, upsert=True, return_document=ReturnDocument.AFTER)
+    if req["status"] != "pending" or req["amount_minor"] != plan["amount_minor"]:
+        raise HTTPException(409, "Cette commande est déjà traitée ou a changé.")
+    ref = req["reference"]
+    site = SITE
+    if mode == "test":
+        origin = os.getenv("STRIPE_TEST_ORIGIN", "http://127.0.0.1:5193").rstrip("/")
+        if not (re.fullmatch(r"https://[a-zA-Z0-9.-]+", origin) or
+                re.fullmatch(r"http://(?:127[.]0[.]0[.]1|localhost):[0-9]+", origin)):
+            raise HTTPException(503, "Adresse de test incorrecte.")
+        site = origin + "/app/abonnement"
+    params = {
+        "mode": "payment", "payment_method_types": ["card"], "customer_email": req["user_email"],
+        "client_reference_id": ref,
+        "metadata": {"winpulse_reference": ref, "winpulse_plan": plan["id"],
+                     "winpulse_user": str(user["id"])},
+        "success_url": f"{site}?payment=return&reference={ref}",
+        "cancel_url": f"{site}?payment=cancel&reference={ref}",
+        "line_items": [{"quantity": 1, "price_data": {"currency": "eur",
+                        "unit_amount": plan["amount_minor"], "product_data": {"name": plan["name"]}}}],
+    }
+    session = await _call(_client().v1.checkout.sessions.create_async(
+        params, options={"idempotency_key": f"winpulse:{slot}:{ref}"}))
+    redirect = urlparse(session.get("url") or "")
+    sid = session.get("id")
+    if (redirect.scheme != "https" or redirect.netloc != "checkout.stripe.com"
+            or not re.fullmatch(r"cs_[a-zA-Z0-9_]+", sid or "")
+            or session.get("livemode") is not (mode == "live")):
+        raise HTTPException(502, "Session de paiement invalide.")
+    bound = await db.subscription_requests.update_one(
+        {"_id": slot, "status": "pending", "stripe_session_id": {"$in": [None, sid]}},
+        {"$set": {"stripe_session_id": sid, "payment_status": "open"}})
+    if not bound.matched_count:
+        raise HTTPException(409, "Commande déjà traitée.")
+    return {"reference": ref, "payment_provider": "stripe", "payment_url": session["url"], "plan": plan}
+
+
+def verify_event(raw_body, signature):
+    mode = environment()
+    if not mode:
+        raise HTTPException(503, "Stripe indisponible.")
+    try:
+        event = stripe.Webhook.construct_event(raw_body, signature or "",
+            os.environ["STRIPE_WEBHOOK_SECRET"].strip()).to_dict()
+    except (ValueError, stripe.SignatureVerificationError, KeyError, TypeError):
+        raise HTTPException(400, "Notification Stripe invalide.") from None
+    if event.get("livemode") is not (mode == "live"):
+        raise HTTPException(400, "Environnement Stripe incorrect.")
+    if event.get("type") not in EVENTS:
+        return None
+    session = event["data"]["object"]
+    if not (session.get("metadata") or {}).get("winpulse_reference"):
+        return None  # The same merchant account can serve other applications.
+    return session["id"]
+
+
+async def reconcile(db, req, plans, expiry, send_email):
+    """Both the signed webhook and authenticated return use the same authoritative read."""
+    mode = environment()
+    if not mode or req.get("payment_provider") != "stripe" or req.get("payment_environment") != mode:
+        raise HTTPException(409, "Environnement de paiement incorrect.")
+    if req.get("status") != "pending":
+        return req
+    sid = req.get("stripe_session_id")
+    if not sid:
+        return req
+    session = await _call(_client().v1.checkout.sessions.retrieve_async(
+        sid, params={"expand": ["payment_intent.latest_charge"]}))
+    plan = next((p for p in plans if p["id"] == req["plan_id"]), None)
+    meta = session.get("metadata") or {}
+    ref = req["reference"]
+    if (not plan or session.get("id") != sid or session.get("mode") != "payment"
+            or session.get("livemode") is not (mode == "live")
+            or session.get("client_reference_id") != ref or meta.get("winpulse_reference") != ref
+            or meta.get("winpulse_user") != str(req["user_id"]) or meta.get("winpulse_plan") != plan["id"]
+            or req.get("currency") != "EUR" or session.get("currency") != "eur"
+            or session.get("amount_total") != plan["amount_minor"]
+            or any(req.get(k) != plan[k] for k in ("amount_minor", "duration_days", "duration_months"))):
+        raise HTTPException(409, "Commande Stripe incohérente.")
+    if session.get("status") == "expired":
+        await db.subscription_requests.update_one({"_id": req["_id"], "status": "pending"},
+            {"$set": {"status": "rejected", "payment_status": "expired"}})
+        return await db.subscription_requests.find_one({"_id": req["_id"]})
+    if session.get("payment_status") != "paid" or session.get("status") != "complete":
+        return req
+    intent = session.get("payment_intent")
+    charge = intent.get("latest_charge") if isinstance(intent, dict) else None
+    if (not isinstance(charge, dict) or intent.get("status") != "succeeded"
+            or intent.get("currency") != "eur" or intent.get("amount_received") != plan["amount_minor"]
+            or charge.get("paid") is not True or charge.get("amount_refunded") != 0
+            or charge.get("disputed") is not False):
+        raise HTTPException(409, "Règlement Stripe non confirmé.")
+    # Atomically record the grant on the user alongside the new expiry. A retry
+    # after a process restart or concurrent return cannot extend the same payment twice.
+    marker = "stripe_grants." + sid
+    for _ in range(4):
+        user = await db.users.find_one({"id": req["user_id"]}, {"subscription_expires_at": 1, marker: 1})
+        if not user:
+            raise HTTPException(404, "Compte introuvable.")
+        until = user.get("stripe_grants", {}).get(sid)
+        if until:
+            break
+        until = expiry(user, plan["duration_days"], plan["duration_months"])
+        applied = await db.users.update_one({"_id": user["_id"], marker: {"$exists": False},
+            "subscription_expires_at": user.get("subscription_expires_at")},
+            {"$set": {"subscription": "pro", "subscription_expires_at": until, marker: until}})
+        if applied.modified_count:
+            break
+    else:
+        raise HTTPException(503, "Activation à réessayer.")
+    now = datetime.now(timezone.utc).isoformat()
+    result = await db.subscription_requests.update_one(
+        {"_id": req["_id"], "status": "pending", "activation_applied": {"$ne": True}},
+        {"$set": {"status": "approved", "payment_status": "approved", "stripe_verified_at": now,
+                  "stripe_payment_intent": intent["id"], "paid_at": now, "approved_at": now,
+                  "activation_applied": True, "activation_expires_at": until}})
+    if result.modified_count and mode == "live":
+        await send_email(req["user_email"], plan["name"], until)
+    return await db.subscription_requests.find_one({"_id": req["_id"]})

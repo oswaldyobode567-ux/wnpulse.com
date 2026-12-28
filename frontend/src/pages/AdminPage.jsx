@@ -457,12 +457,13 @@ export default function AdminPage() {
                         {p.user_email} · {p.created_at ? dayjs(p.created_at).format("DD MMM HH:mm") : "—"}
                       </div>
                     </div>
+                    {p.payment_provider === "stripe" && <Badge variant="outline">Stripe · {p.payment_status}</Badge>}
                     {p.payment_provider === "manual_wero" && <div className="text-xs text-slate-600"><p>Wero · {p.status === "approved" ? ui("Confirmé") : p.status === "rejected" ? ui("Refusé") : p.customer_declared_at ? ui("Vérifier le justificatif WhatsApp et le virement") : ui("Virement attendu")}</p>{p.payer_name && <p>{p.payer_name} {p.payer_phone}</p>}</div>}
                     <div className="font-bold text-slate-900 font-mono">
                       {p.currency === "EUR" ? new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(Number(p.amount_minor || 0) / 100) : `${formatFcfa(p.amount_fcfa, p.amount_xof, p.amount)} FCFA`}
                     </div>
                     <Badge variant="outline" className="font-semibold">{(p.plan_name || p.plan_id || "").toUpperCase()}</Badge>
-                    {p.status === "pending" && (
+                    {p.status === "pending" && p.payment_provider !== "stripe" && (
                       <div className="flex gap-2">
                         <Button
                           size="sm"

@@ -42,6 +42,7 @@ from pymongo.errors import DuplicateKeyError, BulkWriteError, PyMongoError
 
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
+import stripe_payments
 from match_journal_cache import MatchJournalCache
 from fedapay_recovery import reconcile as reconcile_fedapay, TERMINAL as FEDAPAY_TERMINAL
 from request_capacity import CompactCatalogue, PublicReads, password_work
@@ -10378,6 +10379,12 @@ def _regional_payment_config(country=""):
     country = _payment_country(country)
     if country in EUROPE_PAYMENT_COUNTRIES:
         plans = _regional_plans(country)
+        if os.getenv("STRIPE_ENABLED", "").lower() == "true":
+            ready = stripe_payments.available(country)
+            return {"country": country, "currency": "EUR", "amount_minor": plans[0]["amount_minor"],
+                    "duration_days": 30, "plan_id": "pro", "provider": "stripe" if ready else None,
+                    "plans": [{k: v for k, v in plan.items() if k != "features"} for plan in plans],
+                    "enabled": ready, "fedapay_enabled": False, "stripe_enabled": ready}
         ready = (
             os.environ.get("WERO_PRO_CONFIRMED", "").strip().lower() == "true"
             and os.environ.get("WERO_ALIAS", "").replace(" ", "") == WERO_TRANSFER_NUMBER.replace(" ", "")
@@ -11029,6 +11036,8 @@ async def subscription_checkout(
     if country in EUROPE_PAYMENT_COUNTRIES:
         if not config["enabled"]:
             raise HTTPException(status_code=503, detail="Les paiements en euros seront disponibles prochainement.")
+        if config["provider"] == "stripe":
+            return await stripe_payments.create_checkout(db, user, plan, country, journey_id, _generate_reference())
         return await _create_wero_subscription_request(
             user, plan, country, payload_in.payer_name, payload_in.phone, journey_id)
     if FEDAPAY_ENABLED:
@@ -11113,6 +11122,23 @@ async def request_subscription_upgrade_alias(
     return await request_subscription_upgrade(payload_in, payload)
 
 
+async def _settle_stripe(req):
+    return await stripe_payments.reconcile(
+        db, req, _regional_plans(req["country"]), _subscription_expiry_for_payment,
+        send_subscription_activated_email)
+
+
+@app.post("/api/payments/stripe/webhook")
+async def stripe_webhook(request: Request):
+    sid = stripe_payments.verify_event(await request.body(), request.headers.get("stripe-signature"))
+    if sid:
+        req = await db.subscription_requests.find_one({"payment_provider": "stripe", "stripe_session_id": sid})
+        if not req:
+            raise HTTPException(503, "Commande Stripe en attente de synchronisation.")
+        await _settle_stripe(req)
+    return {"received": True}
+
+
 @app.get("/api/subscription/payment-status/{reference}")
 async def get_subscription_payment_status(
     reference: str,
@@ -11125,6 +11151,8 @@ async def get_subscription_payment_status(
     if not req:
         raise HTTPException(status_code=404, detail="Paiement introuvable")
 
+    if req.get("payment_provider") == "stripe":
+        req = await _settle_stripe(req)
     if req.get("payment_provider") == "fedapay" and req.get("fedapay_transaction_id"):
         try:
             transaction = await _fedapay_retrieve_transaction(req["fedapay_transaction_id"])
@@ -11155,6 +11183,8 @@ async def get_subscription_payment_status(
         "subscription": user.get("subscription", "free") if user else "free",
         "subscription_expires_at": user.get("subscription_expires_at") if user else None,
         "activated": (req.get("status") == "approved" and
+            (req.get("payment_provider") != "stripe" or
+             (req.get("activation_applied") is True and bool(req.get("stripe_verified_at")))) and
             str(req.get("payment_status") or "").lower() not in FEDAPAY_TERMINAL and (
             req.get("payment_provider") != "fedapay" or (
                 req.get("activation_applied") is True and bool(req.get("fedapay_verified_at"))
@@ -11896,6 +11926,8 @@ async def admin_approve_subscription_request(
         raise HTTPException(status_code=404, detail="Demande introuvable")
     if req["status"] == "approved":
         return {"ok": True, "detail": "Deja approuvee"}
+    if req.get("payment_provider") == "stripe":
+        raise HTTPException(409, "La confirmation de Stripe est requise.")
     if req.get("payment_provider") == "fedapay" and not req.get("fedapay_verified_at"):
         raise HTTPException(
             status_code=409,
@@ -11939,6 +11971,8 @@ async def admin_reject_subscription_request(
     req = await db.subscription_requests.find_one({"reference": reference})
     if not req:
         raise HTTPException(status_code=404, detail="Demande introuvable")
+    if req.get("payment_provider") == "stripe":
+        raise HTTPException(409, "Gère cette transaction dans Stripe.")
     rejected = await db.subscription_requests.update_one(
         {"_id": req["_id"], "status": "pending", "activation_expires_at": {"$exists": False}},
         {"$set": {"status": "rejected", "rejected_at": datetime.now(timezone.utc).isoformat(),
@@ -17425,7 +17459,7 @@ async def _run_daily_health_audit() -> Dict:
         })
         mismatched_pending = await db.subscription_requests.count_documents({
             "status": {"$in": ["pending", "processing"]},
-            "payment_provider": {"$ne": "manual_wero"},
+            "payment_provider": {"$nin": ["manual_wero", "stripe"]},
             "$nor": [
                 {"plan_id": "pro", "amount_fcfa": WINPULSE_MONTHLY_PRICE_XOF},
                 {"plan_id": WEEKLY_FEDAPAY_PLAN["id"], "amount_fcfa": WEEKLY_FEDAPAY_PLAN["price_fcfa"]},
@@ -18500,7 +18534,7 @@ async def admin_journey_summary(payload: dict = Depends(get_current_user_payload
         {"source": 1, "started_at": 1, "events": 1}).sort("started_at", -1).limit(10001).max_time_ms(5000).to_list(length=10001)
     keys = [row["_id"] for row in rows[:10000]]
     fields = {k: 1 for k in ("journey_id", "reference", "created_at", "user_id", "health_monitor_run_id", "payment_environment",
-        "paid_at", "approved_at", "status", "payment_status", "payment_provider", "activation_applied", "fedapay_verified_at", "wero_verified_at")}
+        "paid_at", "approved_at", "status", "payment_status", "payment_provider", "activation_applied", "fedapay_verified_at", "stripe_verified_at", "wero_verified_at")}
     requests = await db.subscription_requests.find({"journey_id": {"$in": keys}}, fields).max_time_ms(5000).to_list(length=20001) if keys else []
     result = summarize_journeys(rows[:10000], requests[:20000], now, _quality_time)
     truncated = len(rows)>10000 or len(requests)>20000
@@ -18795,6 +18829,9 @@ def _quality_payment_metrics(rows, now, days, registrations=None):
         valid = row.get("status") == "approved" and paid and paid <= now and str(row.get("payment_status") or "").lower() not in {"refunded", "reversed", "chargeback", "cancelled", "canceled", "declined", "failed"}
         if provider == "fedapay":
             valid = valid and row.get("activation_applied") is True and bool(row.get("fedapay_verified_at"))
+        elif provider == "stripe":
+            valid = (valid and row.get("payment_environment") == "live"
+                     and row.get("activation_applied") is True and bool(row.get("stripe_verified_at")))
         elif provider == "manual_wero":
             valid = valid and row.get("activation_applied") is True and bool(row.get("wero_verified_at"))
         elif provider not in ("manual_momo", "manual_legacy"):
@@ -18832,7 +18869,7 @@ def _quality_payment_metrics(rows, now, days, registrations=None):
                     first_due += 1
                     first_renewed += int(renewed_in_window)
     euro_cents = 0
-    revenue = 0; amount_missing = 0; fedapay = manual = unknown_environment = 0
+    revenue = 0; amount_missing = 0; fedapay = stripe_count = manual = unknown_environment = 0
     for _, row in paid_period:
         amount = _quality_number(row.get("amount_fcfa"))
         if row.get("currency") == "EUR" and isinstance(row.get("amount_minor"), int) and row["amount_minor"] > 0:
@@ -18845,6 +18882,8 @@ def _quality_payment_metrics(rows, now, days, registrations=None):
             fedapay += 1
             if row.get("payment_environment") != "live":
                 unknown_environment += 1
+        elif row.get("payment_provider") == "stripe":
+            stripe_count += 1
         else:
             manual += 1
     registrations = registrations or {}
@@ -18852,7 +18891,7 @@ def _quality_payment_metrics(rows, now, days, registrations=None):
     return {"days": days, "from": cutoff.isoformat(), "to": now.isoformat(),
         "checkout_requests": len(attempts), "checkout_requests_paid": attempt_paid,
         "checkout_to_paid_percent": round(100*attempt_paid/len(attempts), 1) if attempts else None,
-        "confirmed_payments": len(paid_period), "verified_fedapay": fedapay, "manual_approved": manual,
+        "confirmed_payments": len(paid_period), "verified_fedapay": fedapay, "verified_stripe": stripe_count, "manual_approved": manual,
         "fedapay_unknown_environment": unknown_environment,
         "confirmed_amount_eur": euro_cents / 100, "confirmed_amount_xof": round(revenue, 2), "payments_missing_amount": amount_missing,
         "first_buyers": len(first_buyers), "repeat_purchases": repeated,
@@ -18875,7 +18914,7 @@ async def quality_business(days: int = 30, payload: dict = Depends(get_current_u
     if cached and time.monotonic()-cached["at"] < 30:
         return copy.deepcopy(cached["data"])
     now = datetime.now(timezone.utc); cutoff = now - timedelta(days=days)
-    fields = {key: 1 for key in ("reference", "user_id", "payment_provider", "status", "payment_status", "created_at", "paid_at", "approved_at", "amount_fcfa", "currency", "amount_minor", "wero_verified_at", "activation_applied", "fedapay_verified_at", "activation_expires_at", "health_monitor_run_id", "payment_environment")}
+    fields = {key: 1 for key in ("reference", "user_id", "payment_provider", "status", "payment_status", "created_at", "paid_at", "approved_at", "amount_fcfa", "currency", "amount_minor", "wero_verified_at", "stripe_verified_at", "activation_applied", "fedapay_verified_at", "activation_expires_at", "health_monitor_run_id", "payment_environment")}
     try:
         rows = [row async for row in db.subscription_requests.find({}, fields).max_time_ms(8000)]
         registered = {}
@@ -18988,6 +19027,7 @@ async def _quality_startup():
         await asyncio.wait_for(db.decision_snapshots.create_index([("match_id", 1), ("market", 1)]), timeout=5)
         await asyncio.wait_for(db.subscription_requests.create_index([("user_id", 1), ("status", 1)]), timeout=5)
         await asyncio.wait_for(db.subscription_requests.create_index("created_at"), timeout=5)
+        await asyncio.wait_for(db.subscription_requests.create_index("stripe_session_id", unique=True, sparse=True), timeout=5)
         await asyncio.wait_for(db.quality_daily.create_index("expires_at", expireAfterSeconds=0), timeout=5)
     except Exception:
         logging.getLogger("winpulse.quality").warning("Quality indexes unavailable")
