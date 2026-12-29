@@ -3600,6 +3600,7 @@ def verified_predictions(matches, real_stats_map, history):
                 pred["unavailable_reason"] = "awaiting_quotes"
             elif trial and trial.get("compared_lines"):
                 pred["unavailable_reason"] = "no_eligible_selection"
+                pred["selection_check"] = {"compared":trial["compared_lines"], "blocker":trial.get("blocker")}
         if model:
             pred["multi_market"] = {**model,"choices":picks,
                 "analysis":[{**r,"analysis_only":True} for r in model.get("analysis") or []]}

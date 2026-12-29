@@ -89,3 +89,15 @@ class FootballQuotesTests(unittest.IsolatedAsyncioTestCase):
         saved = await self.db.odds_cache.find_one({})
         self.assertEqual(saved["updated_at"], "rev1")
         self.assertIn("montante_quotes_updated_at", saved)
+
+
+def test_recovery_keeps_complete_totals_and_rejects_mismatches():
+    now = datetime.now(timezone.utc)
+    start = (now + timedelta(hours=4)).isoformat()
+    bets = [dict(name="Goals Over/Under", values=[dict(value=name, odd=price) for name,price in [
+        ("Over 1.5",1.3), ("Under 1.5",3.1), ("Under 2.5",1.7), ("Over 3.5",2.5),
+        ("Under 3.5",1.5), ("Over 4.5",5), ("Over 4.5",4), ("Under 4.5",1.2)]])]
+    event = dict(fixture=dict(id=14,date=start), update=now.isoformat(), bookmakers=[dict(name="A",bets=bets)])
+    book, = quotes._sports_quotes(dict(commence_time=start), 14, [event], now)
+    assert [o["point"] for o in book["markets"][0]["outcomes"]] == [1.5,1.5,3.5,3.5]
+    assert book["markets"][0]["last_update"] == now.isoformat()

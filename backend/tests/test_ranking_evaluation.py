@@ -126,6 +126,17 @@ class MultisportTrialTests(unittest.TestCase):
         self.second=dict(self.first,market="totals",pick_raw="Over",pick_point=195.5,estimated_win_probability=73)
         self.run_trial=lambda *rows:multisport_trial(self.match,{"multi_market":{"analysis":list(rows)}},self.now)
 
+    def test_explanation_tracks_last_remaining_candidate(self):
+        for probability,reason in [(55, "probability"), (66, None), (90, "consistency")]:
+            result = self.run_trial(dict(self.first,estimated_win_probability=probability))
+            self.assertEqual(result["blocker"], reason)
+            self.assertEqual(bool(result["selection"]), reason is None)
+        self.match["bookmakers"].pop()
+        self.assertEqual(self.run_trial(self.first,self.second)["blocker"], "sources")
+        self.match["bookmakers"].append(dict(self.match["bookmakers"][0],key="more"))
+        self.match["bookmakers"][0]["markets"][0]["outcomes"][0]["price"] = 1.4
+        self.assertEqual(self.run_trial(self.first)["blocker"], "return")
+
     def test_compare_and_decline(self):
         self.assertEqual(self.run_trial(self.first,self.second)["selection"]["market"],"totals")
         for value in (45,99):

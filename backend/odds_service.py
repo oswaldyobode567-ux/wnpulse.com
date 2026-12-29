@@ -2419,7 +2419,7 @@ def _supplement_market_priority(match, now):
                     price = float(outcome.get("price"))
                 except (TypeError, ValueError):
                     continue
-                if not stamp or not 0 <= (now-stamp).total_seconds() <= 21600 or not 1 < price < float("inf"):
+                if not stamp or not 0 <= (now-stamp).total_seconds() <= 5400 or not 1 < price < float("inf"):
                     continue
                 name, line = outcome.get("name"),None
                 if key=="spreads":
@@ -2446,7 +2446,17 @@ def _supplement_jobs(candidates, offset, limit, now):
     for group, items in groups.items():
         anchor = offset % len(items)
         rotated = items[anchor:]+items[:anchor]
-        groups[group] = sorted(rotated, key=lambda item: _supplement_market_priority(item[1],now),reverse=True)
+        # Rotate all matches, but reserve the first football slot for a game
+        # without supplemental markets before buying a repeat for another.
+        ranked = sorted(rotated, key=lambda item: _supplement_market_priority(item[1],now), reverse=True)
+        if group == "soccer":
+            waiting = [i for i,(_,match) in enumerate(ranked)
+                       if (match.get("multi_market_quote_status") or {}).get("status") == "not_collected"]
+            if waiting:
+                def start(i):
+                    return _result_dt(ranked[i][1].get("commence_time")) or now
+                ranked.insert(0, ranked.pop(min(waiting, key=start)))
+        groups[group] = ranked
     ordered = []
     keys = sorted(groups)
     if keys:
@@ -2510,7 +2520,10 @@ async def _enrich_extra_football_markets(db, matches):
         result.append(merged)
         retry = _result_dt(cached.get('retry_at'))
         upgrade = cached.get('collector_version') != _EXTRA_MARKET_COLLECTION_VERSION
-        if (upgrade or not at or (now-at).total_seconds() >= 10800) and (upgrade or not retry or retry <= now):
+        # A three-hour cooldown outlives the 90-minute publication window.
+        # Use the same capped rotation and provider backoff for fresh lines.
+        refresh_minutes = 75 if kickoff <= now + timedelta(hours=12) else 180
+        if (upgrade or not at or now-at >= timedelta(minutes=refresh_minutes)) and (upgrade or not retry or retry <= now):
             candidates.append((len(result)-1, merged))
     limit = max(0, min(30, int(os.environ.get('WNPULSE_EXTRA_MARKETS_MAX_EVENTS', '12'))))
     if not candidates or not limit:
@@ -2546,7 +2559,7 @@ async def _enrich_extra_football_markets(db, matches):
                 result[index] = _merge_market_quotes(result[index], data)
                 result[index]['multi_market_quote_status'] = {'status':'refreshed', 'updated_at':now.isoformat(), 'requested_markets':requested}
                 await db.scores_cache.update_one({'_id':'extra_odds:'+event_id}, {'$set':{
-                    'fetched_at':now.isoformat(), 'retry_at':(now+timedelta(hours=3)).isoformat(),
+                    'fetched_at':now.isoformat(), 'retry_at':(now+timedelta(minutes=75)).isoformat(),
                     'collector_version':_EXTRA_MARKET_COLLECTION_VERSION, 'data':pack_quotes(data)}}, upsert=True)
             except PrimaryBudgetError as exc:
                 result[index]['multi_market_quote_status'] = {'status':exc.code}

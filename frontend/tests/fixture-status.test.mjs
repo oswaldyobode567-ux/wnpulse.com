@@ -22,3 +22,28 @@ test("future analysis distinguishes missing quotes, history and rejected markets
     }
   }
 });
+
+import { sportingOutlook } from "../src/lib/fixtureStatus.mjs";
+
+test("show both teams and draw only when the model provides a complete distribution without a bet", () => {
+  const match = {commence_time:"2099-01-01T10:00:00Z", prediction:{outlook:[45,24.5,30.5]}};
+  assert.deepEqual(sportingOutlook(match,"fr").sides, ["Domicile","Nul","Extérieur"]);
+  for (const change of [{pick:"A"}, {locked:true}, {is_live:true}, {is_finished:true},
+    {outlook:[111,-11]}, {outlook:[45,25]}, {outlook:["50",50]}, {outlook:[NaN,40,60]}]) {
+    assert.equal(sportingOutlook({...match,prediction:{...match.prediction,...change}},"fr"),null);
+  }
+  match.prediction.outlook = [67,33];
+  assert.deepEqual(sportingOutlook(match,"de").sides, ["Heim","Auswärts"]);
+});
+
+test("explain the actual publication gate in every supported language", () => {
+  const match = {commence_time:"2099-01-01T10:00:00Z",prediction:{unavailable_reason:"no_eligible_selection"}};
+  for (const locale of ["fr","de","pt","es","en","ar"]) {
+    const explanations = new Set();
+    for (const blocker of ["sources","return","probability","odds","freshness","evidence","consistency","settlement"]) {
+      match.prediction.selection_check = {compared:10,blocker};
+      explanations.add(fixtureStatus(match,locale)[1]);
+    }
+    assert.equal(explanations.size,8);
+  }
+});

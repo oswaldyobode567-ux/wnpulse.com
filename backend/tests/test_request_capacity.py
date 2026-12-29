@@ -386,3 +386,33 @@ class CatalogueRefreshTests(IsolatedAsyncioTestCase):
             snapshot["predictions"] = []
             games[0]["commence_time"] = "2099-01-01T15:00Z"
             self.assertIsNone(server._cached_discovery_manifest(snapshot, now, day))
+
+
+def test_sporting_outlook_without_pick_never_exposes_a_locked_selection():
+    row = dict(match_id="fixture", sport_key="soccer_epl", home_team="A", away_team="B",
+               commence_time="2099-01-01T10:00Z", has_prediction=False, pick=None,
+               unavailable_reason="no_eligible_selection", selection_check={"compared":12,"blocker":"return"},
+               multi_market={"outcomes_1x2":[38.3,25.9,35.8], "analysis":[{"pick":"PRIVATE"}]})
+    for paid in (True, False):
+        seen = server._discovery_prediction(row, {}, paid)
+        assert not seen.get("pick") and not seen["locked"] and not seen["has_prediction"]
+        assert seen["outlook"] == [38.3,25.9,35.8] and seen["selection_check"]["compared"] == 12
+        if not paid:
+            assert "PRIVATE" not in str(seen)
+    pro = server._discovery_prediction(dict(row, pick="SECRET", has_prediction=True), {})
+    assert pro["locked"] and "outlook" not in pro and "selection_check" not in pro and "SECRET" not in str(pro)
+    for change in (dict(locked=True), dict(is_live=True), dict(is_finished=True),
+                   dict(commence_time="2019-01-01T10:00Z"), dict(multi_market={"outcomes_1x2":[99,99,99]}),
+                   dict(multi_market=dict(row["multi_market"], limited_sample=True))):
+        assert not server._sporting_outlook(dict(row, **change))
+
+
+def test_two_way_outlook_uses_team_identity_and_requires_both_sides():
+    model = dict(metric_family="basketball", analysis=[dict(market="h2h", pick_raw=key, push_probability=0,
+                 estimated_win_probability=win, probability_source="observed_score_scenarios_pilot")
+                 for key,win in [("Beta",61), ("Alpha",39)]])
+    pred = dict(sport_key="basketball_nba", home_team="Alpha", away_team="Beta", multi_market=model,
+                commence_time="2099-01-01T10:00Z")
+    assert server._sporting_outlook(pred) == [39,61]
+    model["analysis"].pop()
+    assert server._sporting_outlook(pred) is None

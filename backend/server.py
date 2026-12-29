@@ -13833,11 +13833,48 @@ def _discovery_issued(manifest):
     return manifest.get("entries", []) + manifest.get("archive", [])
 
 
+def _sporting_outlook(prediction):
+    """Only mutually exclusive match outcomes, never a bet, odds or a Pro pick."""
+    model = prediction.get("multi_market") or {}
+    if (prediction.get("pick") or prediction.get("locked") or prediction.get("is_live")
+            or prediction.get("is_finished") or model.get("limited_sample")
+            or (model.get("recent_evidence") or {}).get("cross_competition")
+            or (_parse_iso(prediction.get("commence_time")) or datetime.min.replace(tzinfo=timezone.utc)) <= datetime.now(timezone.utc)):
+        return None
+    family = model.get("metric_family")
+    if str(prediction.get("sport_key") or "").startswith("soccer_"):
+        values = model.get("outcomes_1x2")
+        if not isinstance(values, list) or len(values) != 3:
+            return None
+    elif family in ("basketball", "hockey", "baseball", "american_football", "volleyball", "tennis"):
+        labels = [prediction.get("home_team"), prediction.get("away_team")]
+        if family == "american_football":
+            labels.insert(1, "Draw")
+        winners = {}
+        for row in model.get("analysis") or []:
+            if row.get("market") != "h2h" or row.get("synthetic") or row.get("push_probability") != 0:
+                continue
+            name = row.get("pick_raw")
+            if name in winners or row.get("probability_source") not in (
+                    "observed_score_scenarios_pilot", "observed_tennis_form_pilot", "observed_volleyball_form_pilot"):
+                return None
+            winners[name] = row.get("estimated_win_probability")
+        values = [winners.get(name) for name in labels]
+    else:
+        return None
+    if any(type(n) not in (int,float) or not 0 <= n <= 100 for n in values) or abs(sum(values)-100) > .02:
+        return None
+    return list(values)
+
+
 def _discovery_prediction(prediction, manifest, paid=False):
     identity = _discovery_match_id(prediction)
     chosen = next((item for item in _discovery_issued(manifest) if item["match_id"] == identity), None)
     if paid:
         result = dict(prediction)
+        outlook = _sporting_outlook(prediction)
+        if outlook:
+            result["outlook"] = outlook
     elif chosen:
         result = copy.deepcopy(chosen["prediction"])
         # Preserve the frozen selection, but refresh only match-status information.
@@ -13852,6 +13889,12 @@ def _discovery_prediction(prediction, manifest, paid=False):
             reason = prediction.get("unavailable_reason")
             if reason in {"awaiting_quotes", "insufficient_history", "no_eligible_selection", "insufficient_verified_evidence"}:
                 locked["unavailable_reason"] = reason
+            outlook = _sporting_outlook(prediction)
+            if outlook:
+                locked["outlook"] = outlook
+            check = prediction.get("selection_check") or {}
+            if reason == "no_eligible_selection" and type(check.get("compared")) is int:
+                locked["selection_check"] = {"compared":check["compared"], "blocker":check.get("blocker")}
         return locked
     result["locked"] = False
     result["free_daily_pick"] = bool(chosen)
@@ -16414,6 +16457,7 @@ async def _freeze_official_predictions(predictions, defer_analysis_archive=False
                     row[field]=frozen.get(field)
             if contract(p)!=contract(frozen):
                 row.pop("reasoning",None)
+            row.pop("selection_check", None)
             row.update(has_prediction=True, analysis_status="available", unavailable_reason=None, is_primary_official=True,official_frozen_at=frozen['official_frozen_at'],
                 official_event_id=frozen['official_event_id'],track_policy=_OFFICIAL_POLICY)
         result.append(row)

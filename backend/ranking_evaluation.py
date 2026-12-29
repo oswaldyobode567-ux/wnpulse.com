@@ -49,34 +49,50 @@ def _freeze(row, match):
     return {key: row.get(key) for key in PICK_FIELDS}
 
 
+# Ordered checks let the UI explain where the last remaining line failed.
+# Selection and diagnostics use the same path, including the payout guard.
+_CHECKS = ("evidence", "consistency", "probability", "odds", "sources", "return", "settlement", "freshness")
+
+
+def _evaluate_line(row, match, now):
+    if (row.get("synthetic") or row.get("analysis_only") or row.get("selection_available") is False
+            or row.get("quote_status") == "stale"):
+        return "evidence", None
+    probabilities = _probabilities(row)
+    if not probabilities:
+        return "evidence", None
+    win, push = probabilities
+    odds = _number(row.get("pick_odds")) or 0
+    books = _number(row.get("num_books")) or 0
+    if win < MIN_WIN:
+        return "probability", None
+    if odds < MIN_ODDS:
+        return "odds", None
+    if books < MIN_BOOKS:
+        return "sources", None
+    # Refunds return the stake. Apply the same two-point safety margin.
+    conservative_return = ((win - 2.0) * odds + push) / 100 - 1
+    if conservative_return < 0:
+        return "return", None
+    frozen = _freeze(row, match)
+    if not frozen:
+        return "settlement", None
+    quote_at = _quote_timestamp_for(match, row)
+    if not quote_at or not 0 <= (now - quote_at).total_seconds() <= MAX_QUOTE_AGE:
+        return "freshness", None
+    frozen.update(quote_updated_at=quote_at.isoformat(), num_books=int(books),
+                  estimated_win_probability=win, push_probability=push,
+                  estimated_loss_probability=max(0.0, 100 - win - push),
+                  probability_basis="unconditional")
+    return None, (win, min(books, 8), conservative_return, str(frozen["pick"]), frozen)
+
+
 def select_candidate(markets, match, now, *, price_first=False):
     eligible = []
     for row in markets:
-        if (row.get("synthetic") or row.get("analysis_only") or row.get("selection_available") is False
-                or row.get("quote_status") == "stale"):
-            continue
-        odds = _number(row.get("pick_odds")) or 0
-        books = _number(row.get("num_books")) or 0
-        probabilities = _probabilities(row)
-        if odds < MIN_ODDS or books < MIN_BOOKS or not probabilities or probabilities[0] < MIN_WIN:
-            continue
-        win, push = probabilities
-        # Remove two probability points as a conservative ranking rule, not a
-        # confidence interval. Refunds return the unit; they are not victories.
-        conservative_return = ((win - 2.0) * odds + push) / 100 - 1
-        if conservative_return < 0:
-            continue
-        frozen = _freeze(row, match)
-        if not frozen:
-            continue
-        quote_at = _quote_timestamp_for(match, row)
-        if not quote_at or not 0 <= (now - quote_at).total_seconds() <= MAX_QUOTE_AGE:
-            continue
-        frozen.update(quote_updated_at=quote_at.isoformat(), num_books=int(books),
-                      estimated_win_probability=win, push_probability=push,
-                      estimated_loss_probability=max(0.0, 100 - win - push),
-                      probability_basis="unconditional")
-        eligible.append((win, min(books, 8), conservative_return, str(frozen["pick"]), frozen))
+        _, candidate = _evaluate_line(row, match, now)
+        if candidate:
+            eligible.append(candidate)
     if not eligible:
         return None
     if price_first:
@@ -327,7 +343,7 @@ def multisport_trial(match, prediction, now):
                 {o.get("name") for o in m["outcomes"]} == {home,away,"Draw"}]
     prices = {contract(q):q for market in sorted(received & allowed & set(_SUPPORTED_QUOTED_MARKETS))
               for q in _quoted_market_candidates(market, books, home, away, sport_key=sport)}
-    ranked, checked, conflict = {}, {}, set()
+    ranked, checked, conflict, failed = {}, {}, set(), {}
     for r in (model.get("analysis") or []) + (prediction.get("markets") or []) + (model.get("choices") or []):
         key = contract(r)
         q = prices.get(key)
@@ -345,17 +361,24 @@ def multisport_trial(match, prediction, now):
         # Compare conditional probabilities only on equivalent refund rules.
         implied = q["model_probability"]
         if abs(100*win/(100-push) - implied) > 20:
+            failed[key] = "consistency"
             continue
         candidate = dict(q, estimated_win_probability=win, push_probability=push,
                          probability_source=r["probability_source"], probability_basis="unconditional")
-        frozen = select_candidate([candidate], match, now)
-        if frozen:
+        reason, evaluated = _evaluate_line(candidate, match, now)
+        if reason:
+            failed[key] = reason
+        if evaluated:
+            frozen = evaluated[-1]
             frozen["market_probability"] = round(implied*(100-push)/100, 2)
             ranked[key] = {**q, **frozen, "quote_status":"fresh",
                            "evidence_team_games":r["evidence_team_games"]}
     ordered = sorted((v for k,v in ranked.items() if k not in conflict),
                      key=lambda v:(-v["estimated_win_probability"],-v["num_books"],str(contract(v))))
+    failures = [reason for k,reason in failed.items() if k not in conflict]
+    blocker = None if ordered or not checked else max(failures, key=_CHECKS.index, default="evidence")
     return {"match_id":match["id"], "sport_key":sport, "captured_at":now.isoformat(),
+            "blocker":blocker,
             "commence_time":kickoff.isoformat(), "received":sorted(received),
             "unsupported":sorted(received-allowed), "quoted_lines":len(prices),
             "compared_lines":len(checked), "conflicting_lines":len(conflict),

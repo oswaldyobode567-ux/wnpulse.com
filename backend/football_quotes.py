@@ -62,15 +62,28 @@ def _sports_quotes(match, fixture_id, rows, now):
                 name = bet.get("name")
                 if name not in ("Match Winner", "Both Teams Score", "Goals Over/Under"):
                     continue
-                values = {item.get("value"): _price(item.get("odd")) for item in bet.get("values") or ()}
+                values = {}
+                for item in bet.get("values") or []:
+                    label = item.get("value")
+                    price = _price(item.get("odd"))
+                    values[label] = price if label not in values or values[label] == price else None
+                if name == "Goals Over/Under":
+                    # Preserve each complete full-time line on the original feed.
+                    # Never infer the missing side or combine different thresholds.
+                    outcomes = []
+                    for point in (0.5, 1.5, 2.5, 3.5, 4.5, 5.5):
+                        if all(values.get(f"{side} {point}") for side in ("Over", "Under")):
+                            outcomes.extend({"name":side, "price":values[f"{side} {point}"], "point":point}
+                                            for side in ("Over", "Under"))
+                    if outcomes:
+                        markets.append({"key":"totals", "outcomes":outcomes, "last_update":updated.isoformat()})
+                    continue
                 if name == "Match Winner":
                     key, labels = "h2h", {"Home": match["home_team"], "Draw": "Draw", "Away": match["away_team"]}
-                elif name == "Both Teams Score":
-                    key, labels = "btts", {"Yes": "Yes", "No": "No"}
                 else:
-                    key, labels = "totals", {"Over 2.5": "Over", "Under 2.5": "Under"}
+                    key, labels = "btts", {"Yes": "Yes", "No": "No"}
                 if all(values.get(label) for label in labels):
-                    outcomes = [{"name": title, "price": values[label], **({"point": 2.5} if key == "totals" else {})}
+                    outcomes = [{"name": title, "price": values[label]}
                                 for label, title in labels.items()]
                     markets.append({"key": key, "outcomes": outcomes, "last_update": updated.isoformat()})
             if markets:
