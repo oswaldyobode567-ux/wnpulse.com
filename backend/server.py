@@ -9679,7 +9679,7 @@ async def _keep_catalogue_warm():
                 logging.getLogger("winpulse.catalogue").info(
                     "Catalogue warmup completed in %.0f ms", (time.monotonic()-started)*1000)
             if snapshot.get("matches"):
-                await _discovery_manifest(dict(snapshot))
+                await _discovery_manifest(dict(snapshot), prewarm=True)
         except Exception as exc:
             logging.getLogger("winpulse.catalogue").warning("Catalogue warmup failed: %s", type(exc).__name__)
         await asyncio.sleep(30)
@@ -9700,18 +9700,49 @@ async def _catalogue_snapshot(compact):
         raise HTTPException(status_code=503, detail="Le catalogue est en cours de préparation.", headers={"Retry-After": "5", "X-Catalogue-Cache": mode})
 
 
-async def _football_history_or_empty(matches):
+_football_history_reads = PublicReads(capacity=3, concurrency=1)
+_late_history = asyncio.Event()
+
+
+async def _bounded_history(read, timeout, empty, label):
+    # A slow Mongo read may finish after the first catalogue is served. Keep
+    # the shared read alive and recompute on the next warmup, even if the odds
+    # revision has not changed. No provider request, no per-user state.
+    task = asyncio.create_task(read)
+    def finished(late):
+        if not late.cancelled() and late.exception() is None and late.result():
+            _late_history.set()
     try:
-        return await asyncio.wait_for(get_real_stats_map(db, matches), timeout=4)
+        return await asyncio.wait_for(asyncio.shield(task), timeout=timeout)
+    except asyncio.CancelledError:
+        task.add_done_callback(finished)
+        raise
     except Exception as exc:
-        logging.getLogger("winpulse.stats").warning("Football history unavailable (%s)",type(exc).__name__)
+        task.add_done_callback(finished)
+        logging.getLogger("winpulse.stats").warning("%s history unavailable (%s)", label, type(exc).__name__)
+        return empty
+
+
+async def _football_history_or_empty(matches, timeout=4):
+    fields = ("sport_key", "home_team", "away_team", "commence_time")
+    fixtures = [{k:m.get(k) for k in fields} for m in matches
+                if str(m.get("sport_key", "")).startswith("soccer_")]
+    if not fixtures:
         return {}
+    key = frozenset(tuple(m.values()) for m in fixtures)
+    async def load():
+        stats = await asyncio.wait_for(get_real_stats_map(db, fixtures), timeout=35)
+        logging.getLogger("uvicorn.error").info("Football history loaded fixtures=%d pairs=%d fallback=%d",
+            len(fixtures), len(stats), sum(bool(v.get("history_fallback")) for v in stats.values()))
+        return stats
+    return await _bounded_history(_football_history_reads.get(key, 180, load, stale_seconds=300),
+                                  timeout, {}, "Football")
 
 
 async def _build_prediction_snapshot(force: bool = False) -> Dict:
     now = time.monotonic()
     async with _prediction_cache_lock:
-        force = force or _prediction_cache.get("refresh_needed", False)
+        force = force or _prediction_cache.get("refresh_needed", False) or _late_history.is_set()
         if not force and _prediction_cache["matches"] and now-_prediction_cache["timestamp"] < min(10,PREDICTION_CACHE_TTL):
             return _prediction_cache
         age = now - _prediction_cache["timestamp"]
@@ -9735,8 +9766,9 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
         # Fetch both local histories concurrently. The multisport read can use
         # the same four-second window without adding another serial wait.
         priced = [m for m in matches if not m.get("schedule_only")]
+        _late_history.clear()
         real_stats, hybrid_models, history = await asyncio.gather(
-            _football_history_or_empty(matches), _get_hybrid_registry(),
+            _football_history_or_empty(priced), _get_hybrid_registry(),
             _observed_history_or_empty(priced, timeout=4))
         real_stats_map = dict(real_stats)
         real_stats_map["__hybrid_models__"] = hybrid_models
@@ -13144,11 +13176,7 @@ async def _catalogue_history(matches):
 
 
 async def _observed_history_or_empty(matches, timeout=2):
-    try:
-        return await asyncio.wait_for(_catalogue_history(matches), timeout=timeout)
-    except Exception as exc:
-        logging.getLogger("winpulse.stats").warning("Observed history unavailable (%s)",type(exc).__name__)
-        return []
+    return await _bounded_history(_catalogue_history(matches), timeout, [], "Observed")
 
 
 async def _verified_batch(matches, stats, history=None):
@@ -13708,14 +13736,35 @@ def _cached_discovery_manifest(snapshot, now, day):
     if cached is None or snapshot.get("timestamp") is None:
         return None
     key, expires, doc = cached
-    return doc if key == (day, snapshot.get("timestamp")) and now < expires else None
+    if key[0] != day or now >= expires:
+        return None
+    if key[1] == snapshot.get("timestamp"):
+        return doc
+    # A new odds revision alone cannot change already published previews.
+    # Never carry them across a reschedule, kickoff, missing match or live flag.
+    entries = doc.get("entries", [])
+    if len(entries) != FREE_DAILY_PICK_LIMIT:
+        return None
+    live = {_discovery_match_id(m):m for m in snapshot["matches"]}
+    forecasts = {_discovery_match_id(p):p for p in snapshot["predictions"]}
+    for item in entries:
+        identity = item["match_id"]
+        match = live.get(identity)
+        if not match or match.get("commence_time") != item["match"].get("commence_time"):
+            return None
+        kickoff = _discovery_date(match.get("commence_time"))
+        if not kickoff or kickoff <= now or any(
+                match.get(k) or forecasts.get(identity, {}).get(k)
+                for k in ("completed", "is_live", "is_finished")):
+            return None
+    return doc
 
 
 def _remember_discovery_manifest(snapshot, now, day, doc, live):
     global _free_daily_manifest_cache
     if snapshot.get("timestamp") is None:
         return doc
-    expiries = [now + timedelta(seconds=45)]
+    expiries = [now + timedelta(seconds=120 if len(doc.get("entries", [])) == FREE_DAILY_PICK_LIMIT else 45)]
     for item in doc.get("entries", []):
         row = live.get(item["match_id"], item["match"])
         kickoff = _discovery_date(row.get("commence_time"))
@@ -13725,15 +13774,22 @@ def _remember_discovery_manifest(snapshot, now, day, doc, live):
     return doc
 
 
-async def _discovery_manifest(snapshot):
+async def _discovery_manifest(snapshot, *, prewarm=False):
     """Three stable upcoming previews; replace at kickoff, never based on results."""
     now = _discovery_now(); day = _discovery_day(now)
-    cached = _cached_discovery_manifest(snapshot, now, day)
+    # Refresh the public document ahead of expiry. Ordinary visitors can still
+    # read the previous version while Mongo responds, up to the first kickoff.
+    def reusable(now, day):
+        cached = _cached_discovery_manifest(snapshot, now, day)
+        if prewarm and cached is not None and _free_daily_manifest_cache[1] <= now + timedelta(seconds=40):
+            return None
+        return cached
+    cached = reusable(now, day)
     if cached is not None:
         return cached
     async with _free_daily_lock:
         now = _discovery_now(); day = _discovery_day(now)
-        cached = _cached_discovery_manifest(snapshot, now, day)
+        cached = reusable(now, day)
         if cached is not None:
             return cached
         for attempt in range(8):

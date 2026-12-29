@@ -424,7 +424,7 @@ async def get_real_stats_map(db, matches: List[Dict]) -> Dict[str, Dict]:
             "updated_at": doc.get("updated_at"),
         }
     try:
-        await asyncio.wait_for(_enrich_engine_history(db, covered, result), timeout=5)
+        await asyncio.wait_for(_enrich_engine_history(db, covered, result), timeout=28)
     except Exception as exc:
         logger.warning("Observed history fallback unavailable (%s)", type(exc).__name__)
     return result
@@ -503,7 +503,7 @@ async def _enrich_engine_history(db,matches,result):
     if refresh and (_ENGINE_HISTORY_TASK is None or _ENGINE_HISTORY_TASK.done()):
         _ENGINE_HISTORY_TASK=asyncio.create_task(load())
     if signature!=_ENGINE_HISTORY_CACHE.get("signature") and _ENGINE_HISTORY_TASK:
-        try:await asyncio.wait_for(asyncio.shield(_ENGINE_HISTORY_TASK),timeout=1.5)
+        try:await asyncio.wait_for(asyncio.shield(_ENGINE_HISTORY_TASK),timeout=26)
         except asyncio.TimeoutError:pass
     checked=_ENGINE_HISTORY_CACHE.get("checked_at")
     if signature!=_ENGINE_HISTORY_CACHE.get("signature") or not checked or now-checked>timedelta(hours=1):return

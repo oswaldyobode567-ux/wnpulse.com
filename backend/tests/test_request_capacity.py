@@ -321,3 +321,68 @@ class StartupChecks(IsolatedAsyncioTestCase):
             self.assertEqual(len(response.json()), 1)
             self.assertFalse(response.json()[0]["prediction"]["has_prediction"])
             manifest.assert_not_awaited()
+
+
+class CatalogueRefreshTests(IsolatedAsyncioTestCase):
+    async def test_late_football_read_survives_timeout_and_triggers_recalculation(self):
+        flag, release = asyncio.Event(), asyncio.Event()
+        async def slow_read(db, fixtures):
+            await release.wait()
+            return {"a|b":{"real_data_used":True}}
+        match = dict(sport_key="soccer_epl", home_team="A", away_team="B", commence_time="2099-01-01T10:00Z")
+        with patch.object(server, "_football_history_reads", server.PublicReads()), \
+             patch.object(server, "_late_history", flag), \
+             patch.object(server, "get_real_stats_map", AsyncMock(side_effect=slow_read)) as read:
+            self.assertEqual(await server._football_history_or_empty([match], timeout=0.01), {})
+            self.assertFalse(flag.is_set())
+            release.set()
+            await asyncio.wait_for(flag.wait(), timeout=1)
+            rows = await server._football_history_or_empty([dict(match, bookmakers=[{}])])
+            self.assertTrue(rows["a|b"]["real_data_used"])
+            read.assert_awaited_once()
+            await server._football_history_or_empty([dict(match, sport_key="soccer_other")])
+            self.assertEqual(read.await_count, 2)
+
+    async def test_discovery_rechecks_entitlements_and_only_shares_public_results(self):
+        matches = [dict(id=str(i), commence_time="2099-01-01T12:00Z", home_logo="badge") for i in range(4)]
+        forecasts = [dict(match_id=m["id"], pick="PRIVATE", market="totals") for m in matches]
+        snapshot = dict(matches=matches, predictions=forecasts)
+        manifest = dict(_id="day", entries=[dict(match_id=p["match_id"], match={}, prediction=dict(p, pick="Free"))
+                                            for p in forecasts[:3]])
+        def find(query, projection):
+            self.assertEqual(len(query["$or"]), 3)
+            return SimpleNamespace(to_list=AsyncMock(return_value=[dict(query["$or"][0], result="won")]))
+        from unittest.mock import Mock
+        history = SimpleNamespace(find=Mock(side_effect=find))
+        with patch.object(server, "_catalogue_snapshot", AsyncMock(return_value=(snapshot, "hit"))), \
+             patch.object(server, "_has_paid_access", AsyncMock(side_effect=[False, True])) as access, \
+             patch.object(server, "_discovery_manifest", AsyncMock(return_value=manifest)), \
+             patch.object(server, "_landing_reads", server.PublicReads()), \
+             patch.object(server, "enrich_match_badges", AsyncMock()) as badges, \
+             patch.object(server, "db", SimpleNamespace(predictions_history=history)):
+            for paid in (False, True):
+                result = await server.get_free_discovery({"sub":str(paid)})
+                self.assertEqual(result["paid"], paid)
+                self.assertEqual(result["items"][0]["home_logo"], "badge")
+                self.assertEqual(result["items"][0]["result"], "won")
+                self.assertTrue(result["preview"][0]["prediction"]["locked"])
+                self.assertNotIn("PRIVATE", str(result))
+            history.find.assert_called_once()
+            badges.assert_not_awaited()
+            self.assertEqual(access.await_count, 2)
+
+    def test_free_preview_cache_revalidates_status_between_revisions(self):
+        now = server._discovery_now()
+        day = server._discovery_day(now)
+        games = [dict(id=str(i), commence_time="2099-01-01T12:00Z") for i in range(server.FREE_DAILY_PICK_LIMIT)]
+        doc = dict(entries=[dict(match_id=m["id"], match=dict(m)) for m in games])
+        snapshot = dict(timestamp=2, matches=games, predictions=[])
+        with patch.object(server, "_free_daily_manifest_cache", None):
+            server._remember_discovery_manifest(dict(timestamp=1), now, day, doc, {})
+            self.assertIs(server._cached_discovery_manifest(snapshot, now, day), doc)
+            self.assertIsNone(server._cached_discovery_manifest(snapshot, now, "another-day"))
+            snapshot["predictions"] = [dict(match_id="0", is_live=True)]
+            self.assertIsNone(server._cached_discovery_manifest(snapshot, now, day))
+            snapshot["predictions"] = []
+            games[0]["commence_time"] = "2099-01-01T15:00Z"
+            self.assertIsNone(server._cached_discovery_manifest(snapshot, now, day))
