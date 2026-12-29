@@ -72,8 +72,8 @@ async def check_configuration(host):
         if not re.fullmatch("[A-Z]{2}", country):
             country = "unknown"
         cards = (account.get("capabilities") or {}).get("card_payments") == "active"
-        # A match helps identify a key from a different site without logging
-        # any account details. It is not proof of business eligibility.
+        # The public profile URL is diagnostic only. It does not report
+        # whether Stripe has enabled charges for this merchant.
         site = (account.get("business_profile") or {}).get("url") or ""
         profile = "unlisted"
         if site:
@@ -81,7 +81,7 @@ async def check_configuration(host):
                 r"(?:https?://)?(?:www\.)?wnpulse\.com(?:/.*)?", site.strip(), re.I) else "different"
         charges = account.get("charges_enabled") is True
         return (f"country={country} charges={charges} cards={cards} winpulse_profile={profile}",
-                charges and cards and profile == "match")
+                charges and cards)
 
     async def destination_state():
         endpoints = await client.v1.webhook_endpoints.list_async({"limit": 100})
@@ -112,9 +112,9 @@ async def check_configuration(host):
         except Exception as exc:
             return type(exc).__name__, False
 
-    (account, profile_ok), (destination, webhook_ok) = await asyncio.gather(
+    (account, payments_ok), (destination, webhook_ok) = await asyncio.gather(
         inspect(account_state), inspect(destination_state))
-    _merchant_ready = profile_ok and webhook_ok
+    _merchant_ready = payments_ok and webhook_ok
     log.info("WinPulse Stripe preflight mode=%s account=%s webhook=%s ready=%s",
              mode, account, destination, _merchant_ready)
 

@@ -18,7 +18,7 @@ Lorsque Stripe est désactivé, la carte passe par le parcours FedaPay existant.
 
 ## Préparation
 
-- [Stripe exige des comptes distincts](https://docs.stripe.com/get-started/account/multiple-accounts) pour les sites qui fonctionnent indépendamment. Le contrôle de démarrage compare le domaine public du profil à wnpulse.com sans journaliser l’adresse. Cette comparaison ne confirme pas l’éligibilité.
+- [Stripe exige des comptes distincts](https://docs.stripe.com/get-started/account/multiple-accounts) pour les sites qui fonctionnent indépendamment. Le contrôle de démarrage compare le domaine public du profil à wnpulse.com sans journaliser l’adresse. Cette comparaison est informative. Elle ne bloque pas Checkout et ne confirme pas l’éligibilité. Deux clés du même compte partagent le même profil marchand.
 
 - Faire confirmer au support Stripe l’éligibilité de la vente d’analyses et de pronostics sportifs par abonnement sur wnpulse.com. Préciser le fonctionnement des pronostics et les exemples de gains présentés sur le site.
 - Utiliser un environnement de test avec une base distincte et des utilisateurs fictifs. L’activation de test écrit dans sa base. Ne jamais le relier à la base de production.
@@ -36,7 +36,7 @@ Lorsque Stripe est désactivé, la carte passe par le parcours FedaPay existant.
 | STRIPE_AFRICA_COUNTRIES | Pays africains ouverts à la carte Stripe en XOF, hors Bénin et Togo |
 | STRIPE_SANDBOX | true en test uniquement. Une clé de test est refusée dans l’environnement Railway production |
 | STRIPE_TEST_ORIGIN | Origine HTTPS du site de test. Par défaut http://127.0.0.1:5193 en local |
-| STRIPE_ENABLED | verified autorise les nouvelles commandes dans les pays configurés après vérification au démarrage du domaine wnpulse.com, des cartes, des encaissements et de la destination webhook complète et unique. La clé doit pouvoir lire le profil du compte et les destinations. La signature est vérifiée à chaque notification. Sans activation, les commandes hors Afrique sont fermées |
+| STRIPE_ENABLED | verified autorise les nouvelles commandes dans les pays configurés après vérification au démarrage des cartes, des encaissements et de la destination webhook WinPulse complète et unique. La clé doit pouvoir lire le profil du compte et les destinations. La signature est vérifiée à chaque notification. Sans activation, les commandes hors Afrique sont fermées |
 
 Les anciennes demandes Wero restent vérifiables par l’administrateur. Aucun réglage ne réactive les virements.
 

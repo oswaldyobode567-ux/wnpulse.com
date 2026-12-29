@@ -265,7 +265,7 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("account=permission_denied webhook=authentication_failed", logs.output[0])
         self.assertNotIn("hidden", logs.output[0])
 
-    async def test_live_routing_requires_the_correct_site_and_a_complete_webhook(self):
+    async def test_live_routing_checks_capabilities_and_own_webhook_independently_of_profile_url(self):
         client = payments._client().v1
         endpoint = {"url":"https://service.test/api/payments/stripe/webhook", "livemode":True,
                     "status":"enabled", "enabled_events":list(payments.EVENTS)}
@@ -275,7 +275,10 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
             config = self.api["_regional_payment_config"]
             self.assertFalse(config("DE")["enabled"])
             for site, rows, expected in [
-                ("https://another.example", [endpoint], False),
+                ("https://another.example", [endpoint], True),
+                ("", [endpoint], True),
+                ("https://another.example", [dict(endpoint,livemode=False)], False),
+                ("https://another.example", [dict(endpoint,url="https://another.example/webhook")], False),
                 ("https://www.wnpulse.com/", [endpoint], True),
                 ("https://wnpulse.com", [], False),
                 ("https://wnpulse.com", [endpoint,endpoint], False),
@@ -289,4 +292,10 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(config(code)["provider"], "stripe" if expected else None)
                 self.assertFalse(config("CA")["enabled"])
                 self.assertEqual(config("CI")["methods"], {"mtn_ci":"fedapay","card":"fedapay"})
+            client.webhook_endpoints.list_async = AsyncMock(return_value=SimpleNamespace(to_dict=lambda:{"data":[endpoint]}))
+            for charges, cards in [(False, "active"), (True, "pending"), (True, "inactive")]:
+                account = {"charges_enabled":charges,"capabilities":{"card_payments":cards}}
+                client.accounts.retrieve_current_async = AsyncMock(return_value=SimpleNamespace(to_dict=lambda:account))
+                await payments.check_configuration("service.test")
+                self.assertFalse(config("DE")["enabled"])
             self.calls.create_async.assert_not_awaited()
