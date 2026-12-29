@@ -1,5 +1,6 @@
 import TicketAdmin from "@/components/tickets/TicketAdmin";
 import ReviewAdmin from "@/components/reviews/ReviewAdmin";
+import FootballTrial from "@/components/FootballTrial";
 import ForecastAudit, {ClosingTrial} from "@/components/ForecastAudit";
 import CampaignReport from "@/components/CampaignReport";
 import { useEffect, useState, useRef, useCallback } from "react";
@@ -1225,6 +1226,7 @@ function RankingEvaluationPanel() {
       <Button variant="outline" disabled={loading} onClick={() => setRevision(n => n+1)}>{ui("Actualiser")}</Button>
     </div>
     <ForecastAudit revision={revision} />
+    <FootballTrial revision={revision} />
     {formTrial && <section data-testid="form-trial" className="mt-4 rounded-2xl border border-slate-200 p-4 text-sm">
       <h3 className="font-bold">Forme des équipes · suivi sur 30 jours</h3>
       <p className="my-2">Bzzoiro · {formTrial.forms} fiches avec forme récente · {formTrial.squads} avec infos sur les effectifs</p>

@@ -295,10 +295,37 @@ async def premier_league_archive_report(db, start, end):
     }
 
 
-def multisport_trial(match, prediction, now):
-    """Experimental comparison only. Compare like-for-like lines, never fill empty ranks."""
+def contract(r):
+    return r.get("market"), r.get("pick_raw"), r.get("pick_point"), r.get("team")
+
+
+def comparison_prices(match, now, family, allowed):
+    """Identical full-time contracts with paired prices and original timestamps."""
     from prediction_engine import (_fresh_football_quotes, _quoted_market_candidates,
                                    _canonical_market_key, _SUPPORTED_QUOTED_MARKETS, _filtered_bookmakers)
+    home, away, sport = match["home_team"], match["away_team"], match["sport_key"]
+    books = _fresh_football_quotes({**match, "bookmakers": _filtered_bookmakers(match)}, now)
+    # Enforce the trial's shorter freshness window for every contributing price.
+    for b in books:
+        for m in b["markets"]:
+            def recent(o):
+                at = _hybrid_dt(o.get("_quote_updated_at", m.get("last_update") or b.get("last_update")))
+                return at and 0 <= (now-at).total_seconds() <= MAX_QUOTE_AGE
+            m["outcomes"] = [o for o in m["outcomes"] if recent(o)]
+    received = {_canonical_market_key(m["key"]) for b in match.get("bookmakers", [])
+                for m in b.get("markets", []) if m.get("key")}
+    # Football 1X2 requires the draw in each operator's complete market.
+    if family == "football":
+        for b in books:
+            b["markets"] = [m for m in b["markets"] if m.get("key") != "h2h" or
+                {o.get("name") for o in m["outcomes"]} == {home,away,"Draw"}]
+    prices = {contract(q):q for market in sorted(received & allowed & set(_SUPPORTED_QUOTED_MARKETS))
+              for q in _quoted_market_candidates(market, books, home, away, sport_key=sport)}
+    return prices, received
+
+
+def multisport_trial(match, prediction, now):
+    """Experimental comparison only. Compare like-for-like lines, never fill empty ranks."""
     kickoff = _hybrid_dt(match.get("commence_time"))
     if not kickoff or now >= kickoff or not match.get("id") or any(
             x.get(k) for x in (match, prediction) for k in ("is_live", "is_finished")):
@@ -324,25 +351,7 @@ def multisport_trial(match, prediction, now):
         allowed, sources = {"h2h"}, {f"observed_{family}_form_pilot"}
     elif family == "american_football":
         allowed.remove("h2h")
-    books = _fresh_football_quotes({**match, "bookmakers": _filtered_bookmakers(match)}, now)
-    # Enforce the trial's shorter freshness window for every contributing price.
-    for b in books:
-        for m in b["markets"]:
-            def recent(o):
-                at = _hybrid_dt(o.get("_quote_updated_at", m.get("last_update") or b.get("last_update")))
-                return at and 0 <= (now-at).total_seconds() <= MAX_QUOTE_AGE
-            m["outcomes"] = [o for o in m["outcomes"] if recent(o)]
-    received = {_canonical_market_key(m["key"]) for b in match.get("bookmakers", [])
-                for m in b.get("markets", []) if m.get("key")}
-    def contract(r):
-        return r.get("market"), r.get("pick_raw"), r.get("pick_point"), r.get("team")
-    # Football 1X2 requires the draw in each operator's complete market.
-    if family == "football":
-        for b in books:
-            b["markets"] = [m for m in b["markets"] if m.get("key") != "h2h" or
-                {o.get("name") for o in m["outcomes"]} == {home,away,"Draw"}]
-    prices = {contract(q):q for market in sorted(received & allowed & set(_SUPPORTED_QUOTED_MARKETS))
-              for q in _quoted_market_candidates(market, books, home, away, sport_key=sport)}
+    prices, received = comparison_prices(match, now, family, allowed)
     ranked, checked, conflict, failed = {}, {}, set(), {}
     for r in (model.get("analysis") or []) + (prediction.get("markets") or []) + (model.get("choices") or []):
         key = contract(r)

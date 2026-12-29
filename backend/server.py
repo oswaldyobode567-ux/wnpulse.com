@@ -68,6 +68,7 @@ from conversion_metrics import buyer_cohorts, JOURNEY_EVENTS, JOURNEY_SOURCES, j
 import prediction_engine as _optional_prediction_engine
 import forecast_audit
 import form_trial
+import football_trial
 from ranking_evaluation import PROTOCOL as RANKING_PROTOCOL, PRICE_PROTOCOL, comparison_forecast, premier_league_archive_report, summarize as summarize_rankings
 from prediction_engine import (
     analyze_all, analyze_match, top_predictions, build_multi_combos, find_value_bets,
@@ -9783,6 +9784,7 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
         _queue_independent_archive(predictions)
         _queue_model_comparison_archive(predictions)
         _queue_ranking_comparison(predictions, matches)
+        _queue_football_trial(predictions, matches, real_stats_map)
         # Comparison arms are private experimental data, never public/Free payloads.
         for prediction in predictions:
             prediction.pop('model_comparison', None)
@@ -14142,6 +14144,19 @@ async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_
         prediction["study_only"] = True
     manifest = await _discovery_manifest(snapshot) if not paid else {}
     prediction = _discovery_prediction(prediction,manifest,paid=paid)
+    if (paid and not archived_entry and not prediction.get("locked") and match.get("bookmakers")
+            and not (prediction.get("analysis_snapshot") or {}).get("archived")
+            and not prediction.get("is_finished") and not prediction.get("is_live")
+            and str(match.get("sport_key") or "").startswith("soccer_")):
+        try:
+            review = await asyncio.wait_for(_run_analysis(football_trial.assess,match,
+                snapshot.get("real_stats_map") or {},datetime.now(timezone.utc),{},display_only=True),timeout=1.5)
+            if review:
+                prediction["priced_analysis"] = football_trial.display_lines(review)
+                if not prediction.get("pick"):
+                    prediction["study_only"] = True
+        except Exception as exc:
+            logging.getLogger("winpulse.stats").warning("Priced analysis unavailable (%s)",type(exc).__name__)
     if admin and not archived_entry and not prediction.get("locked") and prediction.get("multi_market"):
         try:
             from ranking_evaluation import multisport_trial
@@ -18489,7 +18504,7 @@ async def _recover_odds_after_startup():
 
 @app.on_event("shutdown")
 async def shutdown_event():
-    for task in (_match_journal.worker, _quote_compaction_task, _catalogue_warm_task, _prediction_snapshot_task, _today_warm_task, _today_restore_task, _today_quality_task):
+    for task in (_match_journal.worker, _football_trial_task, _quote_compaction_task, _catalogue_warm_task, _prediction_snapshot_task, _today_warm_task, _today_restore_task, _today_quality_task):
         if task and not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
@@ -19851,6 +19866,54 @@ def _queue_model_comparison_archive(predictions):
     _model_comparison_archive_task=asyncio.create_task(run())
 
 
+_football_trial_task = None
+_football_history_index = PublicReads(capacity=1, concurrency=1)
+
+
+async def _trial_samples(now):
+    async def load():
+        query = {"protocol":football_trial.PROTOCOL,"state":"resolved",
+                 "commence_time":{"$gte":(now-timedelta(days=90)).isoformat()},
+                 "resolved_at":{"$lt":now.isoformat()}}
+        rows = await db.model_comparison_forecasts.find(query,{"comparison":0}).sort(
+            "commence_time",-1).limit(5000).max_time_ms(7000).to_list(length=5000)
+        return await asyncio.to_thread(football_trial.history,rows,now)
+    return await _football_history_index.get("trial",600,load,stale_seconds=600)
+
+
+def _queue_football_trial(predictions, matches, stats):
+    global _football_trial_task
+    if _football_trial_task and not _football_trial_task.done():
+        return
+    async def save():
+        try:
+            now = datetime.now(timezone.utc)
+            prior = await _trial_samples(now)
+            rows = await asyncio.to_thread(football_trial.collect,matches,predictions,stats,now,prior,_official_fixture_key)
+            before_write = datetime.now(timezone.utc)
+            ops = [UpdateOne({"_id":r["_id"]},{"$setOnInsert":{k:v for k,v in r.items() if k!="_id"}},upsert=True)
+                   for r in rows if _parse_iso(r["commence_time"]) > before_write]
+            if ops:
+                result = await asyncio.wait_for(db.model_comparison_forecasts.bulk_write(ops,ordered=False),timeout=20)
+                logging.getLogger("uvicorn.error").info(
+                    "Football line trial observed=%d frozen=%d examined=%d with_choices=%d",
+                    len(ops),result.upserted_count,sum(len(r["comparison"]["lines"]) for r in rows),
+                    sum(bool(r["comparison"]["choices"]) for r in rows))
+        except Exception as exc:
+            logging.getLogger("winpulse.comparison").warning("Football line trial deferred (%s)",type(exc).__name__)
+    _football_trial_task = asyncio.create_task(save())
+
+
+@app.get("/api/admin/prediction-comparison/football-lines")
+async def football_line_report(response: Response, payload: dict = Depends(get_current_user_payload)):
+    await _require_admin(payload)
+    response.headers["Cache-Control"] = "private, no-store"
+    now = datetime.now(timezone.utc)
+    query = {"protocol":football_trial.PROTOCOL,"commence_time":{"$gte":(now-timedelta(days=90)).isoformat()}}
+    rows = await db.model_comparison_forecasts.find(query).sort("commence_time",-1).limit(5001).max_time_ms(9000).to_list(length=5001)
+    return {**await asyncio.to_thread(football_trial.report,rows[:5000],now),"truncated":len(rows)>5000}
+
+
 _ranking_comparison_task = None
 
 
@@ -19923,6 +19986,11 @@ def _model_comparison_outcome(record,score):
         return None
     home,away=values.get(record['home_team']),values.get(record['away_team'])
     if home is None or away is None:return None
+    if record.get('protocol') == 'football-probability-by-line-v1':
+        import football_trial
+        if score.get("sport_key") and score["sport_key"] != record["sport_key"]:
+            return None
+        return football_trial.settle(record,home,away)
     pair=record.get('comparison') or {};evaluated={}
     import form_trial
     if record.get("protocol") in (form_trial.PROTOCOL, form_trial.CLOSE_PROTOCOL):
@@ -19946,12 +20014,13 @@ async def _settle_model_comparisons():
     pending = {'state':'pending', 'commence_time':{'$lte':(now-timedelta(hours=2)).isoformat()},
         '$or':[{'next_check_at':{'$exists':False}},{'next_check_at':{'$lte':now.isoformat()}}]}
     rows = await db.model_comparison_forecasts.find({**pending, 'protocol':RANKING_PROTOCOL}).sort('commence_time',1).to_list(length=250)
+    rows += await db.model_comparison_forecasts.find({**pending, 'protocol':football_trial.PROTOCOL}).sort('commence_time',1).to_list(length=250)
     rows += await db.model_comparison_forecasts.find({**pending, 'protocol':PRICE_PROTOCOL}).sort('commence_time',1).to_list(length=250)
     rows += await db.model_comparison_forecasts.find({**pending, 'protocol':'paired-football-probability-floor120-20261106'}).sort('commence_time',1).to_list(length=250)
     rows += await db.model_comparison_forecasts.find({**pending, 'protocol':'paired-football-recent-form-20261212'}).sort('commence_time',1).to_list(length=250)
     rows += await db.model_comparison_forecasts.find({**pending, 'protocol':{'$in':[form_trial.PROTOCOL, form_trial.CLOSE_PROTOCOL]}}).sort('commence_time',1).to_list(length=500)
     if not rows:return
-    scores=await db.scores_archive.find({'event_id':{'$in':list({r['match_id'] for r in rows})},'completed':True}).to_list(length=1000)
+    scores=await db.scores_archive.find({'event_id':{'$in':list({r['match_id'] for r in rows})},'completed':True}).to_list(length=2*len(rows))
     # Conflicting final scores are deferred, never resolved arbitrarily.
     by_id={};conflicts=set()
     for score in scores:

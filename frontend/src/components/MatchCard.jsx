@@ -1,3 +1,4 @@
+import { analysisBoard, boardCopy, breakEven } from "@/utils/analysisBoard.mjs";
 import MatchOutlook from "@/components/MatchOutlook";
 import { CompetitionMark } from "./CompetitionMark";
 import TeamScenarios from "./TeamScenarios";
@@ -1042,8 +1043,24 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
   const shareItem=row=>({...match,prediction:{...row,is_alternative:true,status:row.alternative_result_confirmed?row.result:"pending",won:undefined,locked:false}});
   const scorePilot=Boolean(model?.metric_family && model?.version==="team-score-scenarios-20261214");
   const analysis = [...calculated,...quoted].filter((row,index,all)=>(scorePilot || model?.status==="form_analysis_only" || !choices.some(choice=>sameLine(row,choice))) && all.findIndex(other=>sameLine(row,other))===index);
-  const visibleAnalysis = analysis.filter(row=>family==="all" || row.market===family).sort((a,b)=>(marketWinProbability(b) ?? -1)-(marketWinProbability(a) ?? -1));
-  const families = [...new Set([...choices,...analysis].map(item=>item.market))];
+  const football = match.sport_key?.startsWith("soccer_");
+  const [clock, setClock] = useState(Date.now);
+  useEffect(() => {
+    if (!prediction.priced_analysis?.length) return;
+    setClock(Date.now());
+    const refresh = () => setClock(Date.now());
+    const timer = setInterval(refresh, 30000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {clearInterval(timer); document.removeEventListener("visibilitychange", refresh);};
+  }, [prediction.priced_analysis]);
+  const board = analysisBoard(match, prediction, analysis, choices, clock);
+  const words = boardCopy[language] || boardCopy.en;
+  const filter = row => family==="all" || row.market===family;
+  const priced = board.priced.filter(filter);
+  const previewSize = family === "all" ? Math.min(3, new Set(priced.map(row=>row.market)).size) : 3;
+  const visibleAnalysis = football ? board.other.filter(filter) :
+    analysis.filter(filter).sort((a,b)=>(marketWinProbability(b) ?? -1)-(marketWinProbability(a) ?? -1));
+  const families = [...new Set([...choices,...board.priced,...analysis].map(item=>item.market))];
   const number = value => finiteNumber(value) === null ? "—" : formatNumber(Number(value), {maximumFractionDigits:1});
   const percent = value => value == null ? "—" : `${number(value)} %`;
   const probability = (row, part) => {
@@ -1052,12 +1069,16 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
     if (part === "estimated_win_probability" && (!row.probability_basis || row.probability_basis === "unconditional")) return finiteNumber(row.model_probability ?? row.confidence);
     return null;
   };
-  const renderRow = (row, index, theoretical = false) => <article key={`${row.market}:${row.team}:${row.pick}:${row.pick_point}:${index}`} data-testid="market-choice" className={`min-w-0 rounded-2xl border bg-white p-4 shadow-sm ${row===preferred?"border-orange-400 ring-2 ring-orange-100":"border-slate-200"}`}>
+  const renderRow = (row, index, theoretical = false, verified = false) => <article key={`${row.market}:${row.team}:${row.pick}:${row.pick_point}:${index}`} data-testid="market-choice" className={`min-w-0 rounded-2xl border bg-white p-4 shadow-sm ${row===preferred?"border-orange-400 ring-2 ring-orange-100":"border-slate-200"}`}>
     {row===preferred && <div className="mb-3 rounded-xl bg-orange-50 p-3" data-testid="preferred-market-choice"><p className="text-sm font-extrabold text-orange-800">{publishedValues(row) ? marketHeading[0] : marketHeading[1]}</p></div>}
     {row===alternative && <p className="mb-3 rounded-xl bg-indigo-50 p-2 text-xs font-bold text-indigo-800">{marketHeading[2]}</p>}<div className="flex flex-wrap items-start justify-between gap-2"><span className="text-xs font-bold uppercase tracking-wide text-indigo-700">{w.families[row.market] || row.market_label}</span></div>
     <h3 className="mt-3 break-words text-base font-extrabold leading-6 text-slate-900">{translateBetText(row.pick,t,formatNumber)}</h3>{row.alternative_result_confirmed && resultWords[row.result] && <p className={`mt-2 text-xs font-bold ${row.result==="won"?"text-emerald-700":row.result==="lost"?"text-red-700":"text-slate-600"}`}>{resultWords[row.result]}</p>}
     <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs text-slate-600">{[[w.win, probability(row,"estimated_win_probability")],[w.push, probability(row,"push_probability")],[w.loss, probability(row,"estimated_loss_probability")]].map(([label,value])=><div key={label} className="min-w-0"><span className="block break-words leading-4">{label}</span><bdi className="mt-1 block text-sm font-extrabold text-slate-900">{percent(value)}</bdi></div>)}</div>
-    {(!theoretical || (scorePilot && row.selection_available === true && row.quote_status === "fresh" && row.best_bookmaker)) && row.pick_odds != null && row.selection_available !== false ? <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3"><span className="text-xs text-slate-500">{w.odds}{user?.is_admin && <> · {row.best_bookmaker}</>}{row.quote_status !== "fresh" && <span className="block text-xs text-slate-500">{({fr:"Heure non vérifiée",en:"Time not verified",es:"Hora no verificada",pt:"Hora não verificada",de:"Zeit nicht verifiziert",ar:"الوقت غير مؤكد"})[language] || "Time not verified"}</span>}</span><bdi className="font-mono text-2xl font-black text-orange-600">{formatOdds(row.pick_odds,formatNumber)}</bdi></div> : theoretical ? <span className="mt-3 block text-xs text-slate-500">{w.noQuote}</span> : null}
+    {verified ? <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3" data-testid="analysis-price">
+      <span className="text-xs text-slate-600">{w.odds} · {new Date(row.quote_updated_at).toLocaleTimeString(language,{hour:"2-digit",minute:"2-digit"})}</span>
+      <bdi className="font-mono text-lg font-bold text-orange-600">{formatOdds(row.pick_odds,formatNumber)}</bdi>
+      {breakEven(row) != null && <span className="w-full text-xs text-slate-600">{words[5]} · <bdi>{percent(breakEven(row))}</bdi></span>}
+    </div> : (!theoretical || (!football && scorePilot && row.selection_available === true && row.quote_status === "fresh" && row.best_bookmaker)) && row.pick_odds != null && row.selection_available !== false ? <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3"><span className="text-xs text-slate-500">{w.odds}{user?.is_admin && <> · {row.best_bookmaker}</>}{row.quote_status !== "fresh" && <span className="block text-xs text-slate-500">{({fr:"Heure non vérifiée",en:"Time not verified",es:"Hora no verificada",pt:"Hora não verificada",de:"Zeit nicht verifiziert",ar:"الوقت غير مؤكد"})[language] || "Time not verified"}</span>}</span><bdi className="font-mono text-2xl font-black text-orange-600">{formatOdds(row.pick_odds,formatNumber)}</bdi></div> : theoretical ? <span className="mt-3 block text-xs text-slate-500">{football ? words[4] : w.noQuote}</span> : null}
     {user?.is_admin && !theoretical && row.selection_available!==false && finiteNumber(row.pick_odds)>1 && <AdminShareActions isAdmin={true} item={shareItem(row)} kind={row.alternative_result_confirmed?"results":"picks"}/>}
   </article>;
   return <AdminShareProvider sharedAcrossMatches isAdmin={Boolean(user?.is_admin)} items={choices.filter(row=>row.selection_available!==false && finiteNumber(row.pick_odds)>1).map(shareItem)}><section className="mb-6 min-w-0 rounded-3xl border border-indigo-100 bg-gradient-to-b from-indigo-50/60 to-white p-4 sm:p-6" data-testid="multi-market-board">
@@ -1089,7 +1110,14 @@ export function MultiMarketBoard({ prediction = {}, match = {} }) {
     <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label={w.title}>{["all",...families].map(key=><button key={key} type="button" aria-pressed={family===key} onClick={()=>setFamily(key)} className={`min-h-11 max-w-full rounded-xl border px-3 py-2 text-sm font-semibold ${family===key ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-200 bg-white text-slate-700"}`}>{key==="all" ? w.all : w.families[key] || key}</button>)}</div>
     <h3 className="mt-5 text-sm font-bold text-slate-700">{preferred && (preferred.analysis_only || preferred.selection_available===false || !(finiteNumber(preferred.pick_odds)>1)) ? w.analysis : w.choices}</h3><div className="mt-3 grid min-w-0 gap-2">{choices.filter(row=>family==="all" || row.market===family).map((row,i)=>renderRow(row,i))}</div>
     {!choices.some(row=>family==="all" || row.market===family) && <p className="mt-3 text-sm text-slate-500">{w.empty}</p>}
-    {visibleAnalysis.length > 0 && <details open={family !== "all" || model?.limited_sample || !choices.length || undefined} className="mt-5 rounded-2xl border border-slate-200 bg-white p-3"><summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-slate-800">{w.analysis} ({visibleAnalysis.length})</summary><div className="mt-3 grid min-w-0 gap-2">{visibleAnalysis.map((row,i)=>renderRow(row,i,true))}</div></details>}
+    {priced.length > 0 && <div className="mt-6 border-t border-slate-200 pt-4" data-testid="priced-analysis">
+      <h3 className="font-bold text-slate-900">{words[0]}</h3>
+      <p className="mt-1 text-xs leading-5 text-slate-600">{words[1]}</p>
+      <div className="mt-3 grid min-w-0 gap-2">{priced.slice(0,previewSize).map((row,i)=>renderRow(row,i,true,true))}</div>
+      {priced.length>previewSize && <details key={family} className="mt-2"><summary className="cursor-pointer py-3 text-sm font-bold text-indigo-700">{words[2]} ({priced.length-previewSize})</summary>
+        <div className="grid gap-2">{priced.slice(previewSize).map((row,i)=>renderRow(row,i,true,true))}</div></details>}
+    </div>}
+    {visibleAnalysis.length > 0 && <details key={family+String(priced.length>0)} open={family !== "all" || model?.limited_sample || (!choices.length && !priced.length) || undefined} className="mt-5 rounded-2xl border border-slate-200 bg-white p-3"><summary className="min-h-11 cursor-pointer py-2 text-sm font-bold text-slate-800">{football ? words[3] : w.analysis} ({visibleAnalysis.length})</summary><div className="mt-3 grid min-w-0 gap-2">{visibleAnalysis.map((row,i)=>renderRow(row,i,true))}</div></details>}
     {user?.is_admin && <>{hasModel && <details className="mt-4 border-t border-slate-200 pt-3"><summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-slate-700">{profileWords.method}</summary><p className="mt-2 text-xs leading-6 text-slate-600">{profileWords.experimental}</p><p className="mt-2 text-xs text-slate-600">{profileWords.history} : {number(model.model_fixtures)}</p>{model.latest_fixture_at && <p className="mt-2 text-xs text-slate-600">{profileWords.updated} : {String(model.latest_fixture_at).slice(0,10)}</p>}</details>}<details className="mt-2 text-xs leading-6 text-slate-600"><summary className="cursor-pointer">{profileWords.method}</summary>{w.note}</details></>}
   </section></AdminShareProvider>;
 }

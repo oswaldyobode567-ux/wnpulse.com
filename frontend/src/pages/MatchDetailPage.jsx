@@ -248,7 +248,7 @@ export default function MatchDetailPage() {
   const hasSelection = !locked && Boolean(p.pick);
   const story=matchStory(insights,data,i18n.language);
   const win=marketWinProbability(p);
-  const showMarketBoard = (hasSelection || (p.study_only && !locked)) && (isAdmin || p.multi_market?.probabilities?.length>0 ||
+  const showMarketBoard = (hasSelection || (p.study_only && !locked)) && (isAdmin || p.priced_analysis?.length>0 || p.multi_market?.probabilities?.length>0 ||
     p.multi_market?.choices?.length>0 || p.recommendations?.length>0);
   const assisted=["gemini","anthropic","openai"].includes(analysis?.source);
   const model = p.multi_market;
@@ -965,7 +965,7 @@ const comparisonText = {
 
 function LineComparison({report,i18n}) {
   const w=comparisonText[i18n.language] || comparisonText.en;
-  const rows=report.ranked.filter(r=>Date.parse(r.quote_updated_at)<=Date.now() && Date.now()-Date.parse(r.quote_updated_at)<=5400000).slice(0,3);
+  const rows=report.ranked.filter(r=>Date.parse(r.quote_updated_at)<=Date.now() && Date.now()-Date.parse(r.quote_updated_at)<=5400000);
   const number=v=>v.toLocaleString(i18n.language,{maximumFractionDigits:2});
   const line=(r,i)=><div key={i} className="border-t border-slate-200 py-3">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
