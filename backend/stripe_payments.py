@@ -32,12 +32,17 @@ def environment():
     return None
 
 
+_merchant_ready = False
+
+
 def available(country):
     # Merchant onboarding countries and customer billing countries differ.
     markets = {item.strip().upper()
                for key in ("STRIPE_EUROPE_COUNTRIES", "STRIPE_INTERNATIONAL_COUNTRIES", "STRIPE_AFRICA_COUNTRIES")
                for item in os.getenv(key, "").split(",")}
-    return bool(country and country in markets and country not in {"RU", "BY", "UA", "BJ", "TG"} and environment())
+    mode = environment()
+    return bool(country and country in markets and country not in {"RU", "BY", "UA", "BJ", "TG"}
+                and mode and (mode == "test" or _merchant_ready))
 
 
 def _client():
@@ -53,6 +58,8 @@ async def check_configuration(host):
     access. Report this separately from a missing destination or invalid key.
     Never log Stripe responses, credentials, IDs or other sites' URLs.
     """
+    global _merchant_ready
+    _merchant_ready = False
     mode = environment()
     if not mode or not host:
         return
@@ -72,8 +79,9 @@ async def check_configuration(host):
         if site:
             profile = "match" if re.fullmatch(
                 r"(?:https?://)?(?:www\.)?wnpulse\.com(?:/.*)?", site.strip(), re.I) else "different"
-        return (f"country={country} charges={account.get('charges_enabled') is True} "
-                f"cards={cards} winpulse_profile={profile}")
+        charges = account.get("charges_enabled") is True
+        return (f"country={country} charges={charges} cards={cards} winpulse_profile={profile}",
+                charges and cards and profile == "match")
 
     async def destination_state():
         endpoints = await client.v1.webhook_endpoints.list_async({"limit": 100})
@@ -85,24 +93,30 @@ async def check_configuration(host):
         active = [row for row in matches if row.get("status") == "enabled"]
         if not active:
             return "disabled"
-        subscribed = {event for row in active for event in row.get("enabled_events", [])}
+        if len(active) != 1:
+            return "ambiguous_destination"
+        subscribed = set(active[0].get("enabled_events") or [])
         missing = set() if "*" in subscribed else EVENTS - subscribed
         if missing:
             return "missing_events=" + ",".join(sorted(missing))
-        return f"enabled destinations={len(active)} events=complete"
+        return "enabled destinations=1 events=complete", True
 
     async def inspect(read):
         try:
-            return await asyncio.wait_for(read(), timeout=10)
+            result = await asyncio.wait_for(read(), timeout=10)
+            return result if isinstance(result, tuple) else (result, False)
         except stripe.PermissionError:
-            return "permission_denied"
+            return "permission_denied", False
         except stripe.AuthenticationError:
-            return "authentication_failed"
+            return "authentication_failed", False
         except Exception as exc:
-            return type(exc).__name__
+            return type(exc).__name__, False
 
-    account, destination = await asyncio.gather(inspect(account_state), inspect(destination_state))
-    log.info("WinPulse Stripe preflight mode=%s account=%s webhook=%s", mode, account, destination)
+    (account, profile_ok), (destination, webhook_ok) = await asyncio.gather(
+        inspect(account_state), inspect(destination_state))
+    _merchant_ready = profile_ok and webhook_ok
+    log.info("WinPulse Stripe preflight mode=%s account=%s webhook=%s ready=%s",
+             mode, account, destination, _merchant_ready)
 
 
 async def _call(operation):

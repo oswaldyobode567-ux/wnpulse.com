@@ -18,10 +18,10 @@ from pymongo import ReturnDocument
 
 def load_handlers():
     constants = {"WINPULSE_MONTHLY_PRICE_XOF", "SUBSCRIPTION_PLANS", "INTERNATIONAL_PAYMENT_COUNTRIES", "EUROPE_PAYMENT_COUNTRIES",
-                 "AFRICA_PAYMENT_COUNTRIES", "PAYMENT_WHATSAPP_NUMBER", "WERO_TRANSFER_NUMBER"}
+                 "AFRICA_PAYMENT_COUNTRIES", "PAYMENT_WHATSAPP_NUMBER"}
     functions = {"_regional_plans", "_regional_payment_config", "_canonical_subscription_plans",
                  "_payment_country", "_generate_reference", "subscription_checkout",
-                 "_create_wero_subscription_request", "_wero_checkout_details", "pending_wero_payment",
+                 "pending_wero_payment",
                  "declare_wero_subscription_payment", "_approve_wero_payment", "admin_approve_subscription_request",
                  "admin_reject_subscription_request", "_subscription_expiry_for_payment", "_quality_payment_metrics"}
     nodes = []
@@ -54,40 +54,39 @@ class WeroTests(unittest.IsolatedAsyncioTestCase):
         self.admin = {"sub": "admin"}
         await self.db.users.insert_one(dict(id="u", email="test@example.org", subscription="free"))
 
-    async def checkout(self, tier="pro", country="FR"):
-        params = SimpleNamespace(tier=tier, country=country, phone="", payer_name="",
-                                 journey_token=None, amount_minor=1, duration_months=99)
-        return await self.api["subscription_checkout"](params, self.user)
+    async def legacy_request(self, tier="pro"):
+        # Historical transfers remain reviewable after the checkout is retired.
+        plan = next(p for p in self.api["_regional_plans"]("FR") if p["id"] == tier)
+        ref = self.api["_generate_reference"]()
+        await self.db.subscription_requests.insert_one({
+            "reference":ref, "user_id":"u", "user_email":"test@example.org", "country":"FR",
+            "plan_id":tier, "plan_name":plan["name"], "currency":"EUR", "amount_minor":plan["amount_minor"],
+            "duration_days":plan["duration_days"], "duration_months":plan["duration_months"],
+            "payment_provider":"manual_wero", "payment_status":"awaiting_transfer", "status":"pending",
+            "created_at":datetime.now(timezone.utc).isoformat(),
+        })
+        return {"plan":plan,"reference":ref}
 
-    async def test_configuration_and_fedapay_isolation(self):
+    @patch.dict(os.environ, {"STRIPE_ENABLED":"false"})
+    async def test_disabled_stripe_never_reopens_wero(self):
         config = self.api["_regional_payment_config"]
         self.assertEqual(config("BJ")["provider"], "fedapay")
-        self.assertEqual(config("BJ")["amount_minor"], 10500)
-        self.assertEqual(config("FR")["provider"], "manual_wero")
-        self.assertFalse(config("FR")["stripe_enabled"])
-        self.assertEqual(config("BE")["provider"], "manual_wero")
-        with self.assertRaises(HTTPException):
-            await self.checkout("pro-6m", "BJ")
-        for key in ENV:
-            with patch.dict(os.environ, {key: ""}):
-                self.assertFalse(config("FR")["enabled"])
-                with self.assertRaises(HTTPException):
-                    await self.checkout()
-        self.assertEqual(self.api["PAYMENT_WHATSAPP_NUMBER"], "+49 159 08036954")
-        with patch.dict(os.environ, {"WERO_ALIAS": self.api["PAYMENT_WHATSAPP_NUMBER"]}):
-            self.assertFalse(config("FR")["enabled"])
-        with patch.dict(os.environ, {"WERO_ALIAS": "+33123456789"}):
-            self.assertFalse(config("FR")["enabled"])
+        for country in ("FR","DE","BE","US"):
+            self.assertIsNone(config(country)["provider"])
+            self.assertFalse(config(country)["enabled"])
+            with self.assertRaises(HTTPException) as err:
+                await self.api["subscription_checkout"](SimpleNamespace(country=country,
+                    tier="pro", journey_token=None, expected_provider="manual_wero"), self.user)
+            self.assertEqual(err.exception.status_code, 503)
+        self.assertEqual(await self.db.subscription_requests.count_documents({}), 0)
 
     async def test_prices_and_calendar_periods(self):
         for tier, amount, end in [("pro", 2500, "2035-09-30"), ("pro-6m", 8900, "2036-02-29"),
                                   ("pro-12m", 14900, "2036-08-31")]:
             await self.db.users.update_one({}, {"$set": {"subscription_expires_at": "2035-08-31T12:00:00+00:00"}})
-            data = await self.checkout(tier)
+            data = await self.legacy_request(tier)
             self.assertEqual(data["plan"]["amount_minor"], amount)
-            self.assertEqual(data["payment_details"], {"alias": "+33 7 67 97 17 52", "service": "WinPulse"})
             ref = data["reference"]
-            self.assertEqual((await self.checkout(tier))["reference"], ref)
             await self.api["declare_wero_subscription_payment"](SimpleNamespace(reference=ref), self.user)
             await self.api["admin_approve_subscription_request"](ref, self.admin)
             user = await self.db.users.find_one({})
@@ -98,7 +97,7 @@ class WeroTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((metrics["confirmed_amount_eur"], metrics["confirmed_amount_xof"]), (263, 0))
 
     async def test_declaration_requires_owner_and_grants_no_access(self):
-        data = await self.checkout("pro-12m")
+        data = await self.legacy_request("pro-12m")
         ref = data["reference"]
         declare = self.api["declare_wero_subscription_payment"]
         approve = self.api["admin_approve_subscription_request"]
@@ -110,7 +109,7 @@ class WeroTests(unittest.IsolatedAsyncioTestCase):
             await approve(ref, self.admin)
         await declare(body, self.user)
         await declare(body, self.user)
-        self.assertTrue((await self.api["pending_wero_payment"]("FR", self.user))["declared"])
+        self.assertIsNone(await self.api["pending_wero_payment"]("FR", self.user))
         self.assertEqual((await self.db.users.find_one({}))["subscription"], "free")
         await asyncio.gather(approve(ref, self.admin), approve(ref, self.admin))
         self.email.assert_awaited_once()
@@ -120,7 +119,7 @@ class WeroTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.db.subscription_requests.find_one({}))["verified_by"], "admin")
 
     async def test_direct_whatsapp_proof_needs_admin_receipt_confirmation(self):
-        ref = (await self.checkout("pro-6m"))["reference"]
+        ref = (await self.legacy_request("pro-6m"))["reference"]
         approve = self.api["admin_approve_subscription_request"]
         with self.assertRaises(HTTPException):
             await approve(ref, self.admin)
@@ -129,7 +128,7 @@ class WeroTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.db.users.find_one({}))["subscription"], "pro")
 
     async def test_tampering_and_rejection_are_blocked(self):
-        ref = (await self.checkout())["reference"]
+        ref = (await self.legacy_request())["reference"]
         await self.api["declare_wero_subscription_payment"](SimpleNamespace(reference=ref), self.user)
         await self.db.subscription_requests.update_one({}, {"$set": {"amount_minor": 1}})
         with self.assertRaises(HTTPException):

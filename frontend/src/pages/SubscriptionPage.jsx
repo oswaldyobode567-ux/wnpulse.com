@@ -1,8 +1,8 @@
 import { ReviewShowcase } from "@/components/reviews/Reviews";
 import WinningExamples from "@/components/WinningExamples";
 import { winsCopy } from "@/lib/verifiedWins.mjs";
-import { DurationOffers, WeroInstructions, periodLabel, weroCopy, stripeCopy } from "@/components/WeroPayment";
-import { SUPPORT_PHONE as WHATSAPP_NUMBER, weroProofLink } from "@/lib/wero.mjs";
+import { DurationOffers, periodLabel, durationCopy, stripeCopy } from "@/components/DurationOffers";
+import { SUPPORT_PHONE as WHATSAPP_NUMBER } from "@/lib/wero.mjs";
 import { useSearchParams } from "react-router-dom";
 import { journeyToken, trackJourney } from "@/lib/journey";
 import { fedapayAdvice } from "@/lib/fedapayMethods.mjs";
@@ -56,16 +56,13 @@ export default function SubscriptionPage() {
   const { config: paymentConfig, loading: countryLoading } = useRegionalPaymentConfig(country);
   const [chosenMethod, setChosenMethod] = useState("");
   const [offerId, setOfferId] = useState("pro");
-  const [pendingWero, setPendingWero] = useState(null);
   const offers = paymentConfig?.plans || [];
   const selectedOffer = offers.find(offer => offer.id === offerId) || offers[0];
   const regionPrice = selectedOffer
     ? { currency: "EUR", amount: selectedOffer.amount_minor / 100, duration: selectedOffer.duration_days, planId: selectedOffer.id }
     : regionalPrice(country, paymentConfig);
-  const words = weroCopy(i18n.language);
+  const words = durationCopy(i18n.language);
   const usesEuroPricing = regionPrice.currency === "EUR";
-  const [declared, setDeclared] = useState(false);
-  const [manualPayment, setManualPayment] = useState(null);
   const countries = countryOptions(i18n.locale);
   const amountText = detectingCountry || countryLoading ? i18n.t("Chargement…") : usesEuroPricing
     ? i18n.formatNumber(regionPrice.amount, { style: "currency", currency: "EUR", maximumFractionDigits: 0 })
@@ -73,14 +70,10 @@ export default function SubscriptionPage() {
   useEffect(() => {
     setChosenMethod("");
     setOfferId("pro");
-    setPendingWero(null);
     setPaymentStep(1);
     setReference("");
-    setManualPayment(null);
-    setDeclared(false);
     setPaymentError("");
   }, [country]);
-  const weroAvailable = usesEuroPricing && paymentConfig?.provider === "manual_wero" && paymentConfig?.enabled === true;
   const methods = paymentConfig?.methods || {};
   const method = methods[chosenMethod] ? chosenMethod : Object.keys(methods)[0] || "default";
   const provider = methods[method] || paymentConfig?.provider;
@@ -89,7 +82,7 @@ export default function SubscriptionPage() {
   const needsPayer = (usesFedaPay && method === "default") || provider === "manual_momo";
   const [stripeLabel, stripeNotice] = stripeCopy(i18n.language);
   const checkoutAvailable = Boolean(country && paymentConfig?.enabled && (usesEuroPricing
-    ? (weroAvailable || stripeAvailable) && selectedOffer
+    ? stripeAvailable && selectedOffer
     : stripeAvailable || usesFedaPay || provider === "manual_momo"));
   const selectCountry = value => { if (!submitting) setCountry(value); };
   const [paymentOpen, setPaymentOpen] = useState(false);
@@ -110,14 +103,6 @@ export default function SubscriptionPage() {
       document.body.style.overflow = previousOverflow;
     };
   }, [paymentOpen]);
-  useEffect(() => {
-    if (!weroAvailable || paymentOpen || !user?.id) return;
-    const controller = new AbortController();
-    api.get("/subscription/wero/pending", { params: { country }, signal: controller.signal })
-      .then(({ data }) => { if (!controller.signal.aborted) setPendingWero(data || null); })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [country, user?.id, weroAvailable, paymentOpen]);
   const plan = selectedOffer || { id: regionPrice.planId, name: "WinPulse Pro", currency: regionPrice.currency, amount_minor: paymentConfig?.amount_minor };
   const duration = regionPrice.duration;
   const durationText = usesEuroPricing ? periodLabel(plan, i18n.language) : `${duration} ${i18n.t("jours")}`;
@@ -125,8 +110,6 @@ export default function SubscriptionPage() {
   const isCurrent = Boolean(user?.is_admin || (subscriptionTier !== "free" && duration !== 7));
   const amount = regionPrice.amount;
   const openPayment = () => {
-    setManualPayment(null);
-    setDeclared(false);
     setPayerName(user?.full_name || user?.name || "");
     setPhone("");
     setReference("");
@@ -134,16 +117,6 @@ export default function SubscriptionPage() {
     setPaymentStep(1);
     api.post("/experience/events",{event:"pro_checkout"}).catch(()=>{});
     setPaymentOpen(true);
-  };
-  const showWero = data => {
-    if (!weroProofLink(data.payment_details?.alias, data.reference, data.plan)) throw new Error("Invalid Wero details");
-    setOfferId(data.plan.id);
-    setManualPayment(data.payment_details);
-    setReference(data.reference);
-    setDeclared(Boolean(data.declared));
-    setPaymentError("");
-    setPaymentOpen(true);
-    setPaymentStep(2);
   };
   const closePayment = () => {
     if (submitting) return;
@@ -205,13 +178,6 @@ export default function SubscriptionPage() {
         window.location.assign(safePaymentUrl.toString());
         return;
       }
-      if (weroAvailable && response?.data?.payment_provider === "manual_wero") {
-        if (response.data.plan.id !== plan.id || response.data.plan.amount_minor !== plan.amount_minor) {
-          throw new Error("Offer changed");
-        }
-        showWero(response.data);
-        return;
-      }
       if (provider !== "manual_momo" || response?.data?.payment_provider !== "manual_momo") throw new Error("missing checkout redirect");
       setPaymentStep(2);
     } catch {
@@ -219,16 +185,6 @@ export default function SubscriptionPage() {
     } finally {
       setSubmitting(false);
     }
-  };
-  const declareWeroPayment = async () => {
-    if (!reference || submitting || declared) return;
-    setSubmitting(true);
-    setPaymentError("");
-    try {
-      await api.post("/subscription/wero/declare", { reference });
-      setDeclared(true);
-    } catch { setPaymentError("Envoie la référence et la capture à l’assistance sur WhatsApp pour vérification."); }
-    finally { setSubmitting(false); }
   };
   const [editingCountry, setEditingCountry] = useState(false);
   const paymentCountryField = id => {
@@ -252,8 +208,8 @@ export default function SubscriptionPage() {
   };
   const euroPaymentNotice = <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700" data-testid="europe-payment-options">
     <h3 className="font-bold text-slate-900">{stripeAvailable ? "Visa · Mastercard" : i18n.t("Paiement en euros")}</h3>
-    <p>{stripeAvailable ? stripeLabel : weroAvailable ? i18n.t("Wero · validation manuelle") : i18n.t("Carte bancaire · activation à venir")}</p>
-    <p className="mt-2">{countryLoading ? i18n.t("Chargement…") : stripeAvailable ? stripeNotice : weroAvailable ? words.notice : i18n.t("Les paiements pour ce pays seront disponibles prochainement.")}</p>
+    <p>{stripeAvailable ? stripeLabel : i18n.t("Carte bancaire · activation à venir")}</p>
+    <p className="mt-2">{countryLoading ? i18n.t("Chargement…") : stripeAvailable ? stripeNotice : i18n.t("Les paiements pour ce pays seront disponibles prochainement.")}</p>
   </div>;
   const copyReference = async () => {
     try {
@@ -292,21 +248,17 @@ export default function SubscriptionPage() {
         <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6">{paymentCountryField("subscription-country")}
           {!detectingCountry && !countryLoading && africanOptions}
         </section>
-        {weroAvailable && pendingWero && !isCurrent && weroProofLink(pendingWero.payment_details?.alias, pendingWero.reference, pendingWero.plan) &&
-          <button type="button" onClick={() => showWero(pendingWero)} data-testid="wero-resume"
-            className="w-full rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-start text-sm font-bold text-emerald-900">
-            {pendingWero.declared ? words.proof : words.resume} · {periodLabel(pendingWero.plan, i18n.language)} · {pendingWero.reference} →
-          </button>}
         {usesEuroPricing && selectedOffer && !detectingCountry && <DurationOffers i18n={i18n} plans={offers}
           selected={selectedOffer} onSelect={setOfferId} disabled={!checkoutAvailable}
-          stripe={stripeAvailable} onPay={checkoutAvailable && !isCurrent && !returning ? openPayment : null} />}
+          onPay={checkoutAvailable && !isCurrent && !returning ? openPayment : null} />}
+        {usesEuroPricing && !stripeAvailable && !countryLoading && euroPaymentNotice}
         <PaymentReturnStatus refreshUser={refresh} />
         <WinningExamples />
         <ReviewShowcase />
         <PaymentHelp i18n={i18n} />
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,.8fr)]">
           <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 sm:p-6" data-testid="pro-comparison"><h2 className="text-xl font-extrabold text-slate-900">{w.compare}</h2><div className="mt-5 grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b pb-3 text-xs font-bold text-slate-500"><span>{w.feature}</span><span>Free</span><span className="text-orange-700">Pro</span></div>{[[w.selections,w.freeSelections,w.paidSelections],[w.availableData,w.preview,w.included],[w.savedSearches,'3','8'],[w.follow,w.included,w.included],[w.history,w.included,w.included],[w.combos,w.preview,w.included]].map(([label,free,pro],index)=><div key={index} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-4 text-xs leading-5 sm:text-sm"><span className="break-words font-semibold text-slate-800">{label}</span><span className="break-words text-slate-500">{free}</span><span className="break-words font-bold text-orange-700">{pro}</span></div>)}<p className="mt-4 text-xs leading-6 text-slate-500">{w.coverage}</p></section>
-          <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" id="current-pro-offer" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{amountText}</strong><span className="text-sm text-slate-500">/ {durationText}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{usesEuroPricing ? (stripeAvailable ? stripeLabel : weroAvailable ? i18n.t("Wero · validation manuelle") : "") : duration === 7 ? i18n.t("Accès Pro pendant 7 jours après confirmation du paiement. Sans renouvellement automatique.") : w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent ? i18n.t('Plan actuel') : subscriptionTier !== 'free' ? i18n.t('Prolonger de 7 jours') : w.upgrade}</Button>}{usesEuroPricing ? <div className="mt-4">{euroPaymentNotice}</div> : <p className="mt-4 text-xs leading-6 text-slate-500">{method === "card" ? "Visa · Mastercard" : method === "mtn_ci" ? "MTN Mobile Money" : w.payment}</p>}</section>
+          <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" id="current-pro-offer" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{amountText}</strong><span className="text-sm text-slate-500">/ {durationText}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{usesEuroPricing ? (stripeAvailable ? stripeLabel : "") : duration === 7 ? i18n.t("Accès Pro pendant 7 jours après confirmation du paiement. Sans renouvellement automatique.") : w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent || (usesEuroPricing && !checkoutAvailable)} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent ? i18n.t('Plan actuel') : subscriptionTier !== 'free' ? i18n.t('Prolonger de 7 jours') : w.upgrade}</Button>}{usesEuroPricing ? (stripeAvailable && <div className="mt-4">{euroPaymentNotice}</div>) : <p className="mt-4 text-xs leading-6 text-slate-500">{method === "card" ? "Visa · Mastercard" : method === "mtn_ci" ? "MTN Mobile Money" : w.payment}</p>}</section>
         </div>
         <p className="rounded-2xl bg-slate-100 p-4 text-xs leading-6 text-slate-600">{w.note}</p>
       </div>
@@ -393,9 +345,7 @@ export default function SubscriptionPage() {
                   {i18n.tx(paymentError && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                       {i18n.tx(paymentError)}
                     </div>)}
-                </div> : usesEuroPricing && manualPayment ?
-                  <WeroInstructions i18n={i18n} details={manualPayment} amount={amountText} reference={reference}
-                    declared={declared} copyReference={copyReference} error={paymentError} /> : <div className="space-y-5">
+                </div> : <div className="space-y-5">
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
                     <div className="text-xs font-bold text-emerald-700">{i18n.t("R\xE9f\xE9rence de suivi")}</div>
                     <div className="mt-1 flex items-center justify-between gap-3">
@@ -437,12 +387,7 @@ export default function SubscriptionPage() {
             }) : i18n.t("Continuer \u2014 {{v0}} FCFA", {
               v0: formatXof(i18n, amount)
             }))}
-                </button> : usesEuroPricing ?
-                  <a href={weroProofLink(manualPayment?.alias, reference, plan)} target="_blank" rel="noopener noreferrer"
-                    onClick={declareWeroPayment}
-                    className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-center font-bold text-white" data-testid="wero-whatsapp">
-                    <MessageCircle className="h-5 w-5 shrink-0"/>{words.send}
-                  </a> : <button type="button" onClick={openWhatsApp} className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 text-sm sm:text-base font-extrabold text-white">
+                </button> : <button type="button" onClick={openWhatsApp} className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 text-sm sm:text-base font-extrabold text-white">
                   <MessageCircle className="h-4 w-4" />{i18n.t("Envoyer la confirmation sur WhatsApp")}</button>)}
             </div>
           </div>

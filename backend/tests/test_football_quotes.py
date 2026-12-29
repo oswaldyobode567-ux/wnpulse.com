@@ -76,3 +76,16 @@ class FootballQuotesTests(unittest.IsolatedAsyncioTestCase):
             raw["id"] = 4321
             get.return_value = quotes.httpx.Response(200, json=raw)
             self.assertFalse(await quotes._retry_batch(self.db, candidates))
+
+    async def test_next_day_retry_stays_batched_and_preserves_catalogue_revision(self):
+        day = (self.now + timedelta(hours=25)).isoformat()
+        await self.db.odds_cache.update_one({}, {"$set":{"data.1.commence_time":day}})
+        with patch.object(quotes, "_retry_batch", AsyncMock(return_value={self.match["id"]: [{"key":"A"}]})) as batch, \
+             patch.object(quotes, "_fallback", AsyncMock()) as single:
+            recovered = await quotes.recover_football_quotes(self.db)
+        self.assertEqual(len(recovered), 1)
+        batch.assert_awaited_once()
+        single.assert_not_called()
+        saved = await self.db.odds_cache.find_one({})
+        self.assertEqual(saved["updated_at"], "rev1")
+        self.assertIn("montante_quotes_updated_at", saved)

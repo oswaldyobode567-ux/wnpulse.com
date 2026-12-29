@@ -34,7 +34,7 @@ function discoveryEvent(event, surface) {
 }
 
 
-function FreeDiscoveryPanel({ user, lastUpdate, onUpgrade, compact = false }) {
+function FreeDiscoveryPanel({ user, onUpgrade, compact = false }) {
   const { language } = useLanguage();
   const words = discoveryCopy(language);
   const owner = user?.id || "anonymous";
@@ -59,7 +59,7 @@ function FreeDiscoveryPanel({ user, lastUpdate, onUpgrade, compact = false }) {
       if (user?.id && !response.data.paid) discoveryEvent("view", "dashboard");
     }).catch(() => { if (active && !controller.signal.aborted) setError(true); });
     return () => { active = false; controller.abort(); };
-  }, [owner, user?.id, lastUpdate, retry]);
+  }, [owner, user?.id, retry]);
   if (data?.paid || user?.is_admin) return null;
   const upgrade = () => { if (user?.id) discoveryEvent("upgrade_click", "dashboard"); onUpgrade(); };
   const items = data?.items || [];
@@ -1313,6 +1313,15 @@ export function MatchCataloguePage() {
   const subscriptionTier = String(user?.subscription_tier || user?.subscription || "free").toLowerCase();
   const isFree = subscriptionTier === "free" && !user?.is_admin;
   const isAdmin = Boolean(user?.is_admin);
+  // A second automatic request as soon as the catalogue arrives aborts the
+  // first one on slow connections. Keep manual refresh and periodic updates.
+  const [topRefresh, setTopRefresh] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setTopRefresh(n => n + 1);
+    }, 180000);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     let ok = true;
     setTopError(false);
@@ -1326,12 +1335,13 @@ export function MatchCataloguePage() {
       .then(r => { if (ok) setValidated(Array.isArray(r.data) ? r.data : Array.isArray(r.data?.predictions) ? r.data.predictions : []); })
       .catch(() => {});
     return () => { ok = false; };
-  }, [lastUpdate, topRetry, isAdmin, user?.id]);
+  }, [topRefresh, topRetry, isAdmin, user?.id]);
   const handleRefresh = useCallback(async () => {
     if (refreshing) return;
     setRefreshing(true);
     try {
       await refresh();
+      setTopRefresh(n => n + 1);
       toast.success(translationRef.current("Données mises à jour"));
     } catch {
       toast.error(translationRef.current("Impossible d’actualiser les données. Réessaie dans un instant."));
@@ -1606,7 +1616,7 @@ export function MatchCataloguePage() {
         </Card>
 
         <SavedSearches />
-        <FreeDiscoveryPanel user={user} lastUpdate={lastUpdate} onUpgrade={() => navigate("/app/abonnement")} />
+        {isFree && <FreeDiscoveryPanel user={user} onUpgrade={() => navigate("/app/abonnement")} />}
 
         <details className="rounded-2xl border border-orange-100 bg-gradient-to-r from-orange-50/70 to-white" data-testid="dashboard-featured">
           <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center gap-2 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 sm:px-5 [&::-webkit-details-marker]:hidden">
@@ -1925,7 +1935,7 @@ function ExperienceHome(){
    <div className="wp-overview-strip">{[[loading||warming?'—':counts.total,w.selections,Layers],[loading?'—':upcoming.length,w.upcoming,CalendarDays],[follows?.loading?'—':rows.filter(r=>r.state!=='resolved').length,w.follow,Bookmark]].map(([value,label,Icon],i)=><div key={i}><span className="wp-overview-icon"><Icon className="h-5 w-5" aria-hidden="true"/></span><div><strong>{value}</strong><p>{label}</p></div></div>)}</div>
    {error&&<div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-4 text-sm text-amber-900"><span>{w.error}</span><button type="button" onClick={()=>refresh().catch(()=>{})} className="min-h-11 px-3 font-bold" aria-label={i18n.t('Actualiser')}><RefreshCw className="h-4 w-4"/></button></div>}
    <div className="wp-home-grid"><div className="wp-home-main">
-     {!paid&&<FreeDiscoveryPanel compact user={user} lastUpdate={lastUpdate} onUpgrade={()=>navigate('/app/abonnement')}/>}
+     {!paid&&<FreeDiscoveryPanel compact user={user} onUpgrade={()=>navigate('/app/abonnement')}/>}
      {(paid||preferences.sports.length>0||preferences.leagues.length>0)&&<section><HomeSectionTitle title={preferences.sports.length||preferences.leagues.length?w.forYou:w.upcoming} to="/app/aujourdhui"/><div className="mt-4">{loading&&!matches.length?<div className="wp-home-cards">{[1,2,3,4].map(i=><Skeleton key={i} className="h-80 rounded-2xl"/>)}</div>:preferred.length?<div className="wp-home-cards">{preferred.map(match=><MatchCard key={match.id} match={match} isFree={!paid} isAdmin={Boolean(user?.is_admin)} onUpgrade={()=>navigate('/app/abonnement')}/>)}</div>:<p className="rounded-2xl bg-white p-5 text-sm leading-6 text-slate-500">{w.emptyMatches}</p>}</div></section>}
      <div className="grid gap-4 sm:grid-cols-2"><ExperienceTool to="/app/combines" title={w.combos} text={w.comboIntro} icon={Layers}/><ExperienceTool to="/app/montante" title={w.montante} text={w.montanteText} icon={TrendingUp}/><ExperienceTool to="/app/value-bets" title={w.value} text={w.valueText} icon={Activity}/><ExperienceTool to="/app/live" title={w.live} text={w.liveText} icon={Radio}/></div>
    </div><aside className="wp-home-rail" aria-label={w.follow}>

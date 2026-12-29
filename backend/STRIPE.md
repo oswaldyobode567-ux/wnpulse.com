@@ -36,9 +36,9 @@ Lorsque Stripe est désactivé, la carte passe par le parcours FedaPay existant.
 | STRIPE_AFRICA_COUNTRIES | Pays africains ouverts à la carte Stripe en XOF, hors Bénin et Togo |
 | STRIPE_SANDBOX | true en test uniquement. Une clé de test est refusée dans l’environnement Railway production |
 | STRIPE_TEST_ORIGIN | Origine HTTPS du site de test. Par défaut http://127.0.0.1:5193 en local |
-| STRIPE_ENABLED | false conserve Wero en Europe et ferme les autres marchés hors Afrique. true ouvre les listes de pays Stripe et remplace Wero pour les nouvelles commandes |
+| STRIPE_ENABLED | verified autorise les nouvelles commandes dans les pays configurés après vérification au démarrage du domaine wnpulse.com, des cartes, des encaissements et de la destination webhook complète et unique. La clé doit pouvoir lire le profil du compte et les destinations. La signature est vérifiée à chaque notification. Sans activation, les commandes hors Afrique sont fermées |
 
-Le réglage Stripe actif interdit les nouvelles commandes Wero même dans les pays non configurés. Les demandes Wero précédentes restent vérifiables par l’administrateur. En cas de retour à Wero, désactiver STRIPE_ENABLED et conserver les secrets et la destination Stripe pour terminer les encaissements ouverts.
+Les anciennes demandes Wero restent vérifiables par l’administrateur. Aucun réglage ne réactive les virements.
 
 ## Vérification avant ouverture
 

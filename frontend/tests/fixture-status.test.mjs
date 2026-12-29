@@ -10,3 +10,15 @@ test("only future schedule-only fixtures without an existing or protected pick a
     assert.equal(fixtureStatus({ ...match, ...change }, "fr"), null);
   }
 });
+
+test("future analysis distinguishes missing quotes, history and rejected markets", () => {
+  const match = { commence_time: new Date(Date.now() + 86400000).toISOString() };
+  for (const [reason, title] of [["awaiting_quotes", "Cotes en attente"],
+    ["insufficient_history", "Analyse en cours"], ["no_eligible_selection", "Aucune sélection retenue"]]) {
+    const prediction = {unavailable_reason: reason};
+    assert.equal(fixtureStatus({...match, prediction}, "fr")[0], title);
+    for (const flag of ["locked", "pick", "is_live", "is_finished"]) {
+      assert.equal(fixtureStatus({...match, prediction: {...prediction, [flag]: true}}, "fr"), null);
+    }
+  }
+});

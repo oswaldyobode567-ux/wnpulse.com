@@ -1,5 +1,6 @@
 import ast
 import asyncio
+import logging
 import copy
 import re
 import unittest
@@ -44,7 +45,7 @@ class QuoteRefresh(unittest.IsolatedAsyncioTestCase):
             {'id':'unrelated','home_team':'Other','away_team':'Opponent','sport_key':'basketball_nba',
              'commence_time':(now+timedelta(days=5)).isoformat(),'bookmakers':[], 'logo':'keep'}]}
         tree = ast.parse((Path(__file__).parents[1]/'odds_service.py').read_text())
-        names = {'refresh_montante_quote_window','_merge_market_quotes'}
+        names = {'refresh_montante_quote_window','_merge_market_quotes','_next_day_quote_priority'}
         nodes = [n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name in names]
         async def get(*args, **kwargs):
             return SimpleNamespace(raise_for_status=lambda:None,json=lambda:[copy.deepcopy(self.event)])
@@ -55,7 +56,7 @@ class QuoteRefresh(unittest.IsolatedAsyncioTestCase):
         def dt(value):
             try:return datetime.fromisoformat(str(value).replace('Z','+00:00'))
             except ValueError:return None
-        self.ns = dict(asyncio=asyncio,datetime=datetime,timedelta=timedelta,timezone=timezone,re=re,
+        self.ns = dict(logger=logging.getLogger(__name__),asyncio=asyncio,datetime=datetime,timedelta=timedelta,timezone=timezone,re=re,
                        _result_dt=dt,httpx=SimpleNamespace(AsyncClient=Client),
                        _budgeted_primary_get=get,ODDS_API_BASE='https://invalid.test',ODDS_API_KEY='test',
                        PrimaryBudgetError=type('BudgetError',(Exception,),{}),_EXTRA_MARKET_CANONICAL={})
@@ -65,6 +66,24 @@ class QuoteRefresh(unittest.IsolatedAsyncioTestCase):
         db = SimpleNamespace(odds_cache=Collection(self.original,conflict),scores_cache=Collection())
         report = await self.ns['refresh_montante_quote_window'](db)
         return db, report
+
+    async def test_stale_next_day_football_gets_one_slot_without_extra_requests(self):
+        now = datetime.now(timezone.utc)
+        event = dict(self.event, id="a"*32, commence_time=(now+timedelta(hours=24)).isoformat())
+        event["bookmakers"] = []
+        self.original["data"] = [dict(event, sport_key=key) for key in
+                                 ("basketball_nba", "icehockey_nhl", "soccer_epl")]
+        db, report = await self.run_refresh()
+        self.assertEqual(report["sports_requested"], ["soccer_epl", "basketball_nba"])
+        choose = self.ns["_next_day_quote_priority"]
+        self.assertIsNone(choose([event], ["soccer_epl"], {"soccer_epl": now.isoformat()}, now))
+        self.assertIsNone(choose([dict(event, id="oaio-7")], ["soccer_epl"], {}, now))
+        self.assertIsNone(choose([dict(event, is_live=True)], ["soccer_epl"], {}, now))
+        event["bookmakers"] = [dict(key=str(i), last_update=now.isoformat(),
+            markets=[dict(key="h2h", outcomes=[{}, {}, {}])]) for i in range(3)]
+        self.assertIsNone(choose([event], ["soccer_epl"], {}, now))
+        event["bookmakers"][0]["markets"][0]["outcomes"][0]["_quote_updated_at"] = None
+        self.assertEqual(choose([event], ["soccer_epl"], {}, now), "soccer_epl")
 
     async def test_updates_quotes_without_rewriting_catalogue_or_progress(self):
         db, report = await self.run_refresh()

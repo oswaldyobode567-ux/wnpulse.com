@@ -9397,14 +9397,11 @@ async def whatsapp_opt_out(payload: dict = Depends(get_current_user_payload)):
 # ─── Prediction cache + calibration empirique ───────────────────────────────
 
 async def _invalidate_prediction_cache():
+    # Keep the last complete generation (within its existing TTL) until the
+    # replacement is published atomically. Entitlements remain per request.
     async with _prediction_cache_lock:
-        _prediction_cache["timestamp"] = 0.0
-        _prediction_cache["matches"] = []
-        _prediction_cache["predictions"] = []
-        _prediction_cache["combo_inputs"] = []
-        _prediction_cache["real_stats_map"] = {}
-        _prediction_cache["calibration"] = {}
-        _prediction_cache["source_cache_updated_at"] = None
+        _prediction_cache["refresh_needed"] = True
+    _ensure_prediction_snapshot_task()
 
 
 def _calibration_key(prediction):
@@ -9532,7 +9529,7 @@ async def _refresh_hybrid_registry(force=False):
             "mode":"shadow","automatic_promotion":False}},upsert=True)
         _hybrid_registry_cache.update(loaded=0.,models={})
         # Recompute on the next normal request without deleting the match catalogue.
-        _prediction_cache["timestamp"] = 0.
+        _prediction_cache["refresh_needed"] = True
         # Existing predictions remain available while the refreshed registry loads.
 
 
@@ -9677,10 +9674,12 @@ async def _keep_catalogue_warm():
         started = time.monotonic()
         cold = not _prediction_cache["matches"]
         try:
-            await _get_prediction_snapshot()
+            snapshot = await _get_prediction_snapshot()
             if cold:
                 logging.getLogger("winpulse.catalogue").info(
                     "Catalogue warmup completed in %.0f ms", (time.monotonic()-started)*1000)
+            if snapshot.get("matches"):
+                await _discovery_manifest(dict(snapshot))
         except Exception as exc:
             logging.getLogger("winpulse.catalogue").warning("Catalogue warmup failed: %s", type(exc).__name__)
         await asyncio.sleep(30)
@@ -9689,9 +9688,10 @@ async def _keep_catalogue_warm():
 async def _catalogue_snapshot(compact):
     age = time.monotonic() - _prediction_cache["timestamp"]
     if compact and _prediction_cache["matches"] and age < PREDICTION_CACHE_TTL + 120:
-        if age >= 30:
+        refresh = age >= 30 or _prediction_cache.get("refresh_needed")
+        if refresh:
             _ensure_prediction_snapshot_task()
-        return dict(_prediction_cache), "hit" if age < 30 else "refreshing"
+        return dict(_prediction_cache), "refreshing" if refresh else "hit"
     mode = "refresh" if _prediction_cache["matches"] else "cold"
     try:
         return dict(await asyncio.wait_for(_get_prediction_snapshot(), timeout=12)), mode
@@ -9711,6 +9711,7 @@ async def _football_history_or_empty(matches):
 async def _build_prediction_snapshot(force: bool = False) -> Dict:
     now = time.monotonic()
     async with _prediction_cache_lock:
+        force = force or _prediction_cache.get("refresh_needed", False)
         if not force and _prediction_cache["matches"] and now-_prediction_cache["timestamp"] < min(10,PREDICTION_CACHE_TTL):
             return _prediction_cache
         age = now - _prediction_cache["timestamp"]
@@ -9791,6 +9792,7 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
         # Tag the data with the source observed before reading it. A concurrent
         # odds refresh must never relabel an older snapshot as the new version.
         _prediction_cache.update({
+            "refresh_needed": False,
             "timestamp": time.monotonic(),
             "matches": matches,
             "predictions": predictions,
@@ -10092,7 +10094,7 @@ async def get_prediction_model_status():
 
 @app.get("/api/predictions/top")
 async def get_top_predictions(limit: int = 10, payload: Optional[dict] = Depends(get_optional_user_payload)):
-    snapshot = await _get_prediction_snapshot()
+    snapshot, _ = await _catalogue_snapshot(True)
     preds = _apply_calibration(
         [dict(p) for p in snapshot["predictions"] if p.get("pick") and not p.get("is_finished")],
         snapshot["calibration"],
@@ -10390,13 +10392,9 @@ def _regional_payment_config(country=""):
     if country and country not in AFRICA_PAYMENT_COUNTRIES:
         plans = _regional_plans(country)
         provider = None
-        if os.getenv("STRIPE_ENABLED", "").lower() == "true":
+        if os.getenv("STRIPE_ENABLED", "").lower() in {"true", "verified"}:
             if stripe_payments.available(country):
                 provider = "stripe"
-        elif (country in EUROPE_PAYMENT_COUNTRIES
-              and os.getenv("WERO_PRO_CONFIRMED", "").strip().lower() == "true"
-              and os.getenv("WERO_ALIAS", "").replace(" ", "") == WERO_TRANSFER_NUMBER.replace(" ", "")):
-            provider = "manual_wero"
         return {"country": country, "currency": "EUR", "amount_minor": plans[0]["amount_minor"],
                 "duration_days": 30, "plan_id": "pro", "provider": provider,
                 "plans": [{k: v for k, v in plan.items() if k != "features"} for plan in plans],
@@ -10405,7 +10403,7 @@ def _regional_payment_config(country=""):
     # Keep the existing hosted FedaPay experience in Benin and Togo. Elsewhere
     # never let a payment method change the monthly African price.
     stripe_ready = bool(country and country not in {"BJ", "TG"}
-                        and os.getenv("STRIPE_ENABLED", "").lower() == "true"
+                        and os.getenv("STRIPE_ENABLED", "").lower() in {"true", "verified"}
                         and stripe_payments.available(country))
     methods = {}
     if country == "CI" and FEDAPAY_ENABLED:
@@ -10426,53 +10424,10 @@ def _regional_payment_config(country=""):
             "stripe_enabled": stripe_ready}
 
 
-async def _create_wero_subscription_request(user, plan, country, payer_name, payer_phone, journey_id):
-    details = {"alias": WERO_TRANSFER_NUMBER, "service": "WinPulse"}
-    # A return from a banking app or an interrupted checkout must keep the original reference.
-    request = await db.subscription_requests.find_one(
-        {"user_id": user["id"], "country": country, "plan_id": plan["id"], "status": "pending",
-         "payment_provider": "manual_wero", "amount_minor": plan["amount_minor"],
-         "payment_details.alias": WERO_TRANSFER_NUMBER,
-         "created_at": {"$gte": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()}},
-        sort=[("created_at", -1)])
-    if not request:
-        reference = _generate_reference()
-        while await db.subscription_requests.find_one({"reference": reference}, {"_id": 1}):
-            reference = _generate_reference()
-        request = {
-            "reference": reference, "user_id": user["id"], "user_email": user["email"],
-            "plan_id": plan["id"], "plan_name": plan["name"], "currency": "EUR",
-            "amount_minor": plan["amount_minor"], "duration_days": plan["duration_days"],
-            "duration_months": plan["duration_months"], "country": country,
-            "payer_name": payer_name.strip(), "payer_phone": payer_phone.strip(),
-            "payment_provider": "manual_wero", "payment_status": "awaiting_transfer", "status": "pending",
-            "payment_details": details, "created_at": datetime.now(timezone.utc).isoformat(),
-            **({"journey_id": journey_id} if journey_id else {}),
-        }
-        await db.subscription_requests.insert_one(request)
-    return _wero_checkout_details(request, plan)
-
-
-def _wero_checkout_details(request, plan):
-    return {"reference": request["reference"], "plan": plan, "payment_provider": "manual_wero",
-            "payment_details": {"alias": WERO_TRANSFER_NUMBER, "service": "WinPulse"},
-            "declared": bool(request.get("customer_declared_at"))}
-
-
+# Older mobile clients may still ask to resume a transfer. Never return payment
+# instructions. Previously submitted transfers remain reviewable by the admin.
 @app.get("/api/subscription/wero/pending")
 async def pending_wero_payment(country: str, payload: dict = Depends(get_current_user_payload)):
-    country = _payment_country(country)
-    if _regional_payment_config(country)["provider"] != "manual_wero":
-        return None
-    request = await db.subscription_requests.find_one(
-        {"user_id": payload["sub"], "payment_provider": "manual_wero", "country": country,
-         "status": "pending", "payment_details.alias": WERO_TRANSFER_NUMBER,
-         "created_at": {"$gte": (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()}},
-        sort=[("created_at", -1)])
-    if request:
-        for plan in _regional_plans(country):
-            if plan["id"] == request["plan_id"] and plan["amount_minor"] == request["amount_minor"]:
-                return _wero_checkout_details(request, plan)
     return None
 
 
@@ -10532,7 +10487,6 @@ FEDAPAY_WEBHOOK_TOLERANCE_SECONDS = 300
 
 MOMO_NUMBER = "+229 01 66 28 06 03"
 MOMO_RECIPIENT_NAME = "KOUKPAKI VIANEY"
-WERO_TRANSFER_NUMBER = "+33 7 67 97 17 52"
 PAYMENT_WHATSAPP_NUMBER = "+49 159 08036954"
 
 
@@ -11043,7 +10997,8 @@ def _generate_reference() -> str:
 
 
 @app.get("/api/payments/config")
-async def get_payment_config(country: str = ""):
+async def get_payment_config(response: Response, country: str = ""):
+    response.headers["Cache-Control"] = "private, no-store"
     return _regional_payment_config(country)
 
 
@@ -11073,9 +11028,6 @@ async def subscription_checkout(
         raise HTTPException(409, "Le moyen de paiement a changé. Actualise la page.")
     if provider == "stripe":
         return await stripe_payments.create_checkout(db, user, plan, country, journey_id, _generate_reference())
-    if provider == "manual_wero":
-        return await _create_wero_subscription_request(
-            user, plan, country, payload_in.payer_name, payload_in.phone, journey_id)
     if provider == "fedapay":
         return await _create_fedapay_subscription_payment(
             user, plan, payer_name=payload_in.payer_name, payer_phone=payload_in.phone,
@@ -13031,6 +12983,7 @@ async def _scheduled_montante_quote_refresh():
         try:
             report = await asyncio.wait_for(refresh_montante_quote_window(db), timeout=75)
             if report["updated_events"]:
+                _ensure_prediction_snapshot_task()
                 _queue_montante_results()
             return report
         except asyncio.TimeoutError:
@@ -13801,8 +13754,9 @@ async def _discovery_manifest(snapshot):
                 else:
                     retired.append(item)
             seen = {item["match_id"] for item in entries + archived + retired}
-            additions = [item for item in _discovery_candidates(snapshot, now) if item["match_id"] not in seen]
-            entries += additions[:max(0, FREE_DAILY_PICK_LIMIT-len(entries))]
+            if len(entries) < FREE_DAILY_PICK_LIMIT:
+                additions = [item for item in _discovery_candidates(snapshot, now) if item["match_id"] not in seen]
+                entries += additions[:FREE_DAILY_PICK_LIMIT-len(entries)]
             if doc is not None and entries == previous:
                 return _remember_discovery_manifest(snapshot, now, day, doc, live)
             values = {"entries":entries, "archive":archived + retired,
@@ -13839,6 +13793,9 @@ def _discovery_prediction(prediction, manifest, paid=False):
         if not str(prediction.get("pick") or "").strip():
             locked["locked"] = False
             locked["analysis_status"] = "unavailable"
+            reason = prediction.get("unavailable_reason")
+            if reason in {"awaiting_quotes", "insufficient_history", "no_eligible_selection", "insufficient_verified_evidence"}:
+                locked["unavailable_reason"] = reason
         return locked
     result["locked"] = False
     result["free_daily_pick"] = bool(chosen)
@@ -13886,39 +13843,49 @@ async def public_fixtures(response: Response):
 
 @app.get("/api/discovery")
 async def get_free_discovery(payload: Optional[dict] = Depends(get_optional_user_payload)):
-    snapshot = await _get_prediction_snapshot()
-    paid = await _has_paid_access(payload)
+    (snapshot, _), paid = await asyncio.gather(_catalogue_snapshot(True), _has_paid_access(payload))
     manifest = await _discovery_manifest(snapshot)
-    items = []
-    for entry in manifest.get("entries",[]):
-        prediction = _discovery_prediction(entry["prediction"],manifest)
-        # Only confirmed outcomes for exactly the frozen pick and market are displayed.
-        row = await db.predictions_history.find_one({
-            "signature":_pick_signature(entry["match_id"], prediction.get("pick", "")),
-            "market":prediction.get("market"), "result":{"$in":["won","lost","void"]}})
-        items.append({**entry["match"], "id":entry["match_id"], "prediction":prediction,
-                      "result":row.get("result") if row else "pending"})
-    free_ids = {item["match_id"] for item in manifest.get("entries",[])}
-    available = [p for p in snapshot.get("predictions",[]) if p.get("pick") and not p.get("is_finished")]
+    entries = manifest.get("entries", [])
+    free_ids = {entry["match_id"] for entry in entries}
+    # The catalogue has already been enriched. Reuse its badges without
+    # replacing any of the archived free picks or doing another provider read.
+    live = {_discovery_match_id(m):m for m in snapshot["matches"]}
+    items, filters = [], []
+    for entry in entries:
+        prediction = _dashboard_prediction_view(_discovery_prediction(entry["prediction"], manifest))
+        key = entry["match_id"]
+        filters.append({"signature": _pick_signature(key, prediction.get("pick", "")),
+                        "market": prediction.get("market")})
+        current = _discovery_metadata(live.get(key, {}))
+        items.append({**entry["match"], **current, "id":key, "prediction":prediction, "result":"pending"})
+
+    if filters:
+        # Share only public outcomes. A slow result lookup must not block picks.
+        async def outcomes():
+            query = {"$or":filters, "result":{"$in":["won","lost","void"]}}
+            rows = await db.predictions_history.find(query, {"signature":1,"market":1,"result":1}).to_list(length=len(filters))
+            return {(r["signature"], r.get("market")):r["result"] for r in rows}
+        cache_key = ("discovery-results", tuple((f["signature"], f["market"]) for f in filters))
+        try:
+            confirmed = await asyncio.wait_for(_landing_reads.get(cache_key, 20, outcomes), timeout=0.4)
+        except (asyncio.TimeoutError, PyMongoError, HTTPException):
+            confirmed = {}
+        for item, f in zip(items, filters):
+            item["result"] = confirmed.get((f["signature"], f["market"]), "pending")
+
+    available = {_discovery_match_id(p):p for p in snapshot["predictions"]
+                 if p.get("pick") and not p.get("is_finished")}
     preview = []
-    for match in snapshot.get("matches",[]):
-        identity = _discovery_match_id(match)
-        if identity in free_ids or _match_is_finished(match):
+    for identity, match in live.items():
+        if identity in free_ids or identity not in available or _match_is_finished(match):
             continue
-        pred = next((p for p in available if _discovery_match_id(p)==identity),None)
-        if pred:
-            preview.append({**_discovery_metadata(match),"id":identity,
-                            "prediction":_lock_prediction_for_free(pred)})
-        if len(preview)==3:
+        preview.append({**_discovery_metadata(match), "id":identity,
+                        "prediction":_lock_prediction_for_free(available[identity])})
+        if len(preview) == 3:
             break
-    try:
-        items=await asyncio.wait_for(enrich_match_badges(db,items),timeout=4)
-        preview=await asyncio.wait_for(enrich_match_badges(db,preview),timeout=4)
-    except Exception:
-        pass  # Optional metadata only; never alter the frozen free picks.
-    return {"date":manifest["_id"],"timezone":"Africa/Porto-Novo","limit":FREE_DAILY_PICK_LIMIT,
-            "mode":"rolling_upcoming","horizon_hours":48,"paid":paid,"items":items,"preview":preview,
-            "locked_count":sum(_discovery_match_id(p) not in free_ids for p in available)}
+    return {"date":manifest["_id"], "timezone":"Africa/Porto-Novo", "limit":FREE_DAILY_PICK_LIMIT,
+            "mode":"rolling_upcoming", "horizon_hours":48, "paid":paid, "items":items, "preview":preview,
+            "locked_count":len(available.keys() - free_ids)}
 
 
 class DiscoveryEventRequest(BaseModel):
@@ -14045,7 +14012,7 @@ async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_
         try:
             if (enrichment_sport(match) == "football"
                     and not archived_entry and not (prediction.get("analysis_snapshot") or {}).get("archived")
-                    and prediction.get("pick") and not _match_is_finished(match)):
+                    and not _match_is_finished(match)):
                 from football_context import read_context
                 context = await asyncio.wait_for(read_context(db, match), timeout=1.2)
                 checked = datetime.now(timezone.utc)
@@ -14071,7 +14038,8 @@ async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_
     if (paid and not prediction.get("pick") and not archived_entry
             and not prediction.get("is_live") and not _match_is_finished(match)
             and (_parse_iso(match.get("commence_time")) or datetime.min.replace(tzinfo=timezone.utc)) > datetime.now(timezone.utc)
-            and (prediction.get("multi_market") or {}).get("team_context")):
+            and ((prediction.get("multi_market") or {}).get("team_context")
+                 or (enrichment_sport(match) == "football" and (prediction.get("multi_market") or {}).get("analysis")))):
         prediction["study_only"] = True
     manifest = await _discovery_manifest(snapshot) if not paid else {}
     prediction = _discovery_prediction(prediction,manifest,paid=paid)

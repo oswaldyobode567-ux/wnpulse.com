@@ -117,24 +117,30 @@ async def _retry_batch(db, candidates):
 
 async def recover_football_quotes(db):
     now = datetime.now(timezone.utc)
-    cache = await db.odds_cache.find_one({"_id": "all_matches"}, {"data": 1, "updated_at": 1}) or {}
+    cache = await db.odds_cache.find_one({"_id": "all_matches"}, {"data": 1, "updated_at": 1, "montante_quotes_updated_at": 1}) or {}
     candidates = []
     for index, match in enumerate(cache.get("data") or []):
         kickoff = odds._result_dt(match.get("commence_time"))
         if (match.get("schedule_only") and not match.get("bookmakers") and re.fullmatch(r"oaio-\d+", str(match.get("id")))
                 and str(match.get("sport_key")).startswith("soccer_") and kickoff
-                and now + timedelta(minutes=2) < kickoff <= now + timedelta(hours=8)):
+                and now + timedelta(minutes=2) < kickoff <= now + timedelta(hours=36)):
             candidates.append((kickoff, index, match))
     if not candidates:
         return []
-    candidates = sorted(candidates)[:10]
+    # Preserve urgent coverage and rotate the remaining slots on each half hour.
+    ordered = sorted(candidates)
+    urgent = [row for row in ordered if row[0] <= now + timedelta(hours=8)]
+    later = ordered[len(urgent):]
+    room = max(0, 10 - len(urgent))
+    offset = (int(now.timestamp()) // 1800 * room) % max(1, len(later))
+    candidates = urgent[:10] + (later[offset:] + later[:offset])[:room]
     prices = await _retry_batch(db, candidates)
     changes, recovered = {}, []
     for pos, (kickoff, index, match) in enumerate(candidates):
         try:
             books = prices.get(match["id"], [])
             source = "odds-api.io"
-            if not books and pos == 0 and stats.API_SPORTS_KEY:
+            if not books and pos == 0 and urgent and stats.API_SPORTS_KEY:
                 books = await _fallback(db, match, now)
                 source = "API-Sports"
             if not books or kickoff <= datetime.now(timezone.utc):
@@ -149,8 +155,9 @@ async def recover_football_quotes(db):
     if not recovered:
         return []
     # Keep other sports and concurrent refreshes intact. No upsert or full-cache overwrite.
-    changes["updated_at"] = datetime.now(timezone.utc).isoformat()
-    result = await db.odds_cache.update_one({"_id": "all_matches", "updated_at": cache.get("updated_at")},
+    changes["montante_quotes_updated_at"] = datetime.now(timezone.utc).isoformat()
+    result = await db.odds_cache.update_one({"_id": "all_matches", "updated_at": cache.get("updated_at"),
+                                            "montante_quotes_updated_at": cache.get("montante_quotes_updated_at")},
                                             {"$set": changes})
     if not result.modified_count:
         return []

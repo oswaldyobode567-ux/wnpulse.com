@@ -3567,6 +3567,7 @@ def verified_predictions(matches, real_stats_map, history):
     for match, pred in zip(matches, baseline):
         view = views.get(str(match.get("id")), pred)
         model = dict(view.get("multi_market") or {})
+        trial = None
         try:
             trial = multisport_trial(_prediction_match_view(match), view, now) if real_event(match) else None
             candidates = (trial or {}).get("ranked", [])
@@ -3592,6 +3593,13 @@ def verified_predictions(matches, real_stats_map, history):
                     recommendations=picks, official_track_eligible=bool(picks),
                     analysis_status="available" if picks else "unavailable",
                     unavailable_reason=None if picks else "insufficient_verified_evidence")
+        if not picks and not (pred.get("is_live") or pred.get("is_finished")):
+            if not model or model.get("limited_sample") or (model.get("recent_evidence") or {}).get("cross_competition"):
+                pred["unavailable_reason"] = "insufficient_history"
+            elif trial and not trial.get("quoted_lines"):
+                pred["unavailable_reason"] = "awaiting_quotes"
+            elif trial and trial.get("compared_lines"):
+                pred["unavailable_reason"] = "no_eligible_selection"
         if model:
             pred["multi_market"] = {**model,"choices":picks,
                 "analysis":[{**r,"analysis_only":True} for r in model.get("analysis") or []]}

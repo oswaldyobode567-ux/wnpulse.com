@@ -78,7 +78,7 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
             with patch.dict(os.environ, setting):
                 self.assertFalse(config("FR")["enabled"])
         with patch.dict(os.environ, {"STRIPE_ENABLED": "false"}):
-            self.assertEqual(config("FR")["provider"], "manual_wero")
+            self.assertIsNone(config("FR")["provider"])
 
     async def test_global_catalog_respects_country_settings_and_africa(self):
         config = self.api["_regional_payment_config"]
@@ -264,3 +264,29 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
             await payments.check_configuration("service.test")
         self.assertIn("account=permission_denied webhook=authentication_failed", logs.output[0])
         self.assertNotIn("hidden", logs.output[0])
+
+    async def test_live_routing_requires_the_correct_site_and_a_complete_webhook(self):
+        client = payments._client().v1
+        endpoint = {"url":"https://service.test/api/payments/stripe/webhook", "livemode":True,
+                    "status":"enabled", "enabled_events":list(payments.EVENTS)}
+        env = {"STRIPE_ENABLED":"verified", "STRIPE_SANDBOX":"false", "STRIPE_SECRET_KEY":"rk_live_fixture",
+               "STRIPE_INTERNATIONAL_COUNTRIES":"US", "STRIPE_AFRICA_COUNTRIES":""}
+        with patch.dict(os.environ, env), patch.object(payments, "_merchant_ready", False):
+            config = self.api["_regional_payment_config"]
+            self.assertFalse(config("DE")["enabled"])
+            for site, rows, expected in [
+                ("https://another.example", [endpoint], False),
+                ("https://www.wnpulse.com/", [endpoint], True),
+                ("https://wnpulse.com", [], False),
+                ("https://wnpulse.com", [endpoint,endpoint], False),
+            ]:
+                account = {"country":"GB","charges_enabled":True,"capabilities":{"card_payments":"active"},
+                           "business_profile":{"url":site}}
+                client.accounts.retrieve_current_async = AsyncMock(return_value=SimpleNamespace(to_dict=lambda:account))
+                client.webhook_endpoints.list_async = AsyncMock(return_value=SimpleNamespace(to_dict=lambda:{"data":rows}))
+                await payments.check_configuration("service.test")
+                for code in ("DE","US"):
+                    self.assertEqual(config(code)["provider"], "stripe" if expected else None)
+                self.assertFalse(config("CA")["enabled"])
+                self.assertEqual(config("CI")["methods"], {"mtn_ci":"fedapay","card":"fedapay"})
+            self.calls.create_async.assert_not_awaited()

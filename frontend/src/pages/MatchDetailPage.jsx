@@ -165,6 +165,34 @@ export default function MatchDetailPage() {
       analysisRequest.current = null;
     };
   }, [matchId, user?.id, matchRetry]);
+  // Check only the shared catalogue while a future selection is pending.
+  // Leave the currently displayed match intact during a background request.
+  const waitingForPick = Boolean(data && !data.prediction?.pick && !data.prediction?.locked
+    && !data.is_finished && !data.completed && !data.is_live && !data.prediction?.is_live
+    && !data.prediction?.is_finished && Date.parse(data.commence_time) > Date.now());
+  useEffect(() => {
+    if (!waitingForPick || loadingMatch) return;
+    const controller = new AbortController();
+    let busy = false;
+    const refresh = async () => {
+      if (busy || document.hidden || Date.parse(data.commence_time) <= Date.now()) return;
+      busy = true;
+      try {
+        const response = await api.get(`/matches/${encodeURIComponent(matchId)}`, {signal: controller.signal, timeout: 10000});
+        if (!controller.signal.aborted && String(response.data?.id) === String(matchId)) {
+          setResponseState({owner, data:response.data});
+        }
+      } catch { /* The existing sheet and manual retry remain available. */ }
+      finally { busy = false; }
+    };
+    const timer = window.setInterval(refresh, 120000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      controller.abort();
+    };
+  }, [waitingForPick, loadingMatch, matchId, owner, data?.commence_time]);
   const fetchAnalysis = async () => {
     if (analysisRequest.current) return;
     const controller = new AbortController();

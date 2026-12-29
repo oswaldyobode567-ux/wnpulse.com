@@ -2631,8 +2631,54 @@ async def fetch_combat_results(db, predictions):
     return []
 
 
+def _next_day_quote_priority(matches, jobs, checked, now):
+    """Dedicate at most one existing request to near-term football gaps.
+
+    Keep a second slot for the regular oldest-first multisport rotation. Only
+    primary event IDs can be recovered by this provider. A league call covers
+    all its matches. A recent attempt must not crowd out the other leagues.
+    """
+    eligible = set(jobs)
+    gaps = {}
+    for match in matches:
+        key = str(match.get("sport_key") or "")
+        if (key not in eligible or not key.startswith("soccer_")
+                or not re.fullmatch(r"[a-f0-9]{32}", str(match.get("id")))
+                or any(match.get(k) for k in ("is_live", "is_finished", "completed"))):
+            continue
+        start = _result_dt(match.get("commence_time"))
+        previous = _result_dt(checked.get(key))
+        if (not start or not now + timedelta(minutes=5) <= start <= now + timedelta(hours=36)
+                or (previous and now - previous < timedelta(minutes=60))):
+            continue
+        # A fresh quote on one outcome must not refresh the whole market.
+        fresh = set()
+        for book in match.get("bookmakers") or []:
+            for market in book.get("markets") or []:
+                if market.get("key") not in {"h2h", "totals", "spreads"}:
+                    continue
+                recent = 0
+                for outcome in market.get("outcomes") or []:
+                    stamp = _result_dt(outcome.get("_quote_updated_at", market.get("last_update") or book.get("last_update")))
+                    if stamp and 0 <= (now - stamp).total_seconds() < 3600:
+                        recent += 1
+                if recent >= (3 if market["key"] == "h2h" else 2) and book.get("key"):
+                    fresh.add(book["key"])
+                    break
+            if len(fresh) >= 3:
+                break
+        if len(fresh) < 3:
+            gaps[key] = gaps.get(key, 0) + 1
+    # Prefer the major leagues when several competitions need their first
+    # refresh. The age and cooldown still rotate through all eligible leagues.
+    priority = ("soccer_epl", "soccer_uefa_champs_league", "soccer_spain_la_liga",
+                "soccer_italy_serie_a", "soccer_germany_bundesliga", "soccer_france_ligue_one")
+    return min(gaps, key=lambda key: (priority.index(key) if key in priority else len(priority),
+                                      checked.get(key) or "", -gaps[key], key), default=None)
+
+
 async def refresh_montante_quote_window(db):
-    """Two rotating sports, two core markets, one region, every 20 minutes.
+    """Two rotating competitions, one region, every 20 minutes.
 
     Uses the existing global/category credit reservations. Merge only: no event
     or existing market is deleted and old outcome timestamps remain old.
@@ -2653,13 +2699,18 @@ async def refresh_montante_quote_window(db):
     checked = dict((rotation or {}).get("checked") or {})
     jobs = [key for key in keys if not _result_dt(checked.get(key)) or (now-_result_dt(checked[key])).total_seconds() >= 1200]
     jobs.sort(key=lambda key:(checked.get(key) or "",key))
+    priority = _next_day_quote_priority(matches, jobs, checked, now)
+    if priority:
+        jobs.remove(priority)
+        jobs.insert(0, priority)
     incoming = {}; errors = 0
     async with httpx.AsyncClient(timeout=10.) as client:
         for key in jobs[:2]:
             checked[key] = now.isoformat()
             try:
                 response = await _budgeted_primary_get(db,client,f"{ODDS_API_BASE}/sports/{key}/odds",category="odds",
-                    params={"apiKey":ODDS_API_KEY,"regions":"eu","markets":"h2h,totals","oddsFormat":"decimal","dateFormat":"iso"})
+                    params={"apiKey":ODDS_API_KEY,"regions":"eu","markets":"h2h,totals,spreads" if key == priority else "h2h,totals",
+                            "oddsFormat":"decimal","dateFormat":"iso"})
                 response.raise_for_status();rows=response.json()
                 if not isinstance(rows,list):raise ValueError("invalid_odds_list")
                 incoming.update({str(row["id"]):row for row in rows if isinstance(row,dict) and row.get("id")})
@@ -2692,5 +2743,8 @@ async def refresh_montante_quote_window(db):
     report = {"checked":checked,"checked_at":now.isoformat(),"sports_requested":jobs[:2],
         "updated_events":updated if written and written.modified_count else 0,"events_preserved":len(matches),"errors":errors,
         "cache_conflict":bool(written is not None and not written.matched_count)}
+    if priority:
+        logger.info("Next-day quotes league=%s received=%d written=%d errors=%d", priority,
+                    sum(row.get("sport_key") == priority for row in incoming.values()), report["updated_events"], errors)
     await db.scores_cache.update_one({"_id":"montante_quote_rotation"},{"$set":report},upsert=True)
     return report
