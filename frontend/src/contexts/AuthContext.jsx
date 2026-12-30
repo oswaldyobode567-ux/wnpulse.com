@@ -86,6 +86,7 @@ export function AuthProvider({ children }) {
       full_name: full_name.trim(),
       whatsapp_number: number || null,
       whatsapp_marketing_opt_in: Boolean(number) && whatsapp_marketing_opt_in,
+      whatsapp_consent_version: whatsapp_marketing_opt_in ? "winpulse-whatsapp-2026-12-30" : null,
       age_confirmed,
     };
     if (referral_code) payload.referral_code = referral_code.trim();

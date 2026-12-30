@@ -43,6 +43,7 @@ from pymongo.errors import DuplicateKeyError, BulkWriteError, PyMongoError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 import stripe_payments
+import registration_region
 from match_journal_cache import MatchJournalCache
 from fedapay_recovery import reconcile as reconcile_fedapay, TERMINAL as FEDAPAY_TERMINAL
 from request_capacity import CompactCatalogue, PublicReads, password_work
@@ -8995,6 +8996,7 @@ class RegisterPayload(BaseModel):
     referral_code: Optional[str] = Field(default=None, max_length=64)
     whatsapp_number: Optional[str] = Field(default=None, max_length=40)
     whatsapp_marketing_opt_in: StrictBool = False
+    whatsapp_consent_version: Optional[str] = Field(default=None, max_length=50)
     age_confirmed: StrictBool = False
 
 
@@ -9044,6 +9046,8 @@ async def _create_account(payload: RegisterPayload, request: Request, identity=N
     await _consume_security_limit("register_ip", _client_rate_key(request), limit=8, window_seconds=3600)
     email_addr = payload.email.lower().strip()
     whatsapp_number = _normalize_whatsapp_number(payload.whatsapp_number)
+    if not whatsapp_number and registration_region.requires_whatsapp(request):
+        raise HTTPException(status_code=400, detail=registration_region.REQUIRED)
     if not whatsapp_number and (payload.whatsapp_marketing_opt_in or (payload.whatsapp_number or "").strip()):
         raise HTTPException(status_code=400, detail="Renseigne un numéro WhatsApp avec + et l’indicatif du pays")
     display_name = (payload.name or payload.full_name or "").strip() or email_addr.split("@")[0]
@@ -9085,7 +9089,9 @@ async def _create_account(payload: RegisterPayload, request: Request, identity=N
         "whatsapp_marketing_opt_in": payload.whatsapp_marketing_opt_in,
         "whatsapp_opt_in_at": registered_at if payload.whatsapp_marketing_opt_in else None,
         "whatsapp_opt_out_at": None,
-        "whatsapp_consent_version": "winpulse-whatsapp-2026-10-06" if payload.whatsapp_marketing_opt_in else None,
+        "whatsapp_consent_version": (
+            "winpulse-whatsapp-2026-12-30" if payload.whatsapp_consent_version == "winpulse-whatsapp-2026-12-30"
+            else "winpulse-whatsapp-2026-10-06") if payload.whatsapp_marketing_opt_in else None,
         "whatsapp_last_contacted_at": None,
         "whatsapp_followup_status": "new" if payload.whatsapp_marketing_opt_in else "do_not_contact",
     }
@@ -9165,6 +9171,9 @@ async def _social_session(identity, flow, request):
         email=identity["email"], password=secrets.token_urlsafe(36),
         full_name=identity.get("name"), referral_code=flow.get("referral"),
         age_confirmed=flow["age_confirmed"],
+        whatsapp_number=flow.get("whatsapp_number"),
+        whatsapp_consent_version=flow.get("whatsapp_consent_version"),
+        whatsapp_marketing_opt_in=flow.get("whatsapp_marketing_opt_in", False),
     )
     result = await _create_account(payload, request, identity)
     return {**result, "created": True}

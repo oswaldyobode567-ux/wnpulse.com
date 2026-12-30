@@ -1,4 +1,5 @@
 """Authorization-code sign-in for WNPulse. No provider tokens are persisted."""
+import registration_region
 import base64
 import hashlib
 import logging
@@ -30,6 +31,9 @@ PROVIDERS = {
 class Start(BaseModel):
     challenge: str = Field(pattern=r"^[a-f0-9]{64}$")
     signup: StrictBool
+    whatsapp_number: str | None = Field(default=None, max_length=40)
+    whatsapp_marketing_opt_in: StrictBool = False
+    whatsapp_consent_version: str | None = Field(default=None, max_length=50)
     age_confirmed: StrictBool = False
     referral: str | None = Field(default=None, max_length=64)
 
@@ -119,6 +123,8 @@ def install_social_auth(app, db, session, limit, rate_key):
             raise HTTPException(403, "social_unavailable")
         if payload.signup and not payload.age_confirmed:
             raise HTTPException(400, "social_age")
+        if payload.signup and not (payload.whatsapp_number or "").strip() and registration_region.requires_whatsapp(request):
+            raise HTTPException(400, registration_region.REQUIRED)
         await limit("social_start", rate_key(request), limit=30, window_seconds=900)
         state, nonce, pkce = (secrets.token_urlsafe(32) for _ in range(3))
         params = {"client_id": _env(provider, "CLIENT_ID"), "response_type": "code",
@@ -150,6 +156,9 @@ def install_social_auth(app, db, session, limit, rate_key):
         await flows.insert_one({"_id": _digest(ticket), "stage": "finish", "origin": origin,
                                 "identity": identity, "challenge": flow["challenge"], "signup": flow["signup"],
                                 "age_confirmed": flow["age_confirmed"], "referral": flow["referral"],
+                                "whatsapp_number": flow.get("whatsapp_number"),
+                                "whatsapp_marketing_opt_in": flow.get("whatsapp_marketing_opt_in", False),
+                                "whatsapp_consent_version": flow.get("whatsapp_consent_version"),
                                 "expires": datetime.now(timezone.utc) + timedelta(minutes=2)})
         return RedirectResponse(origin + "/login#wp_signin=" + ticket, status_code=303)
 

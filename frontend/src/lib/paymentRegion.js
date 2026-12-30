@@ -35,6 +35,19 @@ export function visitorRegion() {
   return visitorRequest;
 }
 
+// Billing preferences and browser language must never determine signup requirements.
+export function useSignupRegion() {
+  const [region, setRegion] = useState({ checking: true, required: false });
+  useEffect(() => {
+    let active = true;
+    visitorRegion().then(({country}) => {
+      if (active) setRegion({ checking: false, required: AFRICAN_COUNTRIES.includes(country) });
+    });
+    return () => { active = false; };
+  }, []);
+  return region;
+}
+
 // Invitations depend only on the edge-detected country, never the editable billing country.
 export function useRegionalTelegram() {
   const [url, setUrl] = useState(null);

@@ -10,7 +10,7 @@ const LABELS = { google: "Continuer avec Google", apple: "Continuer avec Apple" 
 const hex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 const failed = "Connexion interrompue. Réessaie ou utilise ton e-mail.";
 
-export default function SocialSignIn({ signup = false, ageConfirmed = false, referral = "", disabled }) {
+export default function SocialSignIn({ signup = false, ageConfirmed = false, referral = "", disabled, validateContact, whatsappNumber, optIn, onNumberRequired }) {
   const { t } = useLanguage();
   const { saveSession } = useAuth();
   const [providers, setProviders] = useState([]);
@@ -72,17 +72,24 @@ export default function SocialSignIn({ signup = false, ageConfirmed = false, ref
       setError("Confirme que tu as au moins 18 ans.");
       return;
     }
+    if (signup && validateContact && !validateContact()) return;
     setBusy(true);
     try {
       const verifier = hex(crypto.getRandomValues(new Uint8Array(32)));
       const challenge = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
       sessionStorage.setItem(KEY, JSON.stringify({ verifier, search: window.location.search }));
       const { data } = await api.post("/auth/social/" + provider + "/start", {
+        ...(signup ? {whatsapp_number: whatsappNumber || null, whatsapp_marketing_opt_in: Boolean(whatsappNumber && optIn),
+          whatsapp_consent_version: optIn ? "winpulse-whatsapp-2026-12-30" : null} : {}),
         signup, challenge, age_confirmed: ageConfirmed, referral: referral.trim() || null,
       }, { timeout: 10000 });
       window.location.assign(data.url);
-    } catch {
+    } catch (err) {
       setBusy(false);
+      if (signup && err.response?.data?.detail === "Un numéro WhatsApp est obligatoire pour les inscriptions depuis l’Afrique.") {
+        onNumberRequired?.();
+        return;
+      }
       setError(failed);
     }
   }

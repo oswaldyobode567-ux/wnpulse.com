@@ -44,7 +44,7 @@ const COPY = {
     "deleteAnswer": "Envoie ta demande à contact@wnpulse.com ou contacte le support sur Telegram.",
     "deleteLink": "Contacter le support",
     "login": "Comment me connecter sans WhatsApp ?",
-    "loginAnswer": "Utilise ton adresse e-mail et ton mot de passe. Le numéro WhatsApp est facultatif. En cas d’oubli, demande un lien de réinitialisation.",
+    "loginAnswer": "Utilise ton adresse e-mail et ton mot de passe. En cas d’oubli, demande un lien de réinitialisation.",
     "loginLink": "Mot de passe oublié"
   },
   "en": {
@@ -86,7 +86,7 @@ const COPY = {
     "deleteAnswer": "Email contact@wnpulse.com or contact support on Telegram.",
     "deleteLink": "Contact support",
     "login": "How do I sign in without WhatsApp?",
-    "loginAnswer": "Use your email and password. A WhatsApp number is optional. If you forgot your password, request a reset link.",
+    "loginAnswer": "Use your email and password. If you forgot your password, request a reset link.",
     "loginLink": "Forgot password"
   },
   "es": {
@@ -128,7 +128,7 @@ const COPY = {
     "deleteAnswer": "Envía tu solicitud a contact@wnpulse.com o contacta con soporte por Telegram.",
     "deleteLink": "Contactar con soporte",
     "login": "¿Cómo inicio sesión sin WhatsApp?",
-    "loginAnswer": "Usa tu correo y contraseña. El número de WhatsApp es opcional. Si olvidaste tu contraseña, solicita un enlace de recuperación.",
+    "loginAnswer": "Usa tu correo y contraseña. Si olvidaste tu contraseña, solicita un enlace de recuperación.",
     "loginLink": "Olvidé mi contraseña"
   },
   "pt": {
@@ -170,7 +170,7 @@ const COPY = {
     "deleteAnswer": "Envia o pedido para contact@wnpulse.com ou contacta o apoio pelo Telegram.",
     "deleteLink": "Contactar o apoio",
     "login": "Como inicio sessão sem WhatsApp?",
-    "loginAnswer": "Usa o teu e-mail e palavra-passe. O número WhatsApp é opcional. Se esqueceste a palavra-passe, pede uma ligação de recuperação.",
+    "loginAnswer": "Usa o teu e-mail e palavra-passe. Se esqueceste a palavra-passe, pede uma ligação de recuperação.",
     "loginLink": "Esqueci a palavra-passe"
   },
   "de": {
@@ -212,7 +212,7 @@ const COPY = {
     "deleteAnswer": "Schreibe an contact@wnpulse.com oder kontaktiere den Support über Telegram.",
     "deleteLink": "Support kontaktieren",
     "login": "Wie melde ich mich ohne WhatsApp an?",
-    "loginAnswer": "Nutze E-Mail und Passwort. Die WhatsApp-Nummer ist freiwillig. Falls du dein Passwort vergessen hast, fordere einen Link zum Zurücksetzen an.",
+    "loginAnswer": "Nutze E-Mail und Passwort. Falls du dein Passwort vergessen hast, fordere einen Link zum Zurücksetzen an.",
     "loginLink": "Passwort vergessen"
   },
   "ar": {
@@ -254,7 +254,7 @@ const COPY = {
     "deleteAnswer": "أرسل طلبك إلى contact@wnpulse.com أو تواصل مع الدعم عبر تيليغرام.",
     "deleteLink": "التواصل مع الدعم",
     "login": "كيف أسجّل الدخول دون واتساب؟",
-    "loginAnswer": "استخدم بريدك الإلكتروني وكلمة المرور. رقم واتساب اختياري. إذا نسيت كلمة المرور، اطلب رابطًا لإعادة تعيينها.",
+    "loginAnswer": "استخدم بريدك الإلكتروني وكلمة المرور. إذا نسيت كلمة المرور، اطلب رابطًا لإعادة تعيينها.",
     "loginLink": "نسيت كلمة المرور"
   }
 };
