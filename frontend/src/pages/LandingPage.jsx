@@ -1,3 +1,4 @@
+import { winsCopy } from "@/lib/verifiedWins.mjs";
 import TicketGallery from "@/components/tickets/TicketGallery";
 import { ReviewLink, ReviewShowcase } from "@/components/reviews/Reviews";
 import FeedbackSettings from "@/components/FeedbackSettings";
@@ -164,10 +165,7 @@ function readDailyResults(data, date, now = new Date()) {
     throw new Error("Daily results must describe the complete requested day");
   }
   const summary = data.summary;
-  const keys = ["total", "won", "lost", "pending", "void"];
-  if (!summary || keys.some((key) => !Number.isSafeInteger(summary[key]) || summary[key] < 0)
-    || summary.total !== summary.won + summary.lost + summary.pending + summary.void
-    || !Array.isArray(data.winners)) {
+  if (!Number.isSafeInteger(summary?.won) || summary.won < 0 || !Array.isArray(data.winners)) {
     throw new Error("Invalid daily results summary");
   }
   const seen = new Set();
@@ -187,7 +185,7 @@ function readDailyResults(data, date, now = new Date()) {
   if (winners.length > summary.won) throw new Error("Winners exceed the daily summary");
   return {
     date,
-    summary,
+    summary: {won: data.eligible_winners ?? summary.won},
     winners: winners.sort((a, b) => b.pick_odds - a.pick_odds || Date.parse(b.start_time) - Date.parse(a.start_time) || a.id.localeCompare(b.id)).slice(0, 3),
   };
 }
@@ -205,6 +203,7 @@ export default function LandingPage() {
   const motionRoot = useLandingMotion();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const winText = winsCopy[language] || winsCopy.en;
   const [livePicks, setLivePicks] = useState([]);
   const [measure, setMeasure] = useState(journeyChoice);
   const [motionPaused, setMotionPaused] = useState(false);
@@ -363,7 +362,7 @@ export default function LandingPage() {
             <DisplaySettings />
             <Link to="/resultats" className="hidden lg:inline-flex">
               <Button variant="ghost" size="sm" data-testid="public-trackrecord-link">
-                {t("Historique des résultats")}
+                {winText[3]}
               </Button>
             </Link>
 
@@ -457,7 +456,7 @@ export default function LandingPage() {
               </div>
               {telegramUrl && <div className="mt-3 max-lg:order-[-2]"><a href={telegramUrl} target="_blank" rel="noopener noreferrer" onClick={() => trackJourney("telegram")} className="inline-flex min-h-11 max-sm:w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-bold text-sky-700 hover:bg-sky-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500" data-testid="landing-telegram"><Send aria-hidden="true" className="h-4 w-4 shrink-0" />{telegramLabel}</a></div>}
               <div className="mt-4 flex flex-wrap items-center gap-x-5">
-              <Link to="/resultats" className="wp-result-link inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-600" data-testid="hero-results-btn">{t("Consulter l’historique complet")}<ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" /></Link>
+              <Link to="/resultats" className="wp-result-link inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-600" data-testid="hero-results-btn">{winText[3]}<ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" /></Link>
               <ReviewLink />
               </div>
               <div className="wp-enter mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 text-sm text-slate-500 sm:gap-6" style={{ "--wp-delay": "320ms" }}>
@@ -499,12 +498,12 @@ export default function LandingPage() {
         <div className="mx-auto w-full min-w-0 max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex min-w-0 flex-col items-start justify-between gap-5 sm:flex-row sm:items-end">
             <div className="min-w-0">
-              <span className="mb-3 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5 shrink-0" />{t("Historique des pronostics")}</span>
+              <span className="mb-3 inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5 shrink-0" />{winText[0]}</span>
               <h2 id="resultats-hier-title" className="font-heading text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">{t("Les résultats d’hier")}</h2>
               <p className="mt-2 text-sm leading-relaxed text-slate-500">{t("Matchs du {{date}}.", { date: resultsDateLabel })}</p>
               <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">{t("Quelques paris gagnants de la veille, classés par cote décroissante, issus de notre Track Record.")}</p>
             </div>
-            <Link to="/resultats" className="inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50" data-testid="yesterday-all-results-link">{t("Voir tous les résultats")}<ArrowRight className="h-4 w-4 shrink-0 rtl:rotate-180" /></Link>
+            <Link to="/resultats" className="inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50" data-testid="yesterday-all-results-link">{winText[3]}<ArrowRight className="h-4 w-4 shrink-0 rtl:rotate-180" /></Link>
           </div>
 
           <div className="mt-7" aria-live="polite" aria-busy={resultsStatus === "loading"}>
@@ -513,32 +512,18 @@ export default function LandingPage() {
             ) : !dailyResults && resultsStatus === "error" ? (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-6">
                 <p className="font-semibold text-slate-800">{t("Le bilan d’hier n’est pas disponible pour le moment.")}</p>
-                <p className="mt-2 text-sm leading-relaxed text-slate-500">{t("Tu peux consulter l’historique complet des résultats.")}</p>
+                <p className="mt-2 text-sm leading-relaxed text-slate-500">{winText[2]}</p>
                 <button type="button" onClick={() => setResultsReloadKey((value) => value + 1)} className="mt-3 min-h-11 text-sm font-semibold text-orange-700 underline">{t("Réessayer")}</button>
               </div>
             ) : dailyResults && (
               <>
-                <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4" data-testid="yesterday-summary">
-                  {[
-                    { key: "won", label: t("Gagnants"), color: "text-emerald-700" },
-                    { key: "lost", label: t("Perdants"), color: "text-rose-700" },
-                    { key: "pending", label: t("En attente"), color: "text-amber-700" },
-                    { key: "void", label: t("Annulés / remboursés"), color: "text-slate-600" },
-                  ].map(({ key, label, color }) => (
-                    <div key={key} className="min-w-0 rounded-xl border border-neutral-200 bg-neutral-50 p-4">
-                      <dt className="break-words text-xs font-semibold text-slate-500">{label}</dt>
-                      <dd className={`mt-1 font-heading text-3xl font-extrabold ${color}`}>{formatNumber(dailyResults.summary[key])}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <p className="mt-3 text-xs leading-relaxed text-slate-500">{t("Nombre total de pronostics : {{count}}. Les cartes ci-dessous montrent uniquement une sélection des gagnants.", { count: formatNumber(dailyResults.summary.total) })}</p>
-
-                {dailyResults.summary.total === 0 ? (
-                  <p className="mt-5 rounded-xl bg-slate-50 p-5 text-sm text-slate-600">{t("Aucun pronostic publié pour les matchs de cette journée.")}</p>
-                ) : dailyResults.summary.won === 0 ? (
-                  <p className="mt-5 rounded-xl bg-slate-50 p-5 text-sm text-slate-600">{t("Aucun pronostic gagnant confirmé pour cette journée. Le bilan reste visible ci-dessus.")}</p>
-                ) : dailyResults.winners.length === 0 ? (
-                  <p className="mt-5 rounded-xl bg-slate-50 p-5 text-sm text-slate-600">{t("Les détails des pronostics gagnants ne sont pas encore disponibles ici. Consulte l’historique complet.")}</p>
+                <div className="inline-flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-900" data-testid="yesterday-summary">
+                  <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                  <strong className="font-heading text-2xl tabular-nums">{formatNumber(dailyResults.summary.won)}</strong>
+                  <span className="text-sm font-semibold">{winText[0]}</span>
+                </div>
+                {!dailyResults.winners.length ? (
+                  <p className="mt-5 rounded-xl bg-slate-50 p-5 text-sm text-slate-600">{t("Aucun résultat disponible.")}</p>
                 ) : (
                   <div className="mt-6 grid min-w-0 gap-4 md:grid-cols-3">
                     {dailyResults.winners.map((row) => (
@@ -585,7 +570,7 @@ export default function LandingPage() {
             { icon: Brain, title: t("Explications de match"), txt: t("Comprends les sélections à partir des données disponibles, avec une explication locale ou une aide IA lorsqu’elle est configurée."), color: "orange" },
             { icon: BarChart3, title: t("Scoring rigoureux"), txt: t("Consulte les indicateurs disponibles pour comparer les sélections. Un indice n’est pas une garantie de réussite."), color: "rose" },
             { icon: Sparkles, title: t("Combinés par profil"), txt: t("Compare les sélections et les niveaux de risque disponibles. Aucun combiné n’est sans risque."), color: "amber" },
-            { icon: Shield, title: t("Track record transparent"), txt: t("Historique public, ROI, win-rate, cotes moyennes. On assume nos picks gagnants ET perdants."), color: "emerald" },
+            { icon: Shield, title: winText[0], txt: winText[2], color: "emerald" },
             { icon: TrendingUp, title: t("Value bets détectés"), txt: t("Compare les estimations et les cotes proposées. Les estimations restent incertaines."), color: "orange" },
             { icon: Smartphone, title: t("Découverte gratuite"), txt: t("Crée ton compte sans paiement. Consulte ensuite les modalités de l’offre Pro depuis ton espace."), color: "rose" },
           ].map((f, i) => {
@@ -654,7 +639,7 @@ export default function LandingPage() {
                 features: [
                   t("Sélections gratuites disponibles"),
                   extra[20],
-                  t("Track record public"),
+                  winText[0],
                 ],
                 cta: t("Démarrer gratuit"),
                 highlight: false,
@@ -752,7 +737,7 @@ export default function LandingPage() {
             <span className="text-slate-300">·</span>
             <ReviewLink />
             <span className="text-slate-300">·</span>
-            <Link to="/resultats" className="text-slate-600 hover:text-orange-600 font-semibold">{t("Track record")}</Link>
+            <Link to="/resultats" className="text-slate-600 hover:text-orange-600 font-semibold">{winText[0]}</Link>
             <span className="text-slate-300">·</span>
             <Link to="/blog" className="text-slate-600 hover:text-orange-600 font-semibold">{t("Blog")}</Link>
           </div>
@@ -764,4 +749,4 @@ export default function LandingPage() {
   );
 }
 
-const DISCOVERY_PATH_COPY = {"fr": ["Découvre la méthode avant de choisir ton accès", "Des sélections lisibles, des données disponibles et un suivi qui conserve aussi les résultats perdants.", "Explore gratuitement", "Consulte les rencontres à venir et les sélections gratuites réellement disponibles, sans paiement.", "Comprends le choix", "Ouvre une fiche : marché, cote, horaire, données disponibles et points de vigilance. Une estimation ne garantit pas un résultat.", "Retrouve ton suivi", "Enregistre les pronostics qui t’intéressent et consulte leur évolution, gagnants comme perdants.", "Voir les sélections", "Comparer Free et Pro", "Pro donne accès aux sélections et outils réservés. Il ne rend aucun pari certain.", "Créer mon compte gratuit"], "en": ["Explore the method before choosing access", "Clear selections, available data and tracking that also keeps losing results.", "Explore for free", "View upcoming fixtures and genuinely available free selections without payment.", "Understand the choice", "Open a match card: market, odds, kickoff, available data and risks. An estimate never guarantees a result.", "Keep track", "Save selections you care about and follow their progress, including wins and losses.", "View selections", "Compare Free and Pro", "Pro unlocks subscriber selections and tools. It cannot make any bet certain.", "Create my free account"], "es": ["Conoce el método antes de elegir tu acceso", "Selecciones claras, datos disponibles y seguimiento que conserva también las pérdidas.", "Explora gratis", "Consulta próximos partidos y selecciones gratuitas realmente disponibles, sin pagar.", "Comprende la selección", "Abre la ficha: mercado, cuota, hora, datos disponibles y riesgos. Una estimación no garantiza el resultado.", "Guarda tu seguimiento", "Guarda selecciones y consulta su evolución, tanto victorias como derrotas.", "Ver selecciones", "Comparar Free y Pro", "Pro desbloquea selecciones y herramientas reservadas. Ninguna apuesta es segura.", "Crear mi cuenta gratuita"], "pt": ["Conhece o método antes de escolher o acesso", "Seleções claras, dados disponíveis e acompanhamento que também conserva perdas.", "Explora gratuitamente", "Consulta próximos jogos e seleções gratuitas realmente disponíveis, sem pagamento.", "Compreende a escolha", "Abre a ficha: mercado, cota, horário, dados disponíveis e riscos. Uma estimativa não garante o resultado.", "Guarda o acompanhamento", "Guarda seleções e acompanha a evolução, com vitórias e derrotas.", "Ver seleções", "Comparar Free e Pro", "Pro desbloqueia seleções e ferramentas reservadas. Nenhuma aposta é certa.", "Criar conta gratuita"], "de": ["Die Methode vor der Zugangswahl kennenlernen", "Klare Tipps, verfügbare Daten und ein Verlauf, der auch verlorene Tipps bewahrt.", "Kostenlos entdecken", "Kommende Spiele und tatsächlich verfügbare kostenlose Tipps ohne Zahlung ansehen.", "Auswahl verstehen", "Die Spielansicht zeigt Markt, Quote, Beginn, verfügbare Daten und Risiken. Eine Schätzung garantiert kein Ergebnis.", "Tipps verfolgen", "Interessante Tipps speichern und den Verlauf einschließlich Siegen und Niederlagen verfolgen.", "Tipps ansehen", "Free und Pro vergleichen", "Pro bietet reservierte Tipps und Werkzeuge. Keine Wette wird dadurch sicher.", "Kostenloses Konto erstellen"], "ar": ["اكتشف المنهج قبل اختيار الاشتراك", "اختيارات واضحة وبيانات متاحة ومتابعة تحتفظ بالخسائر أيضاً.", "استكشف مجاناً", "شاهد المباريات القادمة والاختيارات المجانية المتاحة فعلياً دون دفع.", "افهم الاختيار", "افتح التفاصيل: السوق والمعامل والموعد والبيانات المتاحة والمخاطر. لا يضمن التقدير أي نتيجة.", "تابع اختياراتك", "احفظ الاختيارات التي تهمك وتابع تطورها، مع النتائج الرابحة والخاسرة.", "شاهد الاختيارات", "قارن Free وPro", "يفتح Pro اختيارات وأدوات للمشتركين. لا يجعل أي رهان مضموناً.", "أنشئ حساباً مجانياً"]};
+const DISCOVERY_PATH_COPY = {"fr": ["Découvre la méthode avant de choisir ton accès", "Des pronostics expliqués, des données de match et des exemples gagnants.", "Explore gratuitement", "Consulte les rencontres à venir et les sélections gratuites réellement disponibles, sans paiement.", "Comprends le choix", "Ouvre une fiche : marché, cote, horaire, données disponibles et points de vigilance. Une estimation ne garantit pas un résultat.", "Retrouve ton suivi", "Enregistre tes pronostics et retrouve les gagnants dans ton suivi.", "Voir les sélections", "Comparer Free et Pro", "Pro donne accès aux sélections et outils réservés. Il ne rend aucun pari certain.", "Créer mon compte gratuit"], "en": ["Explore the method before choosing access", "Explore picks, match data and winning examples.", "Explore for free", "View upcoming fixtures and genuinely available free selections without payment.", "Understand the choice", "Open a match card: market, odds, kickoff, available data and risks. An estimate never guarantees a result.", "Keep track", "Save picks and find the winners in your watchlist.", "View selections", "Compare Free and Pro", "Pro unlocks subscriber selections and tools. It cannot make any bet certain.", "Create my free account"], "es": ["Conoce el método antes de elegir tu acceso", "Explora pronósticos, datos y ejemplos ganadores.", "Explora gratis", "Consulta próximos partidos y selecciones gratuitas realmente disponibles, sin pagar.", "Comprende la selección", "Abre la ficha: mercado, cuota, hora, datos disponibles y riesgos. Una estimación no garantiza el resultado.", "Guarda tu seguimiento", "Guarda tus pronósticos y consulta los aciertos en tu seguimiento.", "Ver selecciones", "Comparar Free y Pro", "Pro desbloquea selecciones y herramientas reservadas. Ninguna apuesta es segura.", "Crear mi cuenta gratuita"], "pt": ["Conhece o método antes de escolher o acesso", "Explora prognósticos, dados e exemplos vencedores.", "Explora gratuitamente", "Consulta próximos jogos e seleções gratuitas realmente disponíveis, sem pagamento.", "Compreende a escolha", "Abre a ficha: mercado, cota, horário, dados disponíveis e riscos. Uma estimativa não garante o resultado.", "Guarda o acompanhamento", "Guarda os teus prognósticos e vê os acertos no acompanhamento.", "Ver seleções", "Comparar Free e Pro", "Pro desbloqueia seleções e ferramentas reservadas. Nenhuma aposta é certa.", "Criar conta gratuita"], "de": ["Die Methode vor der Zugangswahl kennenlernen", "Entdecke Tipps, Spieldaten und gewonnene Beispiele.", "Kostenlos entdecken", "Kommende Spiele und tatsächlich verfügbare kostenlose Tipps ohne Zahlung ansehen.", "Auswahl verstehen", "Die Spielansicht zeigt Markt, Quote, Beginn, verfügbare Daten und Risiken. Eine Schätzung garantiert kein Ergebnis.", "Tipps verfolgen", "Speichere Tipps und sieh dir die Treffer in deiner Liste an.", "Tipps ansehen", "Free und Pro vergleichen", "Pro bietet reservierte Tipps und Werkzeuge. Keine Wette wird dadurch sicher.", "Kostenloses Konto erstellen"], "ar": ["اكتشف المنهج قبل اختيار الاشتراك", "اكتشف التوقعات وبيانات المباريات وأمثلة ناجحة.", "استكشف مجاناً", "شاهد المباريات القادمة والاختيارات المجانية المتاحة فعلياً دون دفع.", "افهم الاختيار", "افتح التفاصيل: السوق والمعامل والموعد والبيانات المتاحة والمخاطر. لا يضمن التقدير أي نتيجة.", "تابع اختياراتك", "احفظ توقعاتك واطّلع على النتائج الناجحة في قائمة المتابعة.", "شاهد الاختيارات", "قارن Free وPro", "يفتح Pro اختيارات وأدوات للمشتركين. لا يجعل أي رهان مضموناً.", "أنشئ حساباً مجانياً"]};

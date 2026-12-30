@@ -86,7 +86,7 @@ export default function Matchday({daily,rows,view,setView,changed,compare,retry,
      <span dir="ltr">{position+1} / {items.length}</span>
      <button type="button" aria-label={w[10]} onClick={()=>step(1)}><ChevronRight size={18}/></button>
    </div>}
-   <div className="md-context"><Link to="/resultats">{w[3]} ↗</Link><p>{past?w[13]:t("Les indices d’analyse ne garantissent aucun résultat.")}</p></div>
+   <div className="md-context"><Link to="/resultats">{(winsCopy[language] || winsCopy.en)[3]} ↗</Link><p>{past?w[13]:t("Les indices d’analyse ne garantissent aucun résultat.")}</p></div>
    <div className="md-offer"><p>{w[6]}</p><button type="button" onClick={compare} data-testid="sample-pro">{w[5]} <ArrowRight size={16}/></button></div>
  </section>;
 }

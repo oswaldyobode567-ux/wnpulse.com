@@ -1,3 +1,4 @@
+import WinningExamples from "@/components/WinningExamples";
 import { ReviewLink } from "@/components/reviews/Reviews";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -142,12 +143,12 @@ export default function ProfilePage() {
     };
   }, [user?.id, subscriptionRevision]);
   useEffect(() => {
-    if (tab !== "results") return;
+    if (tab !== "results" || !user?.is_admin) return;
     let active = true;
     const controller = new AbortController();
     setStatsLoading(true);
     setStatsError("");
-    api.get("/track-record", {
+    api.get("/admin/track-record", {
       params: {
         page: 1,
         per_page: 1,
@@ -172,7 +173,7 @@ export default function ProfilePage() {
       active = false;
       controller.abort();
     };
-  }, [tab, statsRevision]);
+  }, [tab, statsRevision, user?.is_admin]);
   const refreshProfile = async () => {
     if (refreshingProfile) return;
     setRefreshingProfile(true);
@@ -280,6 +281,7 @@ export default function ProfilePage() {
           </TabsContent>
 
           <TabsContent value="results" className="space-y-4">
+            {!user?.is_admin ? <WinningExamples /> : <>
             <Card className="border-blue-200 bg-blue-50 p-4 sm:p-5" data-testid="public-results-explanation">
               <div className="flex items-start gap-3">
                 <Info className="mt-0.5 h-5 w-5 shrink-0 text-blue-600" />
@@ -338,6 +340,7 @@ export default function ProfilePage() {
               <p className="mt-2 text-sm leading-relaxed text-slate-600">{i18n.t("Elles n\xE9cessitent un historique des paris que vous avez r\xE9ellement suivis. Aucun suivi personnel n\u2019est reli\xE9 \xE0 cette page actuellement : elle n\u2019affiche donc pas de taux de r\xE9ussite, de ROI ou de gains attribu\xE9s \xE0 votre compte.")}</p>
               <Link to="/resultats" className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-orange-600 hover:underline">{i18n.t("Consulter le Track Record complet")}<ArrowUpRight className="h-4 w-4" /></Link>
             </Card>
+            </>}
           </TabsContent>
 
           <TabsContent value="account" className="space-y-4">

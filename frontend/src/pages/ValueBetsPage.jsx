@@ -1,3 +1,4 @@
+import { winsCopy } from "@/lib/verifiedWins.mjs";
 import { fanCopy } from "@/lib/fanCopy.mjs";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -317,7 +318,7 @@ export default function ValueBetsPage() {
             <p className="mb-4 text-sm text-slate-700">{i18n.tx(current.message)}</p>
             {i18n.tx(current.sessionExpired ? <Button asChild variant="outline"><Link to="/login">{i18n.t("Se reconnecter")}</Link></Button> : <Button variant="outline" onClick={() => setReloadKey(value => value + 1)}>{i18n.t("R\xE9essayer")}</Button>)}
           </Card> : <>
-            {current.results && <ValueResults report={current.results} i18n={i18n} />}
+            {current.results && <ValueResults report={current.results} i18n={i18n} isAdmin={user?.is_admin} />}
             {current.resultsUnavailable && <p className="mb-4 text-sm text-slate-600" role="status">{i18n.t("Le bilan des Value Bets est temporairement indisponible.")}</p>}
             <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -348,12 +349,14 @@ export default function ValueBetsPage() {
     </AppLayout>;
 }
 
-function ValueResults({ report, i18n }) {
+function ValueResults({ report, i18n, isAdmin }) {
+  const winText = winsCopy[i18n.language] || winsCopy.en;
+  const recent = (report.recent || []).filter(row => isAdmin || row.result === "won");
   const rate = value => value == null ? "—" : i18n.formatNumber(value / 100, { style: "percent", maximumFractionDigits: 1 });
   const labels = { won: "Gagné", lost: "Perdu", void: "Remboursé" };
   return <Card className="mb-6 border-slate-200 bg-white p-5" data-testid="value-bets-results">
     <h2 className="font-heading text-lg font-bold">{i18n.t("Bilan des Value Bets · 30 jours")}</h2>
-    <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+    {isAdmin ? <><dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
       {[["Taux de réussite", rate(report.win_rate)], ["Rendement", rate(report.roi)],
         ["Gagnés", report.won], ["Perdus", report.lost], ["Remboursés", report.void],
         ["En attente", report.pending]].map(([label, value]) => <div key={label} className="rounded-xl bg-slate-50 p-3">
@@ -362,10 +365,11 @@ function ValueResults({ report, i18n }) {
         </div>)}
     </dl>
     <p className="mt-3 text-xs leading-relaxed text-slate-600">{i18n.t("Le taux de réussite utilise les sélections gagnées et perdues. Le rendement est calculé à mise fixe, avec la cote relevée à la détection.")}</p>
-    {report.recent?.length > 0 && <details className="mt-3">
-      <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">{i18n.t("Voir les derniers matchs terminés")}</summary>
+    </> : <p className="mt-3 font-semibold text-emerald-700">{winText[0]} · {i18n.formatNumber(report.won)}</p>}
+    {recent.length > 0 && <details className="mt-3">
+      <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">{isAdmin ? i18n.t("Voir les derniers matchs terminés") : winText[3]}</summary>
       <ul className="divide-y divide-slate-100">
-        {report.recent.map((bet, index) => <li key={index} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
+        {recent.map((bet, index) => <li key={index} className="flex flex-wrap justify-between gap-2 py-3 text-sm">
           <div><p className="font-semibold"><bdi>{bet.home_team} — {bet.away_team}</bdi></p><p className="text-xs text-slate-600"><bdi>{bet.pick}</bdi> · {i18n.formatNumber(bet.pick_odds)}</p></div>
           <span className="font-semibold tabular-nums">{bet.final_score && <bdi>{bet.final_score} · </bdi>}{i18n.t(labels[bet.result] || "Résultat du pari en attente")}</span>
         </li>)}

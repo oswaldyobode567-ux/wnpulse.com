@@ -1,3 +1,4 @@
+import { winsCopy } from "@/lib/verifiedWins.mjs";
 import { CompetitionMark } from "@/components/CompetitionMark";
 import { ReviewInvitation } from "@/components/reviews/Reviews";
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
@@ -1635,7 +1636,7 @@ export function MatchCataloguePage() {
           </div>
         </details>
 
-        <ValidatedSection picks={validated} />
+        {isAdmin && <ValidatedSection picks={validated} />}
 
         {isFree && !picksLoading && pickCounts.locked > 0 && <Card className="flex flex-col gap-4 rounded-2xl border-orange-200 bg-orange-50/60 p-4 sm:flex-row sm:items-center sm:p-5" data-testid="dashboard-upgrade">
           <div className="min-w-0 flex-1"><h2 className="flex items-center gap-2 font-heading text-base font-bold text-slate-900"><Sparkles className="h-4 w-4 shrink-0 text-orange-500" aria-hidden="true" />{t("Plus de sélections avec Pro")}</h2><p className="mt-1 text-sm leading-6 text-slate-600">{t("{{count}} pronostics réservés aux abonnés actuellement.", { count: formatNumber(pickCounts.locked) })}</p><p className="mt-1 text-sm font-semibold text-orange-700">{t("{{price}} / 30 jours", { price: priceLabel })}</p></div>
@@ -1924,7 +1925,8 @@ function ExperienceHome(){
  const featured=upcoming.find(m=>m.prediction?.pick&&!m.prediction.locked);
  const featuredDisplay=featured?.prediction.dashboard_primary || featured?.prediction;
  const featuredCanFollow=featuredDisplay?.market === featured?.prediction.market && featuredDisplay?.pick === featured?.prediction.pick;
- const rows=follows?.follows||[];const active=rows.filter(row=>row.state!=='resolved').sort((a,b)=>new Date(a.commence_time)-new Date(b.commence_time)).slice(0,4);const resolved=rows.filter(row=>row.state==='resolved').slice(0,4);
+ const rows=follows?.follows||[];const active=rows.filter(row=>row.state!=='resolved').sort((a,b)=>new Date(a.commence_time)-new Date(b.commence_time)).slice(0,4);const resolved=rows.filter(row=>row.state==='resolved' && (user?.is_admin || row.result==='won')).slice(0,4);
+ const winText=winsCopy[i18n.language] || winsCopy.en;
  const counts=getAvailablePickCounts(matches);const paid=experiencePaid(user);
  return <div className="wp-home mx-auto min-w-0 max-w-7xl px-4 py-6 sm:px-6 sm:py-8" data-testid="experience-home">
    <section className="wp-home-hero"><StadiumBackdrop/><div className="wp-hero-shade" aria-hidden="true"/><div className="wp-hero-content"><p className="wp-eyebrow">WinPulse / {i18n.formatDate(new Date(now),{day:'numeric',month:'long'})}</p><h1>{w.hello}</h1><p className="wp-hero-intro">{w.homeIntro}</p><div className="wp-hero-links"><Link to="/app/aujourdhui" className="wp-primary-button">{w.allMatches}<ArrowRight className="h-4 w-4 rtl:rotate-180"/></Link><Link to="/app/suivi" className="wp-quiet-button">{w.follow}<Bookmark className="h-4 w-4"/></Link></div></div>
@@ -1940,7 +1942,7 @@ function ExperienceHome(){
      <div className="grid gap-4 sm:grid-cols-2"><ExperienceTool to="/app/combines" title={w.combos} text={w.comboIntro} icon={Layers}/><ExperienceTool to="/app/montante" title={w.montante} text={w.montanteText} icon={TrendingUp}/><ExperienceTool to="/app/value-bets" title={w.value} text={w.valueText} icon={Activity}/><ExperienceTool to="/app/live" title={w.live} text={w.liveText} icon={Radio}/></div>
    </div><aside className="wp-home-rail" aria-label={w.follow}>
      <section className="wp-rail-section"><HomeSectionTitle title={w.next} to="/app/suivi"/><div className="mt-4">{follows?.failed?<p className="rounded-xl bg-amber-50 p-4 text-sm">{w.error}</p>:active.length?<HomeFollowRows rows={active}/>:<div className="wp-empty-state"><Bookmark className="h-6 w-6" aria-hidden="true"/><p>{w.emptyFollow}</p><Link to="/app/aujourdhui">{w.allMatches} →</Link></div>}</div></section>
-     <section className="wp-rail-section"><HomeSectionTitle title={w.lastResults} to="/app/suivi"/><div className="mt-4">{resolved.length?<HomeFollowRows rows={resolved}/>:<p className="text-sm leading-6 text-slate-500">{w.noResults}</p>}</div></section>
+     <section className="wp-rail-section"><HomeSectionTitle title={user?.is_admin ? w.lastResults : winText[0]} to="/app/suivi"/><div className="mt-4">{resolved.length?<HomeFollowRows rows={resolved}/>:<p className="text-sm leading-6 text-slate-500">{user?.is_admin ? w.noResults : i18n.t("Aucun résultat disponible.")}</p>}</div></section>
      <PreferenceEditor matches={matches}/>
      {!paid&&<section className="wp-pro-offer"><span className="wp-pro-chip">WinPulse Pro</span><h2>{w.proTitle}</h2><p>{w.proIntro}</p><Link to="/app/abonnement" className="wp-primary-button">{w.upgrade}<ArrowRight className="h-4 w-4"/></Link></section>}
    </aside></div><p className="mt-8 text-xs leading-6 text-slate-500">{w.note}</p>

@@ -1,3 +1,4 @@
+import { winsCopy } from "@/lib/verifiedWins.mjs";
 import { feedback } from "@/lib/feedback";
 import { newComboWin } from "@/lib/feedbackEvents.mjs";
 import { fanCopy } from "@/lib/fanCopy.mjs";
@@ -267,6 +268,8 @@ export default function MontantePage() {
   }, [restartAt, load]);
 
   const history = useMemo(() => list(data?.history), [data]);
+  const shownHistory = isAdmin ? history : history.filter(row => row.status === "WIN");
+  const winText = winsCopy[i18n.language] || winsCopy.en;
   const picks = premium ? list(data?.current_picks) : [];
   const count = Math.max(0, Math.floor(numeric(data?.current_pick_count) ?? picks.length));
   const total = Math.min(15, Math.max(1, Math.floor(numeric(data?.days) ?? 10)));
@@ -327,9 +330,9 @@ export default function MontantePage() {
                   v3: i18n.tx(total)
                 })}</h2></div><span className="font-mono text-xl font-bold text-slate-800">{i18n.tx(format(i18n, progress))} %</span></div><div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-gradient-to-r from-orange-500 to-rose-500" style={{
               width: `${progress}%`
-            }} /></div><div className="mt-5 flex gap-2 overflow-x-auto pb-2">{i18n.tx(Array.from({
+            }} /></div>{isAdmin && <><div className="mt-5 flex gap-2 overflow-x-auto pb-2">{i18n.tx(Array.from({
               length: total
-            }, (_, i) => <StageDot key={i} stage={i + 1} status={stageStatus(history, i + 1, stage, data.status)} />))}</div><p className="mt-2 text-[10px] text-slate-400">{i18n.t("Une \xE9tape annul\xE9e n\u2019est pas une victoire. Les jours sans s\xE9lection ne font pas avancer le parcours.")}</p></Card>
+            }, (_, i) => <StageDot key={i} stage={i + 1} status={stageStatus(history, i + 1, stage, data.status)} />))}</div><p className="mt-2 text-[10px] text-slate-400">{i18n.t("Une \xE9tape annul\xE9e n\u2019est pas une victoire. Les jours sans s\xE9lection ne font pas avancer le parcours.")}</p></>}</Card>
         <MontanteCapitalPanel data={data} premium={premium} />
         <section><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h2 className="flex items-center gap-2 font-heading text-xl font-bold text-slate-900"><Sparkles className="h-5 w-5 text-orange-600" />{i18n.rich("S\xE9lections \xB7 \xC9tape {{v0}}", {
                 v0: i18n.tx(stage)
@@ -344,7 +347,7 @@ export default function MontantePage() {
                 v0: <strong>{i18n.tx(format(i18n, estimate))} %</strong>
               })}</p><p className="mt-2 text-xs leading-relaxed text-slate-500">{i18n.t("Ce chiffre multiplie deux estimations du moteur. Il ne constitue pas un taux de r\xE9ussite constat\xE9. Des \xE9v\xE9nements distincts peuvent encore \xEAtre corr\xE9l\xE9s.")}</p></details>)}
         </section>
-        <Card className="overflow-hidden rounded-2xl border-neutral-200"><div className="border-b border-neutral-100 p-5"><h2 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Historique de la s\xE9rie")}</h2><p className="mt-1 text-xs text-slate-500">{i18n.t("Les victoires, pertes et annulations restent visibles.")}</p></div>{i18n.tx(!history.length ? <p className="p-7 text-center text-sm text-slate-400">{i18n.t("Aucune \xE9tape r\xE9gl\xE9e pour le moment.")}</p> : <div className="divide-y divide-neutral-100">{i18n.tx([...history].reverse().map((row, i) => <details key={`${row.day}-${row.settled_at || i}`} className="p-4 sm:px-5"><summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2"><span className="text-sm font-bold text-slate-800">{i18n.rich("\xC9tape {{v0}}", {
+        <Card className="overflow-hidden rounded-2xl border-neutral-200"><div className="border-b border-neutral-100 p-5"><h2 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Historique de la s\xE9rie")}</h2><p className="mt-1 text-xs text-slate-500">{isAdmin ? i18n.t("Les victoires, pertes et annulations restent visibles.") : winText[0]}</p></div>{i18n.tx(!shownHistory.length ? <p className="p-7 text-center text-sm text-slate-400">{i18n.t("Aucune \xE9tape r\xE9gl\xE9e pour le moment.")}</p> : <div className="divide-y divide-neutral-100">{i18n.tx([...shownHistory].reverse().map((row, i) => <details key={`${row.day}-${row.settled_at || i}`} className="p-4 sm:px-5"><summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2"><span className="text-sm font-bold text-slate-800">{i18n.rich("\xC9tape {{v0}}", {
                     v0: i18n.tx(row.day)
                   })}</span><div className="flex items-center gap-3"><span className="text-[10px] text-slate-400">{i18n.tx(dateLabel(i18n, row.settled_at))}</span><ResultBadge status={row.status} /></div></summary><div className="mt-3 space-y-2"><MontanteCapitalStep row={row} />{i18n.tx(premium ? list(row.picks).map((pick, n) => <p key={n} className="rounded-lg bg-slate-50 p-3 text-xs leading-relaxed text-slate-600">{i18n.rich("{{v0}}{{v1}}{{v2}} \xB7 cote {{v3}}", {
                     v0: <strong>{i18n.rich("{{v0}} vs {{v1}}", {
@@ -361,7 +364,7 @@ export default function MontantePage() {
       <section className="rounded-2xl border border-slate-200 bg-white p-5" data-testid="montante-personal-pause"><h2 className="text-base font-bold text-slate-900">{experienceWords.follow}</h2><p className="mt-2 text-sm leading-6 text-slate-500">{experienceWords.pauseHint}</p>{experience.preferences.montante_paused&&<p className="mt-3 font-semibold text-amber-800">{experienceWords.paused}</p>}<button type="button" disabled={experience.busy||experience.loading||experience.failed} onClick={()=>experience.save({montante_paused:!experience.preferences.montante_paused})} className="mt-4 min-h-11 rounded-xl border border-orange-200 bg-orange-50 px-4 text-sm font-bold text-orange-800 disabled:opacity-50">{experience.preferences.montante_paused?experienceWords.resume:experienceWords.pause}</button>{experience.failed&&<p role="alert" className="mt-2 text-sm text-rose-700">{experienceWords.error}<button type="button" onClick={experience.retry} className="ms-3 min-h-11 px-3 font-bold">↻</button></p>}</section>
       {isAdmin && <EligibleMatches />}
       {isAdmin && <MontanteSelectionReport />}
-      <MontanteArchives key={authKey} revision={`${data?.id}-${data?.status}-${data?.current_day}`} />
+      {isAdmin && <MontanteArchives key={authKey} revision={`${data?.id}-${data?.status}-${data?.current_day}`} />}
       {isAdmin && <details className="rounded-2xl border border-orange-100 bg-orange-50/50 p-4"><summary className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700"><Info className="h-4 w-4 text-orange-600" />{i18n.t("Ce que la s\xE9lection permet de comprendre")}</summary><div className="mt-3 space-y-2 text-xs leading-relaxed text-slate-500"><p>{capitalWords.policy}</p><p>{i18n.t("Les deux matchs doivent \xEAtre distincts, avec des \xE9quipes diff\xE9rentes, des march\xE9s complets et des cotes r\xE9centes. Cette v\xE9rification ne supprime pas l\u2019incertitude sportive.")}</p><p>{i18n.t("Les probabilit\xE9s viennent du moteur existant, souvent du consensus des cotes. L\u2019efficacit\xE9 de ce nouveau filtrage devra \xEAtre mesur\xE9e sur des r\xE9sultats futurs, pas uniquement sur les gagnants d\xE9j\xE0 connus.")}</p><p>{i18n.t("Une seule s\xE9lection perdante arr\xEAte la s\xE9rie. Aucun pari ni aucune montante ne garantit un r\xE9sultat.")}</p></div></details>}
     </div>
   </AppLayout>;

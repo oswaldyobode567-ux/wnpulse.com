@@ -13,7 +13,7 @@ class MatchJournalCache:
         self.storage = storage
         self.policy = policy
         self.max_age = max_age
-        self.key = "public_results:" + policy
+        self.key = "winning_results:" + policy
         self.page = self.snapshot = None
         self.expires = 0
         self.ready = asyncio.Event()

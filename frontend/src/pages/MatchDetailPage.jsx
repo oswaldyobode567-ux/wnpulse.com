@@ -245,10 +245,12 @@ export default function MatchDetailPage() {
   }
   const p = data.prediction || {};
   const locked = Boolean(p.locked);
-  const hasSelection = !locked && Boolean(p.pick);
+  const settledForMember = !isAdmin && Boolean(data.is_finished || data.completed || p.is_finished || ["won", "lost", "void"].includes(p.status));
+  const showPick = !settledForMember || p.won === true || p.status === "won";
+  const hasSelection = showPick && !locked && Boolean(p.pick);
   const story=matchStory(insights,data,i18n.language);
   const win=marketWinProbability(p);
-  const showMarketBoard = (hasSelection || (p.study_only && !locked)) && (isAdmin || p.priced_analysis?.length>0 || p.multi_market?.probabilities?.length>0 ||
+  const showMarketBoard = !settledForMember && (hasSelection || (p.study_only && !locked)) && (isAdmin || p.priced_analysis?.length>0 || p.multi_market?.probabilities?.length>0 ||
     p.multi_market?.choices?.length>0 || p.recommendations?.length>0);
   const assisted=["gemini","anthropic","openai"].includes(analysis?.source);
   const model = p.multi_market;
@@ -313,7 +315,7 @@ export default function MatchDetailPage() {
         {beforeKickoff && !locked && p.line_comparison && <LineComparison report={p.line_comparison} i18n={i18n}/>}
         <div className="wp-detail-grid"><aside className="wp-detail-pick scroll-mt-24" id="match-prediction">
 
-        {hasSelection && !pendingOdds && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary" data-overview-mode={overview.mode}>
+        {!settledForMember && hasSelection && !pendingOdds && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary" data-overview-mode={overview.mode}>
       {isAdmin && <ModelPrices match={data} language={i18n.language}/>}
           <h2 className="mb-3 text-sm font-extrabold text-slate-700">{fan.picks}</h2>
           {overview.mode !== "current" && <p className="mb-3 text-xs text-slate-600">{preview.length ? overviewCopy[2] : overviewCopy[3]}</p>}
@@ -325,7 +327,7 @@ export default function MatchDetailPage() {
           </div>)}
         </Card>}
         {/* Prediction summary */}
-        {i18n.tx(!p.pick && !p.locked ? <Card className="mb-6 p-5 text-sm text-slate-600" data-testid="prediction-unavailable">
+        {showPick && i18n.tx(!p.pick && !p.locked ? <Card className="mb-6 p-5 text-sm text-slate-600" data-testid="prediction-unavailable">
           <MatchOutlook match={data} language={i18n.language} detail/>
           {pendingOdds ? <>
             <h2 className="font-bold text-slate-900">{pendingOdds[0]}</h2>

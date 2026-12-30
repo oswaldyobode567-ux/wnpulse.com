@@ -39,7 +39,7 @@ class Journal(unittest.IsolatedAsyncioTestCase):
                          TRACK_RECORD_STAKE_XOF=100, TRACK_RECORD_BASE_BANKROLL=10000)
         subset("server.py", {"_parse_iso","_normalize_sport","_evaluate_pick_result","_official_event_key",
               "_ranked_match_outcome","_match_winner","_match_view_rows","get_track_record_public",
-              "_track_read_optional", "_journal_metadata", "_prepare_match_journal", "track_record_endpoint"}, cls.scope)
+              "_track_read_optional", "_journal_metadata", "_prepare_match_journal", "track_record_endpoint", "winning_journal"}, cls.scope)
 
     def setUp(self):
         self.reg = Registry()
@@ -137,9 +137,10 @@ class Journal(unittest.IsolatedAsyncioTestCase):
         cache = MatchJournalCache(self.ctx["_prepare_match_journal"], storage, self.ctx["_MATCH_POLICY"])
         self.ctx["_match_journal"] = cache
         route = self.ctx["track_record_endpoint"]
-        pages = await asyncio.gather(*(route(result_mode="match") for _ in range(20)))
+        pages = await asyncio.gather(*(route(result_mode="match", journal_status="won") for _ in range(20)))
         self.assertTrue(all(x is pages[0] for x in pages))
-        self.assertEqual(len(pages[0]["results"]), 20)
+        self.assertEqual(len(pages[0]["results"]), 12)
+        self.assertEqual(len((await route(result_mode="match"))["results"]), 20)
         page2 = await route(result_mode="match", page=2)
         self.assertEqual(len(page2["results"]), 5)
         filtered = await route(result_mode="match", q="Gamma", journal_status="lost")
@@ -149,6 +150,30 @@ class Journal(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.reg.reads, 1)
         cache.worker.cancel()
         await asyncio.gather(cache.worker, return_exceptions=True)
+
+    async def test_winners_only_projection_before_pagination_does_not_change_admin_history(self):
+        for i in range(45):
+            self.add(i % 2, home_team="Alpha" if i % 2 else "Gamma")
+        storage = types.SimpleNamespace(find_one=AsyncMock(return_value=None), update_one=AsyncMock())
+        cache = MatchJournalCache(self.ctx["_prepare_match_journal"], storage, self.ctx["_MATCH_POLICY"])
+        self.ctx["_match_journal"] = cache
+        public = self.ctx["winning_journal"]
+        try:
+            first = await public(result_mode="match")
+            second = await public(result_mode="match", page=2)
+            self.assertEqual((len(first["results"]), len(second["results"])), (20, 2))
+            self.assertEqual(first["stats"], {"wins": 22})
+            self.assertNotIn("sync", first)
+            self.assertTrue(all(row["status"] == "won" and "match_outcome" not in row
+                                for row in first["results"] + second["results"]))
+            self.assertEqual((await public(result_mode="match", q="Gamma"))["total_results"], 0)
+            self.assertEqual((await public(result_mode="official"))["results"], [])
+            admin = await self.ctx["track_record_endpoint"](result_mode="match", journal_status="lost")
+            self.assertEqual((admin["total_results"], admin["stats"]["losses"]), (23, 23))
+            self.assertEqual((await public(result_mode="match"))["stats"], {"wins": 22})
+        finally:
+            cache.worker.cancel()
+            await asyncio.gather(cache.worker, return_exceptions=True)
 
     async def test_restart_expiry_and_partial_refresh(self):
         self.add(1)

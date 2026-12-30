@@ -34,7 +34,7 @@ export default function ForecastAudit({revision}) {
     let timer;
     const load = async (attempt=0)=>{
       try {
-        const {data} = await api.get("/track-record/analytics",{params:{days,sport},timeout:21000,signal:controller.signal,publicJournal:true});
+        const {data} = await api.get("/track-record/analytics",{params:{days,sport},timeout:21000,signal:controller.signal});
         if (!controller.signal.aborted) setData(data.audit ? data : null);
       } catch(error) {
         if (controller.signal.aborted) return;

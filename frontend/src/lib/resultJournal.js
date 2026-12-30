@@ -1,7 +1,7 @@
 import api from "./api";
 
 import { firstJournalKey } from "./journalKey.mjs";
-const storageKey = "wnpulse:public-match-results:v1";
+const storageKey = "wnpulse:public-winners:v2";
 let initialRequest;
 
 export function readFirstPage() {
@@ -40,7 +40,9 @@ export function warmJournal() {
   });
 }
 
-export function loadJournal(key, signal) {
+export function loadJournal(key, signal, isAdmin) {
+  // Admin responses must never be reused by the public prefetch or browser cache.
+  if (isAdmin) return api.get(`/admin/track-record?${key}`, { signal, timeout: 18000 });
   if (key === firstJournalKey && initialRequest) {
     const pending = initialRequest;
     initialRequest = null;

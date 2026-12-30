@@ -14211,7 +14211,7 @@ def _value_confirmed_result(row, source):
     return {**score, "result": result} if result in ("won", "lost", "void") else score
 
 
-async def _value_result_report():
+async def _value_result_report(*, winners_only=False):
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(days=30)).isoformat()
     past = now.isoformat()
@@ -14230,10 +14230,13 @@ async def _value_result_report():
     decisions = won + lost
     settled = decisions + void
     rows = await archive.find(
-        {"commence_time": {"$gte": cutoff, "$lte": past}, "state": {"$in": ["finished", "cancelled"]}},
+        {"commence_time": {"$gte": cutoff, "$lte": past}, "state": {"$in": ["finished", "cancelled"]},
+         **({"result": "won"} if winners_only else {})},
         {"_id": 0, "home_team": 1, "away_team": 1, "pick": 1, "pick_odds": 1, "result": 1,
          "final_score": 1, "commence_time": 1},
     ).sort("commence_time", -1).limit(25).to_list(length=25)
+    if winners_only:
+        return {"days": 30, "won": won, "recent": rows}
     return {"days": 30, "won": won, "lost": lost, "void": void,
             "pending": sum(counts.values()) - settled,
             "win_rate": round(won / decisions * 100, 1) if decisions else None,
@@ -14428,9 +14431,9 @@ async def get_value_bets(payload: dict = Depends(get_current_user_payload)):
 
 @app.get("/api/value-bets/results")
 async def get_value_bet_results(payload: dict = Depends(get_current_user_payload)):
-    await _require_paid_access(payload)
+    user = await _require_paid_access(payload)
     try:
-        return await asyncio.wait_for(_value_result_report(), timeout=5)
+        return await asyncio.wait_for(_value_result_report(winners_only=not user.get("is_admin")), timeout=5)
     except Exception as exc:
         logging.getLogger("winpulse.value").warning("Value results unavailable (%s)", type(exc).__name__)
         raise HTTPException(503, "Bilan temporairement indisponible") from exc
@@ -14757,6 +14760,7 @@ async def get_track_record_highlights(date: Optional[str] = None, time_zone: str
     # Time zones sharing the same UTC boundaries can reuse the same summary.
     result = await _highlight_reads.get((start, end), 60, load)
     return {**result, "time_zone": zone.key, "date": selected.isoformat(),
+            "summary": {"won": result["eligible_winners"]},
             "winners": result["winners"][:max(1, min(limit, 3))]}
 
 
@@ -14888,7 +14892,12 @@ async def _period_rows(days, cutoff, now):
         raise HTTPException(503, "Bilan en cours de chargement.", headers={"Retry-After": "5"}) from exc
 
 
-@app.get("/api/track-record/analytics")
+async def _journal_admin(response: Response, payload: dict = Depends(get_current_user_payload)):
+    response.headers["Cache-Control"] = "private, no-store"
+    await _require_admin(payload)
+
+
+@app.get("/api/track-record/analytics", dependencies=[Depends(_journal_admin)])
 async def track_record_analytics(days: int = 30, sport: str = "all"):
     """Resolved official history, grouped without truncating to the current page."""
     if days not in (7, 30, 90):
@@ -15183,7 +15192,7 @@ async def _prepare_match_journal():
         except Exception as exc:
             logging.getLogger("winpulse.results").warning("Journal badge preparation deferred (%s)", type(exc).__name__)
     prepared = (archived, official, projected, metadata, partial)
-    page = await get_track_record_public(result_mode="match", prepared=prepared, warming=True)
+    page = await get_track_record_public(result_mode="match", journal_status="won", prepared=prepared, warming=True)
     return prepared, page
 
 
@@ -15191,6 +15200,20 @@ _match_journal = MatchJournalCache(_prepare_match_journal, db.system_meta, _MATC
 
 
 @app.get("/api/track-record")
+async def winning_journal(page: int = 1, per_page: int = 20, sport: str = "all",
+                          label: str = "all", q: str = "", result_mode: str = "official"):
+    # Always filter before pagination. Never derive performance metrics from a selection of wins.
+    data = await track_record_endpoint(page, per_page, sport, label, "won", q, result_mode)
+    public = {key: data[key] for key in ("page", "per_page", "total_pages", "total_results",
+              "selected_sport", "selected_label", "track_policy", "history_scope")}
+    public["journal_status"] = "won"
+    public["stats"] = {"wins": data["total_results"]}
+    public["results"] = [{k: v for k, v in row.items() if k != "match_outcome"}
+                         for row in data["results"] if row["status"] == "won"]
+    return public
+
+
+@app.get("/api/admin/track-record", dependencies=[Depends(_journal_admin)])
 async def track_record_endpoint(
     page: int = 1,
     per_page: int = 20,
@@ -15203,7 +15226,7 @@ async def track_record_endpoint(
     args = (page, per_page, sport, label, journal_status, q, result_mode)
     if result_mode != "match":
         return await get_track_record_public(*args)
-    default = args == (1, 20, "all", "all", "all", "", "match")
+    default = args == (1, 20, "all", "all", "won", "", "match")
     try:
         cached = await _match_journal.read(default)
     except asyncio.TimeoutError:
@@ -17173,10 +17196,13 @@ async def get_result_notifications(payload: dict = Depends(get_current_user_payl
     user = await _notification_user(payload)
     uid = user["id"]
     await _sync_user_result_notifications(uid)
-    items = await db.result_notifications.find({"user_id": uid}).sort([("read_at", 1), ("confirmed_at", -1)]).to_list(length=50)
-    unread = await db.result_notifications.count_documents({"user_id": uid, "read_at": None})
+    visible = {"user_id": uid}
+    if not user.get("is_admin"):
+        visible["result"] = "won"
+    items = await db.result_notifications.find(visible).sort([("read_at", 1), ("confirmed_at", -1)]).to_list(length=50)
+    unread = await db.result_notifications.count_documents({**visible, "read_at": None})
     pending = await db.followed_predictions.find({"user_id": uid, "state": "following"}).to_list(length=200)
-    recent = await db.followed_predictions.find({"user_id": uid, "state": "resolved"}).sort("followed_at", -1).to_list(length=50)
+    recent = await db.followed_predictions.find({**visible, "state": "resolved"}).sort("followed_at", -1).to_list(length=50)
     current_by_id = {}; current_matches = {}
     try:
         snapshot = await asyncio.wait_for(_get_prediction_snapshot(), timeout=3)
@@ -17211,11 +17237,12 @@ async def get_result_notifications(payload: dict = Depends(get_current_user_payl
 
 @app.post("/api/notifications/follows/clear-resolved")
 async def clear_resolved_follows(payload: dict = Depends(get_current_user_payload)):
-    """Retirer tous les suivis confirmés de ce compte uniquement."""
+    """Only clear the outcomes visible to this account."""
     user = await _notification_user(payload)
-    deleted = await db.followed_predictions.delete_many({
-        "user_id": user["id"], "state": "resolved",
-    })
+    query = {"user_id": user["id"], "state": "resolved"}
+    if not user.get("is_admin"):
+        query["result"] = "won"
+    deleted = await db.followed_predictions.delete_many(query)
     return {"ok": True, "removed_count": deleted.deleted_count}
 
 

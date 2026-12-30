@@ -1,3 +1,4 @@
+import { winsCopy } from "@/lib/verifiedWins.mjs";
 import FeedbackSettings from "@/components/FeedbackSettings";
 import { feedback } from "@/lib/feedback";
 import { createWinTracker } from "@/lib/feedbackEvents.mjs";
@@ -984,8 +985,10 @@ function ResultNotificationsProvider({ children }) {
       });
       if (mounted.current && uidRef.current === uid && !controller.signal.aborted) {
         const value = response.data || {};
-        if (winTracker.current?.(value.items)) feedback("win");
-        setData({ owner: uid, items: Array.isArray(value.items) ? value.items : [], follows: Array.isArray(value.follows) ? value.follows : [], unread_count: Math.max(0, Number(value.unread_count) || 0) });
+        const items = (Array.isArray(value.items) ? value.items : []).filter(row => user?.is_admin || row.result === "won");
+        const follows = (Array.isArray(value.follows) ? value.follows : []).filter(row => user?.is_admin || row.state === "following" || row.result === "won");
+        if (winTracker.current?.(items)) feedback("win");
+        setData({ owner: uid, items, follows, unread_count: Math.max(0, Number(value.unread_count) || 0) });
         setFailed(false);
         setLastUpdated(new Date().toISOString());
         return true;
@@ -1000,7 +1003,7 @@ function ResultNotificationsProvider({ children }) {
         if (mounted.current && uidRef.current === uid) setLoading(false);
       }
     }
-  }, [uid]);
+  }, [uid, user?.is_admin]);
   useEffect(() => {
     mounted.current = true;
     winTracker.current = createWinTracker();
@@ -1086,6 +1089,7 @@ function ResultNotificationBell() {
 }
 
 function ResultNotificationsDialog() {
+  const { user } = useAuth();
   const state = useContext(ResultNotificationsContext);
   const { t, bet, formatDate, formatNumber, direction, language } = useNotificationLanguage();
   const navigate = useNavigate();
@@ -1097,6 +1101,7 @@ function ResultNotificationsDialog() {
     if (state.open && element && !element.open) element.showModal();
     if (!state.open && element?.open) element.close();
   }, [state.open]);
+  const winText = winsCopy[language] || winsCopy.en;
   const unread = state.items.filter(item => !item.read_at).map(item => item.id);
   const following = state.follows.filter(row => row.state === "following");
   const date = value => value && Number.isFinite(new Date(value).getTime()) ? formatDate(value, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
@@ -1104,7 +1109,7 @@ function ResultNotificationsDialog() {
     <div className="flex max-h-[85dvh] flex-col">
       <header className="flex items-start gap-3 border-b border-orange-100 bg-orange-50/70 p-5">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-orange-500 text-white"><Bell className="h-5 w-5" aria-hidden="true" /></span>
-        <div className="min-w-0 flex-1"><h2 id={titleId} className="font-heading text-xl font-extrabold">{t("Tes notifications")}</h2><p className="mt-1 text-sm leading-6 text-slate-600">{t("Les résultats confirmés des pronostics que tu suis.")}</p></div>
+        <div className="min-w-0 flex-1"><h2 id={titleId} className="font-heading text-xl font-extrabold">{t("Tes notifications")}</h2><p className="mt-1 text-sm leading-6 text-slate-600">{user?.is_admin ? t("Les résultats confirmés des pronostics que tu suis.") : winText[0]}</p></div>
         <button type="button" onClick={() => state.setOpen(false)} aria-label={t("Fermer")} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-slate-500 hover:bg-orange-100"><X className="h-5 w-5" aria-hidden="true" /></button>
       </header>
       <nav className="flex flex-wrap gap-2 border-b border-slate-100 px-4 py-3" aria-label={t("Contenu des notifications")}>
@@ -1134,7 +1139,7 @@ function ResultNotificationsDialog() {
         </div>}
         <Link to="/app/suivi" onClick={() => state.setOpen(false)} className="mt-3 inline-flex min-h-11 items-center font-bold text-orange-700">{t("Pronostics suivis")} →</Link>
       </div>
-      <p className="border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs leading-5 text-slate-500">{t("Mise à jour lorsque le site est ouvert. Gagnés, perdus et remboursés sont tous signalés.")}</p>
+      <p className="border-t border-slate-100 bg-slate-50 px-5 py-3 text-xs leading-5 text-slate-500">{user?.is_admin ? t("Mise à jour lorsque le site est ouvert. Gagnés, perdus et remboursés sont tous signalés.") : winText[2]}</p>
     </div>
   </dialog>;
 }
@@ -1154,9 +1159,11 @@ const FOLLOW_PAGE_TEXT = {
  ar:["توقعاتي المتابَعة","اختياراتك ونتائجها المؤكدة في مكان واحد.","المعامل الأصلي","البداية","قيد الانتظار","فائز","خاسر","مسترد","تبدأ خلال 30 دقيقة","تغير المعامل","المعامل الأصلي","المعامل الحالي","التحديث عند فتح الموقع. قد تتغير المعاملات.","لا توجد اختيارات متابَعة بعد.","استعرض التوقعات","حتى 200 متابعة نشطة و50 متابعة حديثة.","تحديث","غير متاح","إيقاف المتابعة","الاختيار","السوق","الإشعارات غير متاحة. حاول مجدداً.","جارٍ التحديث…","آخر تحديث","إزالة المباريات المنتهية","جارٍ الإزالة…","تمت إزالة المباريات المنتهية من المتابعة.","ستُزال المتابعات ذات النتائج المؤكدة فقط. تبقى إشعارات النتائج متاحة."]
 };
 function FollowedPicksContent() {
+  const { user } = useAuth();
   const state = useContext(ResultNotificationsContext);
   const { language, locale, direction, bet, formatDate, t } = usePageLanguage();
   const w = FOLLOW_PAGE_TEXT[language] || FOLLOW_PAGE_TEXT.fr;
+  const winText = winsCopy[language] || winsCopy.en;
   const rows = Array.isArray(state?.follows) ? state.follows : [];
   const [filter, setFilter] = useState("all");
   const resolvedCount = rows.filter(row => row.state === "resolved").length;
@@ -1172,7 +1179,7 @@ function FollowedPicksContent() {
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-slate-500">{w[15]}</p><button type="button" data-testid="follow-refresh" disabled={Boolean(state?.loading)} aria-busy={Boolean(state?.loading)} onClick={()=>state?.refresh(true)} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 px-4 text-sm font-bold text-orange-700 disabled:opacity-60">{state?.loading && <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}{state?.loading ? w[22] : w[16]}</button></div>
     <nav className="mb-4 flex flex-wrap items-center gap-2" aria-label={t("Filtrer le suivi")}>
       {[["all", "Tout", rows.length], ["active", "À suivre", rows.length - resolvedCount], ["resolved", "Résultats confirmés", resolvedCount]].map(([key, label, count]) =>
-        <button type="button" key={key} aria-pressed={filter === key} onClick={() => setFilter(key)} className={cn("min-h-11 rounded-full border px-4 text-sm font-semibold", filter === key ? "border-orange-500 text-orange-700" : "border-slate-200 text-slate-600")}>{t(label)} · {count}</button>)}
+        <button type="button" key={key} aria-pressed={filter === key} onClick={() => setFilter(key)} className={cn("min-h-11 rounded-full border px-4 text-sm font-semibold", filter === key ? "border-orange-500 text-orange-700" : "border-slate-200 text-slate-600")}>{key === "resolved" && !user?.is_admin ? winText[0] : t(label)} · {count}</button>)}
       <Link to="/app/aujourdhui" className="inline-flex min-h-11 items-center px-2 text-sm font-bold text-orange-700">{t("Voir les sélections")} →</Link>
     </nav>
     {resolvedCount > 0 && <section className="mb-4 rounded-2xl border border-slate-200 bg-white p-4">

@@ -1,3 +1,4 @@
+import { winsCopy } from "@/lib/verifiedWins.mjs";
 import { useLanguage } from "@/components/AppLayout";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -277,8 +278,9 @@ export default function SupportWidget({inline=false}) {
   const copy = COPY[language] || COPY.fr;
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState(null);
+  const winText = winsCopy[language] || winsCopy.en;
   const FAQ = links.map(([key, href, message]) => ({
-    q: copy[key], a: copy[key + "Answer"], cta: copy[key + "Link"],
+    q: copy[key], a: key === "record" ? winText[2] : copy[key + "Answer"], cta: key === "record" ? winText[3] : copy[key + "Link"],
     cta_link: href || telegramSupportLink(copy[message]),
     external: Boolean(message),
   }));

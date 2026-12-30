@@ -62,7 +62,7 @@ export default function WinningExamples() {
     </div>}
     {rows?.length>0 && <p className="mt-3 text-xs leading-5 text-slate-600">{copy[2]}</p>}
     <div className="mt-1 flex flex-wrap gap-x-5 text-sm font-bold">
-      <Link to="/resultats" className="inline-flex min-h-11 items-center gap-1 text-slate-700 underline underline-offset-4">{ui.t("Voir le bilan des résultats")}<ArrowRight size={14}/></Link>
+      <Link to="/resultats" className="inline-flex min-h-11 items-center gap-1 text-slate-700 underline underline-offset-4">{copy[3]}<ArrowRight size={14}/></Link>
       <Link to="/app/top" className="wp-editorial-link inline-flex min-h-11 items-center gap-1">{ui.t("Voir les sélections à la une")}<ArrowRight size={14}/></Link>
     </div>
   </section>;
