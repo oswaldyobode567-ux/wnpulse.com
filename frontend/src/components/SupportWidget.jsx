@@ -3,19 +3,17 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { MessageCircle, X, ChevronRight, Sparkles, Send } from "lucide-react";
 
-import { SUPPORT_PHONE as WHATSAPP_NUMBER } from "@/lib/wero.mjs";
+import { TELEGRAM_SUPPORT, telegramSupportLink } from "@/lib/support.mjs";
 const COPY = {
   "fr": {
-    "open": "Ouvrir le chat WhatsApp",
     "help": "Besoin d’aide ?",
     "name": "Assistance WinPulse",
     "info": "Questions fréquentes",
     "close": "Fermer",
-    "intro": "Bonjour 👋 Choisis une question ou écris-nous directement sur WhatsApp.",
+    "intro": "Bonjour 👋 Choisis une question ou écris-nous directement sur Telegram.",
     "back": "Toutes les questions",
-    "chat": "Discuter sur WhatsApp",
+    "chat": "Discuter sur Telegram",
     "hours": "Tous les jours de 7 h à 23 h",
-    "message": "Bonjour WinPulse, j’ai une question.",
     "payment": "Bonjour, je souhaite vérifier mon paiement WinPulse.",
     "remove": "Bonjour, je souhaite supprimer mon compte WinPulse.",
     "plans": "Comment payer mon abonnement ?",
@@ -43,23 +41,21 @@ const COPY = {
     "ageAnswer": "WinPulse est réservé aux personnes de 18 ans et plus. Le site propose des analyses sportives et ne prend aucun pari.",
     "ageLink": "Lire les conditions",
     "delete": "Comment supprimer mon compte ?",
-    "deleteAnswer": "Envoie ta demande à contact@wnpulse.com ou contacte le support sur WhatsApp.",
+    "deleteAnswer": "Envoie ta demande à contact@wnpulse.com ou contacte le support sur Telegram.",
     "deleteLink": "Contacter le support",
     "login": "Comment me connecter sans WhatsApp ?",
     "loginAnswer": "Utilise ton adresse e-mail et ton mot de passe. Le numéro WhatsApp est facultatif. En cas d’oubli, demande un lien de réinitialisation.",
     "loginLink": "Mot de passe oublié"
   },
   "en": {
-    "open": "Open WhatsApp chat",
     "help": "Need help?",
     "name": "WinPulse support",
     "info": "Frequently asked questions",
     "close": "Close",
-    "intro": "Hi 👋 Choose a question or message us on WhatsApp.",
+    "intro": "Hi 👋 Choose a question or message us on Telegram.",
     "back": "All questions",
-    "chat": "Chat on WhatsApp",
+    "chat": "Chat on Telegram",
     "hours": "Every day from 7 am to 11 pm",
-    "message": "Hello WinPulse, I have a question.",
     "payment": "Hi, please check my WinPulse payment.",
     "remove": "Hi, I’d like to delete my WinPulse account.",
     "plans": "How do I pay for my subscription?",
@@ -87,23 +83,21 @@ const COPY = {
     "ageAnswer": "WinPulse is for adults aged 18 and over. It provides sports analysis and does not accept bets.",
     "ageLink": "Read terms",
     "delete": "How do I delete my account?",
-    "deleteAnswer": "Email contact@wnpulse.com or contact support on WhatsApp.",
+    "deleteAnswer": "Email contact@wnpulse.com or contact support on Telegram.",
     "deleteLink": "Contact support",
     "login": "How do I sign in without WhatsApp?",
     "loginAnswer": "Use your email and password. A WhatsApp number is optional. If you forgot your password, request a reset link.",
     "loginLink": "Forgot password"
   },
   "es": {
-    "open": "Abrir el chat de WhatsApp",
     "help": "¿Necesitas ayuda?",
     "name": "Soporte de WinPulse",
     "info": "Preguntas frecuentes",
     "close": "Cerrar",
-    "intro": "Hola 👋 Elige una pregunta o escríbenos por WhatsApp.",
+    "intro": "Hola 👋 Elige una pregunta o escríbenos por Telegram.",
     "back": "Todas las preguntas",
-    "chat": "Chatear por WhatsApp",
+    "chat": "Chatear por Telegram",
     "hours": "Todos los días de 7 a 23 h",
-    "message": "Hola WinPulse, tengo una pregunta.",
     "payment": "Hola, quisiera verificar mi pago de WinPulse.",
     "remove": "Hola, quiero eliminar mi cuenta de WinPulse.",
     "plans": "¿Cómo pago mi suscripción?",
@@ -131,23 +125,21 @@ const COPY = {
     "ageAnswer": "WinPulse es para mayores de 18 años. Ofrece análisis deportivos y no acepta apuestas.",
     "ageLink": "Leer condiciones",
     "delete": "¿Cómo elimino mi cuenta?",
-    "deleteAnswer": "Envía tu solicitud a contact@wnpulse.com o contacta con soporte por WhatsApp.",
+    "deleteAnswer": "Envía tu solicitud a contact@wnpulse.com o contacta con soporte por Telegram.",
     "deleteLink": "Contactar con soporte",
     "login": "¿Cómo inicio sesión sin WhatsApp?",
     "loginAnswer": "Usa tu correo y contraseña. El número de WhatsApp es opcional. Si olvidaste tu contraseña, solicita un enlace de recuperación.",
     "loginLink": "Olvidé mi contraseña"
   },
   "pt": {
-    "open": "Abrir conversa no WhatsApp",
     "help": "Precisas de ajuda?",
     "name": "Apoio WinPulse",
     "info": "Perguntas frequentes",
     "close": "Fechar",
-    "intro": "Olá 👋 Escolhe uma pergunta ou escreve-nos pelo WhatsApp.",
+    "intro": "Olá 👋 Escolhe uma pergunta ou escreve-nos pelo Telegram.",
     "back": "Todas as perguntas",
-    "chat": "Conversar no WhatsApp",
+    "chat": "Conversar no Telegram",
     "hours": "Todos os dias das 7 às 23 h",
-    "message": "Olá WinPulse, tenho uma pergunta.",
     "payment": "Olá, gostaria de verificar o meu pagamento WinPulse.",
     "remove": "Olá, quero eliminar a minha conta WinPulse.",
     "plans": "Como pago a assinatura?",
@@ -175,23 +167,21 @@ const COPY = {
     "ageAnswer": "A WinPulse destina-se a pessoas com pelo menos 18 anos. Disponibiliza análises desportivas e não aceita apostas.",
     "ageLink": "Ler condições",
     "delete": "Como elimino a minha conta?",
-    "deleteAnswer": "Envia o pedido para contact@wnpulse.com ou contacta o apoio pelo WhatsApp.",
+    "deleteAnswer": "Envia o pedido para contact@wnpulse.com ou contacta o apoio pelo Telegram.",
     "deleteLink": "Contactar o apoio",
     "login": "Como inicio sessão sem WhatsApp?",
     "loginAnswer": "Usa o teu e-mail e palavra-passe. O número WhatsApp é opcional. Se esqueceste a palavra-passe, pede uma ligação de recuperação.",
     "loginLink": "Esqueci a palavra-passe"
   },
   "de": {
-    "open": "WhatsApp-Chat öffnen",
     "help": "Brauchst du Hilfe?",
     "name": "WinPulse-Support",
     "info": "Häufige Fragen",
     "close": "Schließen",
-    "intro": "Hallo 👋 Wähle eine Frage oder schreib uns auf WhatsApp.",
+    "intro": "Hallo 👋 Wähle eine Frage oder schreib uns auf Telegram.",
     "back": "Alle Fragen",
-    "chat": "Auf WhatsApp schreiben",
+    "chat": "Auf Telegram schreiben",
     "hours": "Täglich von 7 bis 23 Uhr",
-    "message": "Hallo WinPulse, ich habe eine Frage.",
     "payment": "Hallo, bitte prüft meine WinPulse-Zahlung.",
     "remove": "Hallo, ich möchte mein WinPulse-Konto löschen.",
     "plans": "Wie bezahle ich mein Abo?",
@@ -219,23 +209,21 @@ const COPY = {
     "ageAnswer": "WinPulse ist ab 18 Jahren. Die Plattform bietet Sportanalysen und nimmt keine Wetten an.",
     "ageLink": "Bedingungen lesen",
     "delete": "Wie lösche ich mein Konto?",
-    "deleteAnswer": "Schreibe an contact@wnpulse.com oder kontaktiere den Support über WhatsApp.",
+    "deleteAnswer": "Schreibe an contact@wnpulse.com oder kontaktiere den Support über Telegram.",
     "deleteLink": "Support kontaktieren",
     "login": "Wie melde ich mich ohne WhatsApp an?",
     "loginAnswer": "Nutze E-Mail und Passwort. Die WhatsApp-Nummer ist freiwillig. Falls du dein Passwort vergessen hast, fordere einen Link zum Zurücksetzen an.",
     "loginLink": "Passwort vergessen"
   },
   "ar": {
-    "open": "فتح محادثة واتساب",
     "help": "تحتاج إلى مساعدة؟",
     "name": "دعم WinPulse",
     "info": "الأسئلة الشائعة",
     "close": "إغلاق",
-    "intro": "مرحبًا 👋 اختر سؤالًا أو راسلنا مباشرة عبر واتساب.",
+    "intro": "مرحبًا 👋 اختر سؤالًا أو راسلنا مباشرة عبر تيليغرام.",
     "back": "كل الأسئلة",
-    "chat": "الدردشة عبر واتساب",
+    "chat": "الدردشة عبر تيليغرام",
     "hours": "يوميًا من 7 صباحًا إلى 11 مساءً",
-    "message": "مرحبًا WinPulse، لدي سؤال.",
     "payment": "مرحبًا، أود التحقق من دفعتي في WinPulse.",
     "remove": "مرحبًا، أرغب في حذف حسابي على WinPulse.",
     "plans": "كيف أدفع اشتراكي؟",
@@ -263,7 +251,7 @@ const COPY = {
     "ageAnswer": "WinPulse مخصّص لمن بلغوا 18 عامًا. يقدّم تحليلات رياضية ولا يقبل الرهانات.",
     "ageLink": "قراءة الشروط",
     "delete": "كيف أحذف حسابي؟",
-    "deleteAnswer": "أرسل طلبك إلى contact@wnpulse.com أو تواصل مع الدعم عبر واتساب.",
+    "deleteAnswer": "أرسل طلبك إلى contact@wnpulse.com أو تواصل مع الدعم عبر تيليغرام.",
     "deleteLink": "التواصل مع الدعم",
     "login": "كيف أسجّل الدخول دون واتساب؟",
     "loginAnswer": "استخدم بريدك الإلكتروني وكلمة المرور. رقم واتساب اختياري. إذا نسيت كلمة المرور، اطلب رابطًا لإعادة تعيينها.",
@@ -284,20 +272,16 @@ const links = [
   ["login", "/forgot-password"],
 ];
 
-export default function WhatsAppWidget({inline=false}) {
+export default function SupportWidget({inline=false}) {
   const { language } = useLanguage();
   const copy = COPY[language] || COPY.fr;
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState(null);
   const FAQ = links.map(([key, href, message]) => ({
     q: copy[key], a: copy[key + "Answer"], cta: copy[key + "Link"],
-    cta_link: href || `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(copy[message])}`,
+    cta_link: href || telegramSupportLink(copy[message]),
     external: Boolean(message),
   }));
-
-  const openWhatsApp = () => {
-    window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(copy.message)}`, "_blank", "noopener");
-  };
 
   const handleQuestionClick = (idx) => {
     setSelected(idx);
@@ -316,17 +300,22 @@ export default function WhatsAppWidget({inline=false}) {
   return (
     <>
 
-      {inline && <button aria-expanded={open} aria-label={copy.open} onClick={()=>setOpen(true)}
-        className="me-auto inline-flex min-h-11 items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 text-sm font-semibold text-emerald-800">
-        <MessageCircle className="h-5 w-5" />WhatsApp
-      </button>}
+      {inline && <div className="me-auto flex flex-wrap items-center gap-2"><button aria-expanded={open} aria-label={copy.help} onClick={()=>setOpen(true)}
+        className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 text-sm font-semibold text-sky-800">
+        <MessageCircle className="h-5 w-5" />{copy.help}
+      </button>
+        <a href={TELEGRAM_SUPPORT} target="_blank" rel="noopener noreferrer" aria-label={copy.chat}
+          data-testid="support-telegram" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-sky-700 px-3 text-sm font-bold text-white hover:bg-sky-800">
+          <Send className="h-4 w-4" />Telegram
+        </a>
+      </div>}
       {!inline && !open && (
         <button
           onClick={() => setOpen(true)}
-          className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] lg:bottom-6 lg:right-6 h-14 w-14 rounded-full bg-[#25D366] hover:bg-[#1ebe5c] grid place-items-center text-white shadow-2xl shadow-emerald-600/40 transition-transform hover:scale-110 active:scale-95 group"
+          className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] lg:bottom-6 lg:right-6 h-14 w-14 rounded-full bg-[#087ab4] hover:bg-[#036698] grid place-items-center text-white shadow-2xl shadow-sky-600/40 transition-transform hover:scale-110 active:scale-95 group"
           style={{ animation: "wpPulse 2s infinite", zIndex: 10001 }}
-          data-testid="whatsapp-floating-btn"
-          aria-label={copy.open}
+          data-testid="support-floating-btn"
+          aria-label={copy.help}
         >
           <MessageCircle className="h-7 w-7" fill="white" strokeWidth={1.8} />
           <span className="absolute -top-1 -right-1 h-3.5 w-3.5 rounded-full bg-rose-500 ring-2 ring-white animate-pulse" />
@@ -338,8 +327,8 @@ export default function WhatsAppWidget({inline=false}) {
 
       <style>{`
         @keyframes wpPulse {
-          0%, 100% { box-shadow: 0 8px 24px rgba(37, 211, 102, 0.4), 0 0 0 0 rgba(37, 211, 102, 0.6); }
-          50% { box-shadow: 0 8px 24px rgba(37, 211, 102, 0.4), 0 0 0 14px rgba(37, 211, 102, 0); }
+          0%, 100% { box-shadow: 0 8px 24px rgba(8, 122, 180, 0.4), 0 0 0 0 rgba(8, 122, 180, 0.6); }
+          50% { box-shadow: 0 8px 24px rgba(8, 122, 180, 0.4), 0 0 0 14px rgba(8, 122, 180, 0); }
         }
       `}</style>
 
@@ -348,10 +337,10 @@ export default function WhatsAppWidget({inline=false}) {
         <div
           className="fixed inset-0 sm:inset-auto sm:bottom-5 sm:right-5 sm:h-[600px] sm:w-[380px] sm:max-h-[calc(100vh-2.5rem)] bg-white sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in"
           style={{ zIndex: 10000 }}
-          data-testid="whatsapp-chat-panel"
+          data-testid="support-chat-panel"
         >
           {/* Header */}
-          <div className="relative bg-gradient-to-br from-[#1ebe5c] via-[#25D366] to-emerald-400 text-white px-4 py-4 flex items-center justify-between">
+          <div className="relative bg-gradient-to-br from-sky-900 via-sky-800 to-sky-700 text-white px-4 py-4 flex items-center justify-between">
             <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(255,255,255,0.18),transparent_60%)]" />
             <div className="relative flex items-center gap-3">
               <div className="h-10 w-10 rounded-full bg-white/15 backdrop-blur-sm ring-2 ring-white/30 grid place-items-center">
@@ -360,7 +349,7 @@ export default function WhatsAppWidget({inline=false}) {
               <div>
                 <div className="font-heading font-extrabold text-base leading-tight">{copy.name}</div>
                 <div className="text-[11px] opacity-90 flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-pulse" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-sky-300 animate-pulse" />
                   {copy.info}
                 </div>
               </div>
@@ -368,7 +357,7 @@ export default function WhatsAppWidget({inline=false}) {
             <button
               onClick={() => { setOpen(false); setSelected(null); }}
               className="relative h-8 w-8 rounded-full hover:bg-white/15 grid place-items-center"
-              data-testid="whatsapp-close-btn"
+              data-testid="support-close-btn"
               aria-label={copy.close}
             >
               <X className="h-4 w-4" />
@@ -380,8 +369,8 @@ export default function WhatsAppWidget({inline=false}) {
             {/* Bot greeting */}
             <div className="p-4 space-y-3">
               <div className="flex items-start gap-2">
-                <div className="h-7 w-7 rounded-full bg-emerald-100 grid place-items-center flex-shrink-0">
-                  <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
+                <div className="h-7 w-7 rounded-full bg-sky-100 grid place-items-center flex-shrink-0">
+                  <Sparkles className="h-3.5 w-3.5 text-sky-600" />
                 </div>
                 <div className="bg-white rounded-2xl rounded-tl-sm px-3.5 py-2.5 shadow-sm text-sm text-slate-700 max-w-[85%]">
                   {copy.intro}
@@ -395,11 +384,11 @@ export default function WhatsAppWidget({inline=false}) {
                     <button
                       key={idx}
                       onClick={() => handleQuestionClick(idx)}
-                      className="w-full text-start bg-white rounded-xl px-3 py-2.5 text-sm text-slate-700 hover:bg-emerald-50 hover:text-emerald-900 transition-colors border border-slate-200 hover:border-emerald-200 flex items-center justify-between gap-2 group"
+                      className="w-full text-start bg-white rounded-xl px-3 py-2.5 text-sm text-slate-700 hover:bg-sky-50 hover:text-sky-900 transition-colors border border-slate-200 hover:border-sky-200 flex items-center justify-between gap-2 group"
                       data-testid={`faq-question-${idx}`}
                     >
                       <span className="line-clamp-2">{item.q}</span>
-                      <ChevronRight className="h-3.5 w-3.5 text-slate-400 group-hover:text-emerald-600 flex-shrink-0" />
+                      <ChevronRight className="h-3.5 w-3.5 text-slate-400 group-hover:text-sky-600 flex-shrink-0" />
                     </button>
                   ))}
                 </div>
@@ -407,14 +396,14 @@ export default function WhatsAppWidget({inline=false}) {
                 <div className="space-y-3 pt-1">
                   {/* User question bubble */}
                   <div className="flex justify-end">
-                    <div className="bg-emerald-500 text-white rounded-2xl rounded-tr-sm px-3.5 py-2 shadow-sm text-sm max-w-[85%]">
+                    <div className="bg-sky-500 text-white rounded-2xl rounded-tr-sm px-3.5 py-2 shadow-sm text-sm max-w-[85%]">
                       {FAQ[selected].q}
                     </div>
                   </div>
                   {/* Bot answer */}
                   <div className="flex items-start gap-2">
-                    <div className="h-7 w-7 rounded-full bg-emerald-100 grid place-items-center flex-shrink-0">
-                      <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
+                    <div className="h-7 w-7 rounded-full bg-sky-100 grid place-items-center flex-shrink-0">
+                      <Sparkles className="h-3.5 w-3.5 text-sky-600" />
                     </div>
                     <div
                       className="bg-white rounded-2xl rounded-tl-sm px-3.5 py-2.5 shadow-sm text-sm text-slate-700 max-w-[85%] leading-relaxed"
@@ -429,7 +418,7 @@ export default function WhatsAppWidget({inline=false}) {
                           href={FAQ[selected].cta_link}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold px-3 py-1.5 transition-colors"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold px-3 py-1.5 transition-colors"
                           data-testid={`faq-cta-${selected}`}
                         >
                           {FAQ[selected].cta} <ChevronRight className="h-3 w-3" />
@@ -449,7 +438,7 @@ export default function WhatsAppWidget({inline=false}) {
                   <div className="pt-1">
                     <button
                       onClick={() => setSelected(null)}
-                      className="text-xs text-slate-500 hover:text-emerald-600 font-semibold"
+                      className="text-xs text-slate-500 hover:text-sky-600 font-semibold"
                       data-testid="faq-back-btn"
                     >
                       {copy.back}
@@ -460,14 +449,14 @@ export default function WhatsAppWidget({inline=false}) {
             </div>
           </div>
 
-          {/* Footer CTA — direct WhatsApp */}
+          {/* Footer CTA — direct Telegram */}
           <div className="border-t border-slate-200 bg-white p-3">
             <Button
-              onClick={() => openWhatsApp()}
-              className="w-full bg-[#25D366] hover:bg-[#1ebe5c] text-white border-0 font-bold h-11 shadow-md hover:shadow-lg transition-shadow"
-              data-testid="whatsapp-direct-btn"
+              asChild
+              className="w-full bg-[#087ab4] hover:bg-[#036698] text-white border-0 font-bold h-11 shadow-md hover:shadow-lg transition-shadow"
+              data-testid="support-direct-btn"
             >
-              <Send className="h-4 w-4 mr-2" /> {copy.chat}
+              <a href={TELEGRAM_SUPPORT} target="_blank" rel="noopener noreferrer"><Send className="h-4 w-4 me-2" /> {copy.chat}</a>
             </Button>
             <div className="text-center text-[10px] text-slate-400 mt-1.5">
               {copy.hours}

@@ -1,10 +1,8 @@
-import { SUPPORT_DISPLAY } from "@/lib/wero.mjs";
 import { Sparkles, Crown } from "lucide-react";
 
 export const PAYMENT_CONFIG = {
   merchant: "+229 01 66 28 06 03",
   ownerName: "KOUKPAKI VIANEY",
-  whatsapp: SUPPORT_DISPLAY,
 };
 
 export const FALLBACK_TIER = {

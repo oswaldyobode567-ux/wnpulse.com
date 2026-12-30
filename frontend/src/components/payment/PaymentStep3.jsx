@@ -1,20 +1,18 @@
+import { paymentSupportLink } from "@/lib/support.mjs";
 import { MessageCircle, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatXof } from "@/utils/currency";
-import { PAYMENT_CONFIG } from "@/config/paymentConfig";
 
 /**
  * Payment Step 3 - Confirmation
  * @param {Object} props
  * @param {Object} props.tier - Subscription tier
  * @param {string} props.reference - Payment reference
- * @param {string} props.whatsappUrl - WhatsApp URL
  * @param {Function} props.onClose - Close handler
  */
 export function PaymentStep3({
   tier,
   reference,
-  whatsappUrl,
   onClose,
 }) {
   return (
@@ -60,11 +58,11 @@ export function PaymentStep3({
       {/* Action Buttons */}
       <div className="flex flex-col sm:flex-row gap-2">
         <a
-          href={whatsappUrl}
+          href={paymentSupportLink(reference)}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex-1 flex items-center justify-center gap-2 rounded-lg bg-[#25D366] hover:bg-[#1ebe5c] text-white font-bold py-2.5 transition-colors text-sm"
-          data-testid="payment-whatsapp-followup"
+          className="flex-1 flex items-center justify-center gap-2 rounded-lg bg-[#087ab4] hover:bg-[#036698] text-white font-bold py-2.5 transition-colors text-sm"
+          data-testid="payment-telegram-followup"
         >
           <MessageCircle className="h-4 w-4" /> Envoyer la capture
         </a>

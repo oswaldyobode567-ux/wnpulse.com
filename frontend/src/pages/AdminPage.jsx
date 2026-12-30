@@ -39,20 +39,37 @@ function formatFcfa(...candidates) {
   return safeNumber(...candidates).toLocaleString();
 }
 
-function useAdminData(path, enabled = true) {
+function useAdminData(path, enabled = true, autoRefresh = false) {
   const [result, setResult] = useState(null);
   const [revision, setRevision] = useState(0);
   const reload = useCallback(() => setRevision(value => value + 1), []);
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    api.get(path, { signal: controller.signal }).then(({ data }) => {
-      if (!controller.signal.aborted) setResult({ path, revision, data });
-    }).catch(() => {
-      if (!controller.signal.aborted) setResult({ path, revision, error: true });
-    });
-    return () => controller.abort();
-  }, [enabled, path, revision]);
+    let busy = false;
+    const load = async () => {
+      if (busy || controller.signal.aborted) return;
+      busy = true;
+      try {
+        const { data } = await api.get(path, { signal: controller.signal, timeout: 20000 });
+        if (!controller.signal.aborted) setResult({ path, revision, data });
+      } catch {
+        if (!controller.signal.aborted) setResult({ path, revision, error: true });
+      } finally {
+        busy = false;
+      }
+    };
+    load();
+    if (!autoRefresh) return () => controller.abort();
+    const refreshVisible = () => { if (!document.hidden) load(); };
+    const timer = window.setInterval(refreshVisible, 45000);
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
+  }, [enabled, path, revision, autoRefresh]);
   const current = result?.path === path && result.revision === revision ? result : null;
   return { data: current?.data, loading: enabled && !current, error: Boolean(current?.error), reload };
 }
@@ -75,6 +92,8 @@ const ADMIN_TEXT = {
   "Rejetés": ["Rejected", "Rechazados", "Rejeitados", "Abgelehnt", "المرفوضة"],
   "Chiffres clés indisponibles.": ["Key figures unavailable.", "Indicadores no disponibles.", "Indicadores indisponíveis.", "Kennzahlen nicht verfügbar.", "المؤشرات غير متاحة."],
   "Paiements en attente": ["Pending payments", "Pagos pendientes", "Pagamentos pendentes", "Offene Zahlungen", "مدفوعات معلّقة"],
+  "Paiement validé": ["Payment confirmed", "Pago confirmado", "Pagamento confirmado", "Zahlung bestätigt", "تم تأكيد الدفع"],
+  "Actualiser les paiements": ["Refresh payments", "Actualizar pagos", "Atualizar pagamentos", "Zahlungen aktualisieren", "تحديث المدفوعات"],
   "Paiements validés": ["Approved payments", "Pagos validados", "Pagamentos validados", "Bestätigte Zahlungen", "مدفوعات معتمدة"],
   "Matchs en cache": ["Cached matches", "Partidos en caché", "Jogos em cache", "Spiele im Cache", "المباريات المخزّنة مؤقتًا"],
   "Paiements indisponibles.": ["Payments unavailable.", "Pagos no disponibles.", "Pagamentos indisponíveis.", "Zahlungen nicht verfügbar.", "المدفوعات غير متاحة."],
@@ -241,11 +260,11 @@ export default function AdminPage() {
   const [actionLoading, setActionLoading] = useState(null);
   const [autoFollowerRunning, setAutoFollowerRunning] = useState(false);
 
-  const statsRequest = useAdminData("/admin/stats");
+  const statsRequest = useAdminData("/admin/stats", true, activeTab === "payments");
   const [referenceFilter, setReferenceFilter] = useState("");
   const ref = referenceFilter.trim().toUpperCase();
   const validRef = /^PE-[A-F0-9]{8}$/.test(ref);
-  const paymentsRequest = useAdminData(`/admin/subscription-requests?status_filter=${statusFilter}${validRef ? "&reference=" + ref : ""}`, activeTab === "payments");
+  const paymentsRequest = useAdminData(`/admin/subscription-requests?status_filter=${statusFilter}${validRef ? "&reference=" + ref : ""}`, activeTab === "payments", true);
   const usersRequest = useAdminData("/admin/users", activeTab === "users");
   const blastRequest = useAdminData("/admin/whatsapp-blast", activeTab === "auto-follower");
   const { data: stats } = statsRequest;
@@ -380,7 +399,15 @@ export default function AdminPage() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8" data-testid="admin-stats">
             <Kpi icon={Users} label={ui("Utilisateurs")} value={safeNumber(stats.total_users)} sub={`${safeNumber(stats.paid_users)} Pro · ${safeNumber(stats.free_users)} Free`} accent="orange" />
             <Kpi icon={Clock} label={ui("Paiements en attente")} value={safeNumber(stats.pending_payments)} accent="amber" />
-            <Kpi icon={CheckCircle2} label={ui("Paiements validés")} value={safeNumber(stats.approved_payments)} accent="emerald" />
+            <div className="relative grid">
+              <Kpi icon={CheckCircle2} label={ui("Paiements validés")} value={safeNumber(stats.approved_payments)} accent="emerald" />
+              <button type="button" className="absolute inset-0 rounded-xl hover:ring-2 hover:ring-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-600"
+                data-testid="show-approved-payments" aria-label={ui("Paiements validés")} onClick={()=>{
+                  setReferenceFilter(""); setStatusFilter("approved"); setActiveTab("payments");
+                  paymentsRequest.reload();
+                  requestAnimationFrame(()=>document.querySelector('[data-testid="payment-status-filter"]')?.scrollIntoView({block:"center"}));
+                }} />
+            </div>
             <Kpi
               icon={Wallet}
               label={ui("Matchs en cache")}
@@ -425,6 +452,10 @@ export default function AdminPage() {
                     onChange={event => setReferenceFilter(event.target.value)} data-testid="payment-reference-filter"
                     className="min-h-10 w-44 rounded-lg border border-slate-300 px-3 font-mono uppercase" />
                 </label>
+                <Button type="button" variant="outline" data-testid="refresh-payments" disabled={paymentsRequest.loading}
+                  onClick={()=>{ paymentsRequest.reload(); statsRequest.reload(); }}>
+                  <RefreshCw className="me-2 h-4 w-4" />{ui("Actualiser les paiements")}
+                </Button>
                 <Select value={statusFilter} onValueChange={setStatusFilter}>
                   <SelectTrigger className="w-40" data-testid="payment-status-filter">
                     <SelectValue />
@@ -452,13 +483,17 @@ export default function AdminPage() {
                     <div className="min-w-0 basis-full break-words md:flex-1">
                       <div className="flex items-center gap-2 mb-1">
                         <span className="font-mono font-bold text-sm text-slate-900">{p.reference}</span>
-                        <Badge className={cn("border", STATUS_CLS[p.status])}>{p.status}</Badge>
+                        {p.payment_provider !== "stripe" && <Badge className={cn("border", STATUS_CLS[p.status])}>{p.status === "approved" ? ui("Paiement validé") : p.status}</Badge>}
                       </div>
                       <div className="text-xs text-slate-500">
                         {p.user_email} · {p.created_at ? dayjs(p.created_at).format("DD MMM HH:mm") : "—"}
                       </div>
                     </div>
-                    {p.payment_provider === "stripe" && <Badge variant="outline">Stripe · {p.payment_status}</Badge>}
+                    {p.payment_provider === "stripe" && <Badge variant="outline" className={STATUS_CLS[p.status]} data-testid="stripe-payment-status">
+                      Stripe · {p.status === "approved" && p.activation_applied && p.stripe_verified_at
+                        ? ui("Paiement validé") + " · " + dayjs(p.stripe_verified_at).format("DD/MM HH:mm")
+                        : p.payment_status}
+                    </Badge>}
                     {p.payment_provider === "manual_wero" && <div className="text-xs text-slate-600"><p>Wero · {p.status === "approved" ? ui("Confirmé") : p.status === "rejected" ? ui("Refusé") : p.customer_declared_at ? ui("Vérifier le justificatif WhatsApp et le virement") : ui("Virement attendu")}</p>{p.payer_name && <p>{p.payer_name} {p.payer_phone}</p>}</div>}
                     <div className="font-bold text-slate-900 font-mono">
                       {p.currency === "EUR" ? new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(Number(p.amount_minor || 0) / 100) : `${formatFcfa(p.amount_fcfa, p.amount_xof, p.amount)} FCFA`}

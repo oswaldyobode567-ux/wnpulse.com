@@ -8,7 +8,7 @@ const offer = { name: "WinPulse Pro · 6 mois", currency: "EUR", amount_minor: 8
 
 test("Wero proof opens support with only the order reference", () => {
   const url = new URL(weroProofLink(alias, reference, { ...offer, user_email: "private@example.org" }));
-  assert.equal(url.origin + url.pathname, "https://wa.me/4915908036954");
+  assert.equal(url.origin + url.pathname, "https://t.me/wnpulse");
   const message = url.searchParams.get("text");
   assert.equal(message, reference);
 });

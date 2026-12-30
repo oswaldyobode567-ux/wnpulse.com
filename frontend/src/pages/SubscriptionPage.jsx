@@ -2,7 +2,7 @@ import { ReviewShowcase } from "@/components/reviews/Reviews";
 import WinningExamples from "@/components/WinningExamples";
 import { winsCopy } from "@/lib/verifiedWins.mjs";
 import { DurationOffers, periodLabel, durationCopy, stripeCopy } from "@/components/DurationOffers";
-import { SUPPORT_PHONE as WHATSAPP_NUMBER } from "@/lib/wero.mjs";
+import { paymentSupportLink } from "@/lib/support.mjs";
 import { useSearchParams } from "react-router-dom";
 import { journeyToken, trackJourney } from "@/lib/journey";
 import { fedapayAdvice } from "@/lib/fedapayMethods.mjs";
@@ -20,19 +20,19 @@ import { useAuth } from "@/contexts/AuthContext";
 const MOMO_NUMBER = "+229 01 66 28 06 03";
 const MOMO_RECIPIENT_NAME = "KOUKPAKI VIANEY";
 const PAYMENT_HELP_COPY = {
-  fr:["Besoin d’aide pour payer ?","Choisis ton problème. WhatsApp ouvrira un message prêt à envoyer au support.","Paiement refusé","Paiement effectué, accès non activé","Moyen de paiement indisponible","Autre difficulté","Bonjour WinPulse, j’ai besoin d’aide concernant mon paiement : ","Ne communique jamais ton code PIN, mot de passe ou code de sécurité."],
-  en:["Need help with payment?","Choose your issue. WhatsApp will open a message ready to send to support.","Payment declined","Payment completed, access not activated","Payment method unavailable","Other issue","Hello WinPulse, I need help with my payment: ","Never share your PIN, password or security code."],
-  es:["¿Necesitas ayuda con el pago?","Elige tu problema. WhatsApp abrirá un mensaje listo para enviar al soporte.","Pago rechazado","Pago realizado, acceso sin activar","Método de pago no disponible","Otro problema","Hola WinPulse, necesito ayuda con mi pago: ","Nunca compartas tu PIN, contraseña o código de seguridad."],
-  pt:["Precisas de ajuda para pagar?","Escolhe o problema. O WhatsApp abrirá uma mensagem pronta para enviar ao suporte.","Pagamento recusado","Pagamento efetuado, acesso não ativado","Método de pagamento indisponível","Outro problema","Olá WinPulse, preciso de ajuda com o pagamento: ","Nunca partilhes o PIN, a palavra-passe ou o código de segurança."],
-  de:["Brauchst du Hilfe bei der Zahlung?","Wähle dein Problem. WhatsApp öffnet eine Nachricht an den Support.","Zahlung abgelehnt","Bezahlt, Zugang nicht aktiviert","Zahlungsmethode nicht verfügbar","Anderes Problem","Hallo WinPulse, ich brauche Hilfe bei meiner Zahlung: ","Teile niemals PIN, Passwort oder Sicherheitscode."],
-  ar:["هل تحتاج إلى مساعدة في الدفع؟","اختر المشكلة لفتح رسالة جاهزة لإرسالها إلى الدعم عبر واتساب.","تم رفض الدفع","تم الدفع ولم يتم تفعيل الوصول","طريقة الدفع غير متاحة","مشكلة أخرى","مرحباً WinPulse، أحتاج إلى مساعدة بخصوص الدفع: ","لا تشارك رمز PIN أو كلمة المرور أو رمز الأمان أبداً."]
+  fr:["Besoin d’aide pour payer ?","Choisis ton problème. Telegram ouvrira un message prêt à envoyer au support.","Paiement refusé","Paiement effectué, accès non activé","Moyen de paiement indisponible","Autre difficulté","Bonjour WinPulse, j’ai besoin d’aide concernant mon paiement : ","Ne communique jamais ton code PIN, mot de passe ou code de sécurité."],
+  en:["Need help with payment?","Choose your issue. Telegram will open a message ready to send to support.","Payment declined","Payment completed, access not activated","Payment method unavailable","Other issue","Hello WinPulse, I need help with my payment: ","Never share your PIN, password or security code."],
+  es:["¿Necesitas ayuda con el pago?","Elige tu problema. Telegram abrirá un mensaje listo para enviar al soporte.","Pago rechazado","Pago realizado, acceso sin activar","Método de pago no disponible","Otro problema","Hola WinPulse, necesito ayuda con mi pago: ","Nunca compartas tu PIN, contraseña o código de seguridad."],
+  pt:["Precisas de ajuda para pagar?","Escolhe o problema. O Telegram abrirá uma mensagem pronta para enviar ao suporte.","Pagamento recusado","Pagamento efetuado, acesso não ativado","Método de pagamento indisponível","Outro problema","Olá WinPulse, preciso de ajuda com o pagamento: ","Nunca partilhes o PIN, a palavra-passe ou o código de segurança."],
+  de:["Brauchst du Hilfe bei der Zahlung?","Wähle dein Problem. Telegram öffnet eine Nachricht an den Support.","Zahlung abgelehnt","Bezahlt, Zugang nicht aktiviert","Zahlungsmethode nicht verfügbar","Anderes Problem","Hallo WinPulse, ich brauche Hilfe bei meiner Zahlung: ","Teile niemals PIN, Passwort oder Sicherheitscode."],
+  ar:["هل تحتاج إلى مساعدة في الدفع؟","اختر المشكلة لفتح رسالة جاهزة لإرسالها إلى الدعم عبر تيليغرام.","تم رفض الدفع","تم الدفع ولم يتم تفعيل الوصول","طريقة الدفع غير متاحة","مشكلة أخرى","مرحباً WinPulse، أحتاج إلى مساعدة بخصوص الدفع: ","لا تشارك رمز PIN أو كلمة المرور أو رمز الأمان أبداً."]
 };
-function PaymentHelp({i18n}) {
+function PaymentHelp({i18n, reference}) {
   const w=PAYMENT_HELP_COPY[i18n.language]||PAYMENT_HELP_COPY.en;
-  return <details className="rounded-xl border border-emerald-200 bg-emerald-50 p-3" data-testid="payment-whatsapp-help">
-    <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-bold text-emerald-900"><MessageCircle className="h-5 w-5 shrink-0" />{w[0]}</summary>
+  return <details className="rounded-xl border border-sky-200 bg-sky-50 p-3" data-testid="payment-telegram-help">
+    <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-bold text-sky-900"><MessageCircle className="h-5 w-5 shrink-0" />{w[0]}</summary>
     <p className="mb-3 text-sm leading-6 text-slate-700">{w[1]}</p>
-    <div className="grid gap-2">{w.slice(2,6).map((issue,index)=><a key={index} data-testid={`payment-help-issue-${index}`} href={`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(w[6]+issue)}`} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center gap-2 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm font-semibold text-emerald-900 hover:bg-emerald-100"><MessageCircle className="h-4 w-4 shrink-0" />{issue}</a>)}</div>
+    <div className="grid gap-2">{w.slice(2,6).map((issue,index)=><a key={index} data-testid={`payment-help-issue-${index}`} href={paymentSupportLink(reference,w[6]+issue)} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center gap-2 rounded-lg border border-sky-300 bg-white px-3 py-2 text-sm font-semibold text-sky-900 hover:bg-sky-100"><MessageCircle className="h-4 w-4 shrink-0" />{issue}</a>)}</div>
     <p className="mt-3 text-xs text-slate-600">{w[7]}</p>
   </details>;
 }
@@ -221,22 +221,6 @@ export default function SubscriptionPage() {
       }));
     }
   };
-  const openWhatsApp = () => {
-    const message = ["Bonjour WinPulse !", "", i18n.t("Je viens d'effectuer le paiement pour activer mon plan {{v0}}.", {
-      v0: plan?.name || "WinPulse Pro"
-    }), i18n.t("R\xE9f\xE9rence : {{v0}}", {
-      v0: reference
-    }), i18n.t("Montant : {{v0}} FCFA", {
-      v0: formatXof(i18n, amount)
-    }), i18n.t("Num\xE9ro MTN MoMo utilis\xE9 : {{v0}}", {
-      v0: phone.trim()
-    }), i18n.t("Nom : {{v0}}", {
-      v0: payerName.trim()
-    }), i18n.t("Email : {{v0}}", {
-      v0: user?.email || ""
-    }), "", "Merci de vérifier mon paiement et d'activer mon accès."].join("\n");
-    window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
-  };
   return <AppLayout>
       <div className="wp-subscription mx-auto min-w-0 max-w-6xl space-y-6 px-4 py-7 pb-36 sm:px-6 lg:pb-10" data-testid="subscription-page-scroll">
         <header className="wp-editorial-hero rounded-3xl px-6 py-9 sm:px-12 sm:py-14">
@@ -253,9 +237,9 @@ export default function SubscriptionPage() {
           onPay={checkoutAvailable && !isCurrent && !returning ? openPayment : null} />}
         {usesEuroPricing && !stripeAvailable && !countryLoading && euroPaymentNotice}
         <PaymentReturnStatus refreshUser={refresh} />
+        <PaymentHelp i18n={i18n} reference={returning ? returnParams.get("reference") : reference} />
         <WinningExamples />
         <ReviewShowcase />
-        <PaymentHelp i18n={i18n} />
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,.8fr)]">
           <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 sm:p-6" data-testid="pro-comparison"><h2 className="text-xl font-extrabold text-slate-900">{w.compare}</h2><div className="mt-5 grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b pb-3 text-xs font-bold text-slate-500"><span>{w.feature}</span><span>Free</span><span className="text-orange-700">Pro</span></div>{[[w.selections,w.freeSelections,w.paidSelections],[w.availableData,w.preview,w.included],[w.savedSearches,'3','8'],[w.follow,w.included,w.included],[w.history,w.included,w.included],[w.combos,w.preview,w.included]].map(([label,free,pro],index)=><div key={index} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-4 text-xs leading-5 sm:text-sm"><span className="break-words font-semibold text-slate-800">{label}</span><span className="break-words text-slate-500">{free}</span><span className="break-words font-bold text-orange-700">{pro}</span></div>)}<p className="mt-4 text-xs leading-6 text-slate-500">{w.coverage}</p></section>
           <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" id="current-pro-offer" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{amountText}</strong><span className="text-sm text-slate-500">/ {durationText}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{usesEuroPricing ? (stripeAvailable ? stripeLabel : "") : duration === 7 ? i18n.t("Accès Pro pendant 7 jours après confirmation du paiement. Sans renouvellement automatique.") : w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent || (usesEuroPricing && !checkoutAvailable)} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent ? i18n.t('Plan actuel') : subscriptionTier !== 'free' ? i18n.t('Prolonger de 7 jours') : w.upgrade}</Button>}{usesEuroPricing ? (stripeAvailable && <div className="mt-4">{euroPaymentNotice}</div>) : <p className="mt-4 text-xs leading-6 text-slate-500">{method === "card" ? "Visa · Mastercard" : method === "mtn_ci" ? "MTN Mobile Money" : w.payment}</p>}</section>
@@ -305,7 +289,7 @@ export default function SubscriptionPage() {
                 </option>)}
               </select>}
               {paymentStep === 1 && !detectingCountry && !countryLoading && africanOptions}
-              {!usesEuroPricing && <div className="my-3"><PaymentHelp i18n={i18n} /></div>}
+              <div className="my-3"><PaymentHelp i18n={i18n} reference={reference} /></div>
               {usesEuroPricing && paymentStep === 1 && <div className="my-4">{euroPaymentNotice}</div>}
               {country && !usesEuroPricing && !paymentConfig && <p role="status" className="my-3 text-sm text-slate-600">
                 {i18n.t(countryLoading ? "Chargement…" : "Paiement momentanément indisponible. Réessaie dans un instant.")}
@@ -371,7 +355,7 @@ export default function SubscriptionPage() {
                       <li>{i18n.rich("3. V\xE9rifie le destinataire : {{v0}}.", {
                     v0: <strong>{i18n.tx(MOMO_RECIPIENT_NAME)}</strong>
                   })}</li>
-                      <li>{i18n.t("4. Garde le SMS de confirmation puis contacte WinPulse sur WhatsApp.")}</li>
+                      <li>{i18n.t("4. Garde le SMS de confirmation puis contacte WinPulse sur Telegram.")}</li>
                     </ol>
                   </div>
                 </div>)}
@@ -387,8 +371,8 @@ export default function SubscriptionPage() {
             }) : i18n.t("Continuer \u2014 {{v0}} FCFA", {
               v0: formatXof(i18n, amount)
             }))}
-                </button> : <button type="button" onClick={openWhatsApp} className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 text-sm sm:text-base font-extrabold text-white">
-                  <MessageCircle className="h-4 w-4" />{i18n.t("Envoyer la confirmation sur WhatsApp")}</button>)}
+                </button> : <a target="_blank" rel="noopener noreferrer" href={paymentSupportLink(reference)} className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-[#087ab4] px-4 text-sm sm:text-base font-extrabold text-white">
+                  <MessageCircle className="h-4 w-4" />{i18n.t("Envoyer la confirmation sur Telegram")}</a>)}
             </div>
           </div>
         </div>), document.body)}

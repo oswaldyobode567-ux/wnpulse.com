@@ -209,6 +209,33 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payments.verify_event(raw, signature), "cs_test_checkout")
         with self.assertRaises(HTTPException):
             payments.verify_event(raw+b" ", signature)
+        # Exercise the actual webhook and administrator views using the same offline DB.
+        import server
+        request = SimpleNamespace(body=AsyncMock(return_value=raw), headers={"stripe-signature":signature})
+        self.calls.retrieve_async.return_value = self.session(self.paid)
+        with patch.object(server, "db", self.db), patch.object(server, "_require_admin", AsyncMock()):
+            payload = {"sub":"admin"}
+            self.assertEqual((await server.admin_get_stats(payload))["approved_payments"], 0)
+            for _ in range(2):
+                self.assertEqual(await server.stripe_webhook(request), {"received":True})
+            confirmed = await server.admin_list_subscription_requests("approved", self.req["reference"], payload)
+            self.assertEqual(len(confirmed), 1)
+            payment = confirmed[0]
+            self.assertEqual(payment["payment_provider"], "stripe")
+            self.assertEqual(payment["payment_status"], "approved")
+            self.assertTrue(payment["stripe_verified_at"] and payment["activation_applied"])
+            self.assertEqual(await server.admin_list_subscription_requests("pending", "", payload), [])
+            self.assertEqual((await server.admin_get_stats(payload))["approved_payments"], 1)
+            await self.db.subscription_requests.insert_one(dict(
+                reference="PE-00000000", payment_provider="fedapay", status="approved",
+                created_at="2022-01-01T00:00:00Z", approved_at="2022-01-02T00:00:00Z"))
+            await self.db.subscription_requests.update_one({"_id":self.req["_id"]}, {"$set":{"created_at":"2021-12-31T00:00:00Z"}})
+            # Approval time takes priority over checkout creation time for both providers.
+            rows = await server.admin_list_subscription_requests("approved", "", payload)
+            self.assertEqual([r["payment_provider"] for r in rows], ["stripe", "fedapay"])
+            other_view = await server.admin_get_payments("approuve", payload)
+            self.assertEqual([r["reference"] for r in other_view], [r["reference"] for r in rows])
+            self.assertEqual((await self.db.users.find_one({"id":"u"}))["subscription"], "pro")
 
     async def test_shared_stripe_account_ignores_other_sites(self):
         await self.order()

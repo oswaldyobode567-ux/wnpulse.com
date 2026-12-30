@@ -1,3 +1,4 @@
+import { paymentSupportLink } from "@/lib/support.mjs";
 import { ArrowLeft, MessageCircle, Smartphone, Clock, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +11,6 @@ import { PAYMENT_CONFIG } from "@/config/paymentConfig";
  * @param {Object} props
  * @param {Object} props.tier - Subscription tier
  * @param {string} props.reference - Payment reference
- * @param {string} props.whatsappUrl - WhatsApp URL
  * @param {Function} props.onCopy - Copy handler
  * @param {Function} props.onMarkPaid - Mark as paid handler
  * @param {Function} props.onBack - Back button handler
@@ -18,7 +18,6 @@ import { PAYMENT_CONFIG } from "@/config/paymentConfig";
 export function PaymentStep2({
   tier,
   reference,
-  whatsappUrl,
   onCopy,
   onMarkPaid,
   onBack,
@@ -99,21 +98,21 @@ export function PaymentStep2({
           Confirme avec ton <strong>code PIN MTN</strong>.
         </li>
         <li>
-          Envoie la capture du SMS de confirmation sur WhatsApp{" "}
-          <span className="font-mono">{PAYMENT_CONFIG.whatsapp}</span>.
+          Envoie la capture du SMS de confirmation sur Telegram{" "}
+          <span className="font-mono">@wnpulse</span>.
         </li>
       </ol>
 
-      {/* WhatsApp Button */}
+      {/* Telegram Button */}
       <a
-        href={whatsappUrl}
+        href={paymentSupportLink(reference)}
         target="_blank"
         rel="noopener noreferrer"
-        className="flex items-center justify-center gap-2 w-full rounded-lg bg-[#25D366] hover:bg-[#1ebe5c] text-white font-bold py-2.5 transition-colors"
-        data-testid="payment-whatsapp-link"
+        className="flex items-center justify-center gap-2 w-full rounded-lg bg-[#087ab4] hover:bg-[#036698] text-white font-bold py-2.5 transition-colors"
+        data-testid="payment-telegram-link"
       >
         <MessageCircle className="h-4 w-4" />
-        Confirmer sur WhatsApp ({PAYMENT_CONFIG.whatsapp})
+        Confirmer sur Telegram (@wnpulse)
       </a>
 
       {/* Info Box */}

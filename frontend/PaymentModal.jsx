@@ -1,3 +1,4 @@
+import { paymentSupportLink } from "./src/lib/support.mjs";
 import { useEffect, useMemo, useState } from "react";
 import api from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,6 @@ import {
 
 const MOMO_NUMBER = "+229 01 66 28 06 03";
 const MOMO_RECIPIENT_NAME = "KOUKPAKI VIANEY";
-const WHATSAPP_NUMBER = "4915908036954";
 const WINPULSE_MONTHLY_PRICE_XOF = 10500;
 const FALLBACK_PLAN = {
   id: "pro",
@@ -280,32 +280,7 @@ export default function PaymentModal({
     }
   };
 
-  const openWhatsApp = () => {
-    const message = [
-      "Bonjour WinPulse !",
-      "",
-      `Je viens d'effectuer le paiement pour activer mon plan ${plan?.name || "WinPulse Pro"}.`,
-      "",
-      `Référence : ${reference}`,
-      `Montant : ${formatXof(amount)} FCFA`,
-      `Numéro MTN MoMo utilisé : ${phone.trim()}`,
-      `Destinataire payé : ${MOMO_RECIPIENT_NAME}`,
-      `Nom : ${payerName.trim()}`,
-      `Email du compte : ${user?.email || ""}`,
-      "",
-      "Voici la confirmation de paiement. Merci de vérifier et d'activer mon accès.",
-    ].join("\n");
-
-    const url = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
-      message
-    )}`;
-
-    window.open(
-      url,
-      "_blank",
-      "noopener,noreferrer"
-    );
-  };
+  const openTelegram = () => window.open(paymentSupportLink(reference), "_blank", "noopener,noreferrer");
 
   return (
     <div
@@ -520,7 +495,7 @@ export default function PaymentModal({
                   </li>
 
                   <li>
-                    4. Garde le SMS de confirmation MTN puis envoie la confirmation à WinPulse sur WhatsApp.
+                    4. Garde le SMS de confirmation MTN puis envoie la confirmation à WinPulse sur Telegram.
                   </li>
                 </ol>
               </div>
@@ -560,12 +535,12 @@ export default function PaymentModal({
             <div className="grid gap-2">
               <Button
                 type="button"
-                onClick={openWhatsApp}
-                className="h-12 w-full bg-[#25D366] text-white hover:bg-[#1ebe5c]"
-                data-testid="payment-whatsapp-button"
+                onClick={openTelegram}
+                className="h-12 w-full bg-[#087ab4] text-white hover:bg-[#036698]"
+                data-testid="payment-telegram-button"
               >
                 <MessageCircle className="mr-2 h-4 w-4" />
-                Envoyer la confirmation sur WhatsApp
+                Envoyer la confirmation sur Telegram
               </Button>
 
               <Button

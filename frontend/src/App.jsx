@@ -3,7 +3,7 @@ import { MatchShareBasketProvider } from "@/contexts/MatchShareBasket";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigationType, Link } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { Toaster, toast } from "@/components/ui/sonner";
-import WhatsAppWidget from "@/components/WhatsAppWidget";
+import SupportWidget from "@/components/SupportWidget";
 import PageTracker from "@/components/PageTracker";
 import { LanguageProvider, LanguageSwitcher, useLanguage, FollowedPicksPage, ExperienceProvider, useExperienceCopy } from "@/components/AppLayout";
 import { Component, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -164,7 +164,7 @@ export default function App() {
         <PageTracker />
         <QualitySignals />
         <ReleaseNotice />
-        <ContextualWhatsAppWidget />
+        <ContextualSupportWidget />
         <LocalizedToaster />
       </BrowserRouter>
       </ExperienceProvider></MatchShareBasketProvider>
@@ -190,7 +190,7 @@ function PublicLanguageBar() {
   if (pathname === "/" || pathname === "/app" || pathname.startsWith("/app/")) return null;
   return <div className="border-b border-neutral-200 bg-white px-4 py-2" data-testid="public-language-bar">
     <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-end gap-3">
-      <WhatsAppWidget inline />
+      <SupportWidget inline />
       {!(user && pathname === "/resultats") && <FeedbackSettings language={language} />}
       <span className="hidden text-sm font-semibold text-slate-600 sm:inline">{t("Langue de l’interface")}</span>
       <LanguageSwitcher compact />
@@ -229,7 +229,7 @@ class RouteErrorBoundary extends Component {
 function RouteBoundary({children}){const {pathname}=useLocation();const w=useExperienceCopy();return <RouteErrorBoundary route={pathname} words={w}>{children}</RouteErrorBoundary>;}
 
 function LegacyCatalogueRedirect(){const {search,hash}=useLocation();return <Navigate to={{pathname:"/app",search,hash}} replace />;}
-function ContextualWhatsAppWidget(){const {pathname}=useLocation();return pathname==='/app/profil'?<WhatsAppWidget/>:null;}
+function ContextualSupportWidget(){const {pathname}=useLocation();return pathname==='/app/profil'?<SupportWidget/>:null;}
 
 // A suspended mobile tab can keep running the previous bundle for days.
 // Offer a reload on return, never interrupt a form or a payment automatically.

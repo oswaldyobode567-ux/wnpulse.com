@@ -10521,7 +10521,7 @@ FEDAPAY_WEBHOOK_TOLERANCE_SECONDS = 300
 
 MOMO_NUMBER = "+229 01 66 28 06 03"
 MOMO_RECIPIENT_NAME = "KOUKPAKI VIANEY"
-PAYMENT_WHATSAPP_NUMBER = "+49 159 08036954"
+PAYMENT_TELEGRAM_URL = "https://t.me/wnpulse"
 
 
 def _fedapay_base_url() -> str:
@@ -11100,21 +11100,6 @@ async def request_subscription_upgrade(
 
     manual = await _create_manual_subscription_request(user, plan)
     reference = manual["reference"]
-    whatsapp_message = (
-        f"Bonjour WinPulse !\n"
-        f"Je viens d'effectuer le paiement pour activer mon plan *{plan['name']}*.\n\n"
-        f"• Référence : *{reference}*\n"
-        f"• Montant : *{plan['price_fcfa']:,} FCFA*".replace(",", " ") + "\n"
-        f"• Numéro MTN MoMo utilisé : *[TON NUMERO]*\n"
-        f"• Destinataire payé : *{MOMO_RECIPIENT_NAME}*\n"
-        f"• Nom : *[TON NOM]*\n"
-        f"• Email du compte : *{user['email']}*\n\n"
-        f"Voici la capture du SMS de confirmation MTN. Merci d'activer mon accès 🚀"
-    )
-    whatsapp_link = (
-        f"https://wa.me/{PAYMENT_WHATSAPP_NUMBER.replace('+', '').replace(' ', '')}"
-        f"?text={whatsapp_message}"
-    )
     return {
         **manual,
         "payment_instructions": {
@@ -11124,13 +11109,11 @@ async def request_subscription_upgrade(
             "steps": [
                 "Effectue le paiement MTN MoMo.",
                 "Garde le SMS de confirmation.",
-                "Envoie la confirmation sur WhatsApp.",
+                "Envoie la confirmation sur Telegram à @wnpulse.",
                 "Ton acces est active apres verification.",
             ],
         },
-        "whatsapp_number": PAYMENT_WHATSAPP_NUMBER,
-        "whatsapp_message": whatsapp_message,
-        "whatsapp_link": whatsapp_link,
+        "telegram_link": f"{PAYMENT_TELEGRAM_URL}?text={reference}",
     }
 
 
@@ -11646,7 +11629,8 @@ async def admin_get_payments(
         status_filter.lower().strip(), status_filter
     )
     query = {} if internal_status == "all" else {"status": internal_status}
-    requests = await db.subscription_requests.find(query).sort("created_at", -1).to_list(length=200)
+    sort_field = "approved_at" if internal_status == "approved" else "created_at"
+    requests = await db.subscription_requests.find(query).sort(sort_field, -1).to_list(length=200)
     for r in requests:
         r.pop("_id", None)
     return requests
@@ -11882,7 +11866,8 @@ async def admin_list_subscription_requests(
     query = {} if status_filter == "all" else {"status": status_filter}
     if reference.strip():
         query["reference"] = reference.strip().upper()
-    requests = await db.subscription_requests.find(query).sort("created_at", -1).to_list(length=200)
+    sort_field = "approved_at" if status_filter == "approved" else "created_at"
+    requests = await db.subscription_requests.find(query).sort(sort_field, -1).to_list(length=200)
     contacts = {}
     if status_filter in ("pending", "all"):
         ids = list({r.get("user_id") for r in requests if r.get("status") == "pending" and isinstance(r.get("user_id"), str) and r.get("user_id")})
@@ -19152,6 +19137,7 @@ async def _quality_startup():
         await asyncio.wait_for(db.subscription_requests.create_index([("user_id", 1), ("status", 1)]), timeout=5)
         await asyncio.wait_for(db.subscription_requests.create_index("created_at"), timeout=5)
         await asyncio.wait_for(db.subscription_requests.create_index("stripe_session_id", unique=True, sparse=True), timeout=5)
+        await asyncio.wait_for(db.subscription_requests.create_index([("status", 1), ("approved_at", -1)]), timeout=5)
         await asyncio.wait_for(db.quality_daily.create_index("expires_at", expireAfterSeconds=0), timeout=5)
     except Exception:
         logging.getLogger("winpulse.quality").warning("Quality indexes unavailable")

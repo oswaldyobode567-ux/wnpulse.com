@@ -1,3 +1,4 @@
+import { TELEGRAM_SUPPORT } from "@/lib/support.mjs";
 /** WinPulse · Public information about the operator and its providers. */
 import { useParams, Link, Navigate } from "react-router-dom";
 import { Card } from "@/components/ui/card";
@@ -16,7 +17,6 @@ const COMPANY = {
   publicationDirector: "",
   email: "contact@wnpulse.com",
   phone: "+4915908036954",
-  whatsapp: "+4915908036954",
   domain: "wnpulse.com",
 };
 
@@ -719,7 +719,7 @@ const LEGAL_MESSAGES = {
     "Dernière mise à jour :": "Dernière mise à jour :",
     "Sommaire de ce document": "Sommaire de ce document",
     "Une question ? Contactez-nous": "Une question ? Contactez-nous",
-    "Contacter le support sur WhatsApp": "Contacter le support sur WhatsApp",
+    "Contacter le support sur Telegram": "Contacter le support sur Telegram",
     "← Retour à l’accueil WinPulse": "← Retour à l’accueil WinPulse",
     "Siège social": "Siège social",
     "Date de constitution": "Date de constitution",
@@ -877,7 +877,7 @@ const LEGAL_MESSAGES = {
     "Dernière mise à jour :": "Last updated:",
     "Sommaire de ce document": "Contents of this document",
     "Une question ? Contactez-nous": "Questions? Contact us",
-    "Contacter le support sur WhatsApp": "Contact support on WhatsApp",
+    "Contacter le support sur Telegram": "Contact support on Telegram",
     "← Retour à l’accueil WinPulse": "← Back to WinPulse home",
     "Siège social": "Registered office",
     "Date de constitution": "Incorporation date",
@@ -1035,7 +1035,7 @@ const LEGAL_MESSAGES = {
     "Dernière mise à jour :": "Última actualización:",
     "Sommaire de ce document": "Índice de este documento",
     "Une question ? Contactez-nous": "¿Tiene preguntas? Contáctenos",
-    "Contacter le support sur WhatsApp": "Contactar con soporte por WhatsApp",
+    "Contacter le support sur Telegram": "Contactar con soporte por Telegram",
     "← Retour à l’accueil WinPulse": "← Volver al inicio de WinPulse",
     "Siège social": "Domicilio social",
     "Date de constitution": "Fecha de constitución",
@@ -1193,7 +1193,7 @@ const LEGAL_MESSAGES = {
     "Dernière mise à jour :": "Última atualização:",
     "Sommaire de ce document": "Índice deste documento",
     "Une question ? Contactez-nous": "Tem dúvidas? Contacte-nos",
-    "Contacter le support sur WhatsApp": "Contactar o apoio pelo WhatsApp",
+    "Contacter le support sur Telegram": "Contactar o apoio pelo Telegram",
     "← Retour à l’accueil WinPulse": "← Voltar ao início da WinPulse",
     "Siège social": "Sede social",
     "Date de constitution": "Data de constituição",
@@ -1351,7 +1351,7 @@ const LEGAL_MESSAGES = {
     "Dernière mise à jour :": "Zuletzt aktualisiert:",
     "Sommaire de ce document": "Inhalt dieses Dokuments",
     "Une question ? Contactez-nous": "Fragen? Kontaktieren Sie uns",
-    "Contacter le support sur WhatsApp": "Support über WhatsApp kontaktieren",
+    "Contacter le support sur Telegram": "Support über Telegram kontaktieren",
     "← Retour à l’accueil WinPulse": "← Zurück zur WinPulse-Startseite",
     "Siège social": "Sitz der Gesellschaft",
     "Date de constitution": "Gründungsdatum",
@@ -1509,7 +1509,7 @@ const LEGAL_MESSAGES = {
     "Dernière mise à jour :": "آخر تحديث:",
     "Sommaire de ce document": "محتويات هذه الوثيقة",
     "Une question ? Contactez-nous": "هل لديك سؤال؟ تواصل معنا",
-    "Contacter le support sur WhatsApp": "التواصل مع الدعم عبر WhatsApp",
+    "Contacter le support sur Telegram": "التواصل مع الدعم عبر Telegram",
     "← Retour à l’accueil WinPulse": "العودة إلى الصفحة الرئيسية لـ WinPulse →",
     "Siège social": "المقر المسجل",
     "Date de constitution": "تاريخ التأسيس",
@@ -1646,7 +1646,7 @@ export default function LegalPage() {
           <div className="flex min-w-0 items-start gap-3"><Phone aria-hidden="true" className="mt-1 h-5 w-5 shrink-0 text-orange-700" /><a dir="ltr" href={`tel:${COMPANY.phone}`} className="text-slate-700 hover:text-orange-700">{COMPANY.phone}</a></div>
           <div className="flex min-w-0 items-start gap-3 sm:col-span-2"><MapPin aria-hidden="true" className="mt-1 h-5 w-5 shrink-0 text-orange-700" /><span className="min-w-0 break-words text-slate-700"><bdi>{COMPANY.fullAddress}</bdi></span></div>
         </div>
-        <a href={`https://wa.me/${COMPANY.whatsapp.replace(/\D/g, "")}`} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-12 items-center justify-center rounded-xl bg-orange-600 px-5 py-3 text-base font-semibold text-white hover:bg-orange-700">{t("Contacter le support sur WhatsApp")}</a>
+        <a href={TELEGRAM_SUPPORT} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-12 items-center justify-center rounded-xl bg-orange-600 px-5 py-3 text-base font-semibold text-white hover:bg-orange-700">{t("Contacter le support sur Telegram")}</a>
       </Card>
       <div className="mt-7 text-center"><Link to="/" className="inline-flex min-h-12 items-center px-3 text-base text-slate-600 hover:text-orange-700">{t("← Retour à l’accueil WinPulse")}</Link></div>
     </main>

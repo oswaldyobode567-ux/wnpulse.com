@@ -18,7 +18,7 @@ from pymongo import ReturnDocument
 
 def load_handlers():
     constants = {"WINPULSE_MONTHLY_PRICE_XOF", "SUBSCRIPTION_PLANS", "INTERNATIONAL_PAYMENT_COUNTRIES", "EUROPE_PAYMENT_COUNTRIES",
-                 "AFRICA_PAYMENT_COUNTRIES", "PAYMENT_WHATSAPP_NUMBER"}
+                 "AFRICA_PAYMENT_COUNTRIES", "PAYMENT_TELEGRAM_URL"}
     functions = {"_regional_plans", "_regional_payment_config", "_canonical_subscription_plans",
                  "_payment_country", "_generate_reference", "subscription_checkout",
                  "pending_wero_payment",

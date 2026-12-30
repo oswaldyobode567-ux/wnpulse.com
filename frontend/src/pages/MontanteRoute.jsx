@@ -6,7 +6,6 @@ import { loadComboData } from "@/lib/comboRequest";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigationType, Link } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { Toaster } from "@/components/ui/sonner";
-import WhatsAppWidget from "@/components/WhatsAppWidget";
 import PageTracker from "@/components/PageTracker";
 import AppLayout, { LanguageProvider, LanguageSwitcher, useLanguage, usePageLanguage, FollowedPicksPage, ExperienceProvider, useExperienceCopy, useExperiencePreferences } from "@/components/AppLayout";
 import { Card } from "@/components/ui/card";
