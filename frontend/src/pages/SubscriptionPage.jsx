@@ -5,7 +5,7 @@ import { DurationOffers, periodLabel, durationCopy, stripeCopy } from "@/compone
 import { paymentSupportLink } from "@/lib/support.mjs";
 import { useSearchParams } from "react-router-dom";
 import { journeyToken, trackJourney } from "@/lib/journey";
-import { fedapayAdvice, METHOD_LABELS } from "@/lib/fedapayMethods.mjs";
+import { africanPaymentMethods, fedapayAdvice, METHOD_LABELS } from "@/lib/fedapayMethods.mjs";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { countryOptions, regionalPrice, usePaymentCountry, useRegionalPaymentConfig } from "@/lib/paymentRegion";
@@ -74,9 +74,9 @@ export default function SubscriptionPage() {
     setReference("");
     setPaymentError("");
   }, [country]);
-  const methods = paymentConfig?.methods || {};
+  const methods = africanPaymentMethods(paymentConfig?.methods);
   const method = methods[chosenMethod] ? chosenMethod : Object.keys(methods)[0] || "default";
-  const provider = methods[method] || paymentConfig?.provider;
+  const provider = usesEuroPricing ? paymentConfig?.provider : methods[method];
   const stripeAvailable = provider === "stripe" && paymentConfig?.stripe_enabled === true;
   const usesFedaPay = provider === "fedapay";
   const needsPayer = (usesFedaPay && method === "default") || provider === "manual_momo";
@@ -109,6 +109,7 @@ export default function SubscriptionPage() {
   const subscriptionTier = String(user?.subscription_tier || user?.subscription || "free").toLowerCase();
   const isCurrent = Boolean(user?.is_admin || (subscriptionTier !== "free" && duration !== 7));
   const amount = regionPrice.amount;
+  const paymentUnavailable = Boolean(country && !countryLoading && !checkoutAvailable);
   const openPayment = () => {
     setPayerName(user?.full_name || user?.name || "");
     setPhone("");
@@ -242,12 +243,12 @@ export default function SubscriptionPage() {
         <ReviewShowcase />
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,.8fr)]">
           <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 sm:p-6" data-testid="pro-comparison"><h2 className="text-xl font-extrabold text-slate-900">{w.compare}</h2><div className="mt-5 grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b pb-3 text-xs font-bold text-slate-500"><span>{w.feature}</span><span>Free</span><span className="text-orange-700">Pro</span></div>{[[w.selections,w.freeSelections,w.paidSelections],[w.availableData,w.preview,w.included],[w.savedSearches,'3','8'],[w.follow,w.included,w.included],[w.history,w.included,w.included],[w.combos,w.preview,w.included]].map(([label,free,pro],index)=><div key={index} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-4 text-xs leading-5 sm:text-sm"><span className="break-words font-semibold text-slate-800">{label}</span><span className="break-words text-slate-500">{free}</span><span className="break-words font-bold text-orange-700">{pro}</span></div>)}<p className="mt-4 text-xs leading-6 text-slate-500">{w.coverage}</p></section>
-          <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" id="current-pro-offer" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{amountText}</strong><span className="text-sm text-slate-500">/ {durationText}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{usesEuroPricing ? (stripeAvailable ? stripeLabel : "") : duration === 7 ? i18n.t("Accès Pro pendant 7 jours après confirmation du paiement. Sans renouvellement automatique.") : w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent || (usesEuroPricing && !checkoutAvailable)} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent ? i18n.t('Plan actuel') : subscriptionTier !== 'free' ? i18n.t('Prolonger de 7 jours') : w.upgrade}</Button>}{usesEuroPricing ? (stripeAvailable && <div className="mt-4">{euroPaymentNotice}</div>) : <p className="mt-4 text-xs leading-6 text-slate-500">{METHOD_LABELS[method] || w.payment}</p>}</section>
+          <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" id="current-pro-offer" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{amountText}</strong><span className="text-sm text-slate-500">/ {durationText}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{usesEuroPricing ? (stripeAvailable ? stripeLabel : "") : duration === 7 ? i18n.t("Accès Pro pendant 7 jours après confirmation du paiement. Sans renouvellement automatique.") : w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent || paymentUnavailable || (usesEuroPricing && !checkoutAvailable)} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent ? i18n.t('Plan actuel') : subscriptionTier !== 'free' ? i18n.t('Prolonger de 7 jours') : w.upgrade}</Button>}{usesEuroPricing ? (stripeAvailable && <div className="mt-4">{euroPaymentNotice}</div>) : <p className="mt-4 text-xs leading-6 text-slate-500">{paymentUnavailable ? i18n.t("Les paiements pour ce pays seront disponibles prochainement.") : METHOD_LABELS[method] || w.payment}</p>}</section>
         </div>
         <p className="rounded-2xl bg-slate-100 p-4 text-xs leading-6 text-slate-600">{w.note}</p>
       </div>
 
-      {i18n.tx(subscriptionTier === "free" && !isCurrent && !paymentOpen && !returning && <div className="lg:hidden fixed inset-x-0 z-[90] px-3 pointer-events-none" style={{
+      {i18n.tx(subscriptionTier === "free" && !isCurrent && !paymentOpen && !returning && !paymentUnavailable && <div className="lg:hidden fixed inset-x-0 z-[90] px-3 pointer-events-none" style={{
       bottom: "calc(4rem + env(safe-area-inset-bottom))"
     }} data-testid="subscription-mobile-sticky-cta">
           <div className="pointer-events-auto mx-auto flex w-full max-w-2xl items-center gap-3 rounded-2xl border border-orange-200 bg-white/95 p-3 shadow-[0_-8px_28px_rgba(15,23,42,0.16)] backdrop-blur-xl">
@@ -456,7 +457,7 @@ const DIRECT_CARD_COPY = {
 
 function AfricanMethods({i18n, country, methods, method, provider, disabled, onChange}) {
   const language = i18n.language || i18n.locale;
-  if (!provider) return <p role="status">{i18n.t("Paiement momentanément indisponible. Réessaie dans un instant.")}</p>;
+  if (!provider) return <p role="status" className="mt-3 text-sm text-slate-600">{i18n.t("Les paiements pour ce pays seront disponibles prochainement.")}</p>;
   if (method === "default") return provider === "fedapay" ? <NetworkAdvice country={country} language={language} /> : null;
   const options = Object.keys(methods);
   const advice = fedapayAdvice(country, language);
@@ -489,9 +490,7 @@ function NetworkAdvice({country,language}) {
   const advice = fedapayAdvice(country, language);
   if (!advice) return null;
   return <div role="status" data-testid="fedapay-network-advice" className="my-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm leading-5 text-emerald-950">
-    {advice.networks && <p>{advice.label} <strong>{advice.networks}</strong></p>}
-    <p>{advice.card}</p>
-    {advice.warning && <p className="mt-2 font-semibold text-amber-900">{advice.warning}</p>}
+    {advice.networks && <p><strong>{advice.networks}</strong></p>}
     <p className="mt-2 text-xs">{advice.debit}</p>
   </div>;
 }

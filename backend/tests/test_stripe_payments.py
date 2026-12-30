@@ -133,8 +133,8 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException):
             await self.order("pro-12m", "CM", "card")
         with patch.dict(os.environ, {"STRIPE_ENABLED": "false"}):
-            self.assertEqual(config("CI")["methods"], {"mtn_ci": "fedapay", "card": "fedapay"})
-            self.assertEqual(config("SN")["methods"], {"card": "fedapay", "free_sn": "fedapay"})
+            self.assertEqual(config("CI")["methods"], {"mtn_ci": "fedapay"})
+            self.assertEqual(config("SN")["methods"], {"free_sn": "fedapay"})
             with self.assertRaises(HTTPException):
                 await self.api["subscription_checkout"](SimpleNamespace(tier="pro", country="SN",
                     journey_token=None, payment_method="card", expected_provider="stripe"), {"sub":"u"})
@@ -144,6 +144,27 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(feda.await_args.kwargs["method"], "mtn_ci")
         self.assertEqual(feda.await_args.args[1]["price_fcfa"], 10500)
         self.calls.create_async.assert_not_awaited()
+
+    @patch.dict(os.environ, {"STRIPE_ENABLED": "false"})
+    async def test_fedapay_accepts_only_local_networks_and_rejects_stale_card_requests(self):
+        config = self.api["_regional_payment_config"]
+        feda = self.api["_create_fedapay_subscription_payment"] = AsyncMock()
+        networks = {"BJ": "default", "TG": "default", "CI": "mtn_ci", "SN": "free_sn", "NE": "airtel_ne"}
+        for code in self.api["AFRICA_PAYMENT_COUNTRIES"]:
+            offer = config(code)
+            self.assertEqual(offer["methods"], {networks[code]: "fedapay"} if code in networks else {})
+            self.assertEqual(offer["enabled"], code in networks)
+            with self.assertRaises(HTTPException) as error:
+                await self.order("pro", code, "card")
+            self.assertEqual(error.exception.status_code, 409 if code in networks else 503)
+        feda.assert_not_awaited()
+        self.calls.create_async.assert_not_awaited()
+        for code, method in networks.items():
+            await self.api["subscription_checkout"](SimpleNamespace(tier="pro", country=code,
+                journey_token=None, payment_method=method, expected_provider="fedapay",
+                payer_name="Test", phone=""), {"sub":"u"})
+            self.assertEqual(feda.await_args.kwargs["method"], method)
+            self.assertEqual(feda.await_args.args[1]["price_fcfa"], 10500)
 
     async def test_free_money_is_only_available_in_senegal_through_fedapay(self):
         feda = self.api["_create_fedapay_subscription_payment"] = AsyncMock()
@@ -344,7 +365,7 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
                 for code in ("DE","US"):
                     self.assertEqual(config(code)["provider"], "stripe" if expected else None)
                 self.assertFalse(config("CA")["enabled"])
-                self.assertEqual(config("CI")["methods"], {"mtn_ci":"fedapay","card":"fedapay"})
+                self.assertEqual(config("CI")["methods"], {"mtn_ci":"fedapay"})
             client.webhook_endpoints.list_async = AsyncMock(return_value=SimpleNamespace(to_dict=lambda:{"data":[endpoint]}))
             for charges, cards in [(False, "active"), (True, "pending"), (True, "inactive")]:
                 account = {"charges_enabled":charges,"capabilities":{"card_payments":cards}}

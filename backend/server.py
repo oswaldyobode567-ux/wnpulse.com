@@ -10448,19 +10448,15 @@ def _regional_payment_config(country=""):
     stripe_ready = bool(country and country not in {"BJ", "TG"}
                         and os.getenv("STRIPE_ENABLED", "").lower() in {"true", "verified"}
                         and stripe_payments.available(country))
+    # This merchant accepts Mobile Money only on FedaPay. Cards require Stripe.
     methods = {}
-    if country == "CI" and FEDAPAY_ENABLED:
-        methods["mtn_ci"] = "fedapay"
+    network = {"CI": "mtn_ci", "SN": "free_sn", "NE": "airtel_ne"}.get(country)
+    if FEDAPAY_ENABLED and network:
+        methods[network] = "fedapay"
     if country in {"BJ", "TG", ""}:
         methods["default"] = "fedapay" if FEDAPAY_ENABLED else "manual_momo"
     elif stripe_ready:
         methods["card"] = "stripe"
-    elif FEDAPAY_ENABLED:
-        # FedaPay controls the final instrument list on its hosted page.
-        methods["card"] = "fedapay"
-    # Preserve the card default for existing Senegalese clients.
-    if country == "SN" and FEDAPAY_ENABLED:
-        methods["free_sn"] = "fedapay"
     provider = next(iter(methods.values()), None)
     return {"country": country, "currency": "XOF", "amount_minor": plan["amount_minor"],
             "duration_days": plan["duration_days"], "plan_id": plan["id"],
