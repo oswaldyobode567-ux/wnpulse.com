@@ -124,15 +124,17 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
         for code in ("BJ", "TG"):
             self.assertEqual(config(code)["methods"], {"default": "fedapay"})
         self.assertEqual(config("CI")["methods"], {"mtn_ci": "fedapay", "card": "stripe"})
-        for code in ("SN", "NG", "CM"):
+        self.assertEqual(config("SN")["methods"], {"card": "stripe", "free_sn": "fedapay"})
+        for code in ("NG", "CM"):
             self.assertEqual(config(code)["methods"], {"card": "stripe"})
+        for code in ("SN", "NG", "CM"):
             with self.assertRaises(HTTPException):
                 await self.order("pro", code, "mtn_ci")
         with self.assertRaises(HTTPException):
             await self.order("pro-12m", "CM", "card")
         with patch.dict(os.environ, {"STRIPE_ENABLED": "false"}):
             self.assertEqual(config("CI")["methods"], {"mtn_ci": "fedapay", "card": "fedapay"})
-            self.assertEqual(config("SN")["methods"], {"card": "fedapay"})
+            self.assertEqual(config("SN")["methods"], {"card": "fedapay", "free_sn": "fedapay"})
             with self.assertRaises(HTTPException):
                 await self.api["subscription_checkout"](SimpleNamespace(tier="pro", country="SN",
                     journey_token=None, payment_method="card", expected_provider="stripe"), {"sub":"u"})
@@ -141,6 +143,30 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
             journey_token=None, payment_method="mtn_ci", payer_name="", phone=""), {"sub":"u"})
         self.assertEqual(feda.await_args.kwargs["method"], "mtn_ci")
         self.assertEqual(feda.await_args.args[1]["price_fcfa"], 10500)
+        self.calls.create_async.assert_not_awaited()
+
+    async def test_free_money_is_only_available_in_senegal_through_fedapay(self):
+        feda = self.api["_create_fedapay_subscription_payment"] = AsyncMock()
+        async def checkout(country):
+            return await self.api["subscription_checkout"](SimpleNamespace(
+                tier="pro", country=country, journey_token=None, payment_method="free_sn",
+                expected_provider="fedapay", payer_name="", phone=""), {"sub": "u"})
+
+        for country in ("CI", "TG", "BJ", "NG", "FR"):
+            with self.assertRaises(HTTPException) as error:
+                await checkout(country)
+            self.assertEqual(error.exception.status_code, 409)
+        with patch.dict(self.api, {"FEDAPAY_ENABLED": False}):
+            self.assertEqual(self.api["_regional_payment_config"]("SN")["methods"], {"card": "stripe"})
+            with self.assertRaises(HTTPException):
+                await checkout("SN")
+        feda.assert_not_awaited()
+        for stripe_enabled in ("true", "false"):
+            with patch.dict(os.environ, {"STRIPE_ENABLED": stripe_enabled}):
+                await checkout("SN")
+                args = feda.await_args
+                self.assertEqual((args.kwargs["country"], args.kwargs["method"]), ("SN", "free_sn"))
+                self.assertEqual((args.args[1]["price_fcfa"], args.args[1]["duration_days"]), (10500, 30))
         self.calls.create_async.assert_not_awaited()
 
     async def test_xof_is_zero_decimal_and_card_settlement_uses_server_currency(self):

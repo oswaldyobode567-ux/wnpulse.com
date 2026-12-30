@@ -1,17 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fedapayAdvice } from '../src/lib/fedapayMethods.mjs';
+import { fedapayAdvice, METHOD_LABELS } from '../src/lib/fedapayMethods.mjs';
 
-test('CI offers MTN while SN and NG have no mobile network advice', () => {
+test('Free Money maps to Free Sénégal and MTN remains specific to CI', () => {
   for (const language of ['fr','en','es','pt','de','ar']) {
     const advice = fedapayAdvice('CI', language);
     assert.equal(advice.networks, 'MTN Mobile Money');
     assert.match(advice.warning, /Wave/);
     assert.match(advice.card, /Visa/);
-    for (const code of ['SN', 'NG']) {
-      assert.equal(fedapayAdvice(code, language).networks, null);
-      assert.equal(fedapayAdvice(code, language).warning, null);
-    }
+    assert.equal(METHOD_LABELS.free_sn, 'Free Money');
+    assert.equal(fedapayAdvice('SN', language).networks, 'Free Sénégal');
+    assert.equal(fedapayAdvice('SN', language).warning, null);
+    assert.equal(fedapayAdvice('NG', language).networks, null);
+    assert.equal(fedapayAdvice('NG', language).warning, null);
   }
 });
 

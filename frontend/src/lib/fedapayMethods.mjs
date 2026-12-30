@@ -1,9 +1,15 @@
 // FedaPay's published collection matrix: https://docs.fedapay.com/fr/payment-methods
 // The actual hosted checkout is controlled by the merchant's FedaPay settings.
+export const METHOD_LABELS = Object.freeze({
+  card: 'Visa / Mastercard',
+  mtn_ci: 'MTN Mobile Money',
+  free_sn: 'Free Money',
+});
 const NETWORKS = Object.freeze({
   BJ: 'MTN Mobile Money, Moov Money, Celtiis, BMO, Coris Money',
   TG: 'Mixx by Yas, Moov Money',
-  CI: 'MTN Mobile Money',
+  CI: METHOD_LABELS.mtn_ci,
+  SN: 'Free Sénégal',
   NE: 'Airtel Money',
 });
 const COPY = {

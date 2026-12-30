@@ -5,7 +5,7 @@ import { DurationOffers, periodLabel, durationCopy, stripeCopy } from "@/compone
 import { paymentSupportLink } from "@/lib/support.mjs";
 import { useSearchParams } from "react-router-dom";
 import { journeyToken, trackJourney } from "@/lib/journey";
-import { fedapayAdvice } from "@/lib/fedapayMethods.mjs";
+import { fedapayAdvice, METHOD_LABELS } from "@/lib/fedapayMethods.mjs";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { countryOptions, regionalPrice, usePaymentCountry, useRegionalPaymentConfig } from "@/lib/paymentRegion";
@@ -242,7 +242,7 @@ export default function SubscriptionPage() {
         <ReviewShowcase />
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,.8fr)]">
           <section className="min-w-0 rounded-3xl border border-slate-200 bg-white p-4 sm:p-6" data-testid="pro-comparison"><h2 className="text-xl font-extrabold text-slate-900">{w.compare}</h2><div className="mt-5 grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 border-b pb-3 text-xs font-bold text-slate-500"><span>{w.feature}</span><span>Free</span><span className="text-orange-700">Pro</span></div>{[[w.selections,w.freeSelections,w.paidSelections],[w.availableData,w.preview,w.included],[w.savedSearches,'3','8'],[w.follow,w.included,w.included],[w.history,w.included,w.included],[w.combos,w.preview,w.included]].map(([label,free,pro],index)=><div key={index} className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-start gap-2 border-b border-slate-100 py-4 text-xs leading-5 sm:text-sm"><span className="break-words font-semibold text-slate-800">{label}</span><span className="break-words text-slate-500">{free}</span><span className="break-words font-bold text-orange-700">{pro}</span></div>)}<p className="mt-4 text-xs leading-6 text-slate-500">{w.coverage}</p></section>
-          <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" id="current-pro-offer" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{amountText}</strong><span className="text-sm text-slate-500">/ {durationText}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{usesEuroPricing ? (stripeAvailable ? stripeLabel : "") : duration === 7 ? i18n.t("Accès Pro pendant 7 jours après confirmation du paiement. Sans renouvellement automatique.") : w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent || (usesEuroPricing && !checkoutAvailable)} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent ? i18n.t('Plan actuel') : subscriptionTier !== 'free' ? i18n.t('Prolonger de 7 jours') : w.upgrade}</Button>}{usesEuroPricing ? (stripeAvailable && <div className="mt-4">{euroPaymentNotice}</div>) : <p className="mt-4 text-xs leading-6 text-slate-500">{method === "card" ? "Visa · Mastercard" : method === "mtn_ci" ? "MTN Mobile Money" : w.payment}</p>}</section>
+          <section className="wp-editorial-plan rounded-3xl border bg-white p-6 sm:p-8" id="current-pro-offer" data-testid={`plan-${plan.id}`}><span className="inline-flex rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-700">WinPulse Pro</span><div className="mt-5 flex flex-wrap items-baseline gap-2"><strong className="font-heading text-4xl font-black tracking-tight text-slate-900">{amountText}</strong><span className="text-sm text-slate-500">/ {durationText}</span></div><p className="mt-4 text-sm leading-6 text-slate-500">{usesEuroPricing ? (stripeAvailable ? stripeLabel : "") : duration === 7 ? i18n.t("Accès Pro pendant 7 jours après confirmation du paiement. Sans renouvellement automatique.") : w.period}</p><ul className="mt-6 space-y-3">{[w.paidSelections,w.availableData,w.combos,w.builder,w.follow,w.savedSearches+' · 8'].map((label,index)=><li key={index} className="flex gap-2 text-sm leading-6 text-slate-700"><CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-orange-600"/><span>{label}</span></li>)}</ul>{!returning && <Button disabled={isCurrent || (usesEuroPricing && !checkoutAvailable)} onClick={openPayment} data-testid="choose-pro-primary-btn" className="mt-7 h-auto min-h-12 w-full whitespace-normal bg-orange-600 px-5 py-3 text-base font-bold text-white hover:bg-orange-700">{isCurrent ? i18n.t('Plan actuel') : subscriptionTier !== 'free' ? i18n.t('Prolonger de 7 jours') : w.upgrade}</Button>}{usesEuroPricing ? (stripeAvailable && <div className="mt-4">{euroPaymentNotice}</div>) : <p className="mt-4 text-xs leading-6 text-slate-500">{METHOD_LABELS[method] || w.payment}</p>}</section>
         </div>
         <p className="rounded-2xl bg-slate-100 p-4 text-xs leading-6 text-slate-600">{w.note}</p>
       </div>
@@ -445,7 +445,6 @@ const HOSTED_CHOICE = {
   de: "Wähle auf der FedaPay-Seite",
   ar: "في صفحة FedaPay اختر",
 };
-const METHOD_LABELS = { mtn_ci: "MTN Mobile Money", card: "Visa / Mastercard" };
 const DIRECT_CARD_COPY = {
   fr: "Saisis directement ta carte sur Stripe, sans compte Link. Si Link est proposé, tu peux aussi utiliser une carte enregistrée.",
   en: "Enter your card directly on Stripe without a Link account. If available, Link lets you use a saved card.",
@@ -460,6 +459,8 @@ function AfricanMethods({i18n, country, methods, method, provider, disabled, onC
   if (!provider) return <p role="status">{i18n.t("Paiement momentanément indisponible. Réessaie dans un instant.")}</p>;
   if (method === "default") return provider === "fedapay" ? <NetworkAdvice country={country} language={language} /> : null;
   const options = Object.keys(methods);
+  const advice = fedapayAdvice(country, language);
+  const hostedLabel = method === "free_sn" ? advice?.networks : METHOD_LABELS[method];
   return <div className="mt-3 space-y-3" data-testid="africa-methods">
     {options.length > 1 ? <div className="grid gap-2 sm:grid-cols-2">
       {options.map(key => <button key={key} type="button" disabled={disabled}
@@ -467,7 +468,7 @@ function AfricanMethods({i18n, country, methods, method, provider, disabled, onC
         className={`flex min-h-12 items-center gap-2 rounded-xl border-2 px-3 text-sm font-bold text-slate-900 ${method === key ? "border-orange-600 bg-orange-50" : "border-slate-200 bg-white"}`}>
         {key === method && <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0 text-orange-700"/>}
         <span className="text-start">
-          {key === "mtn_ci" ? "MTN Mobile Money" : methods[key] === "stripe" ? "Stripe" : "Visa / Mastercard"}
+          {methods[key] === "stripe" ? "Stripe" : METHOD_LABELS[key]}
           <span className="block text-xs font-medium text-slate-600">
             {methods[key] === "stripe" ? METHOD_LABELS.card : "FedaPay"}
           </span>
@@ -479,7 +480,7 @@ function AfricanMethods({i18n, country, methods, method, provider, disabled, onC
         <strong className="mb-1 block">{DIRECT_CARD_COPY[language] || DIRECT_CARD_COPY.en}</strong>
         {stripeCopy(language)[1]}
       </> :
-        <>{HOSTED_CHOICE[language] || HOSTED_CHOICE.en} <strong>{METHOD_LABELS[method]}</strong>. {fedapayAdvice(country, language)?.debit}</>}
+        <>{HOSTED_CHOICE[language] || HOSTED_CHOICE.en} <strong>{hostedLabel}</strong>. {advice?.debit}</>}
     </p>
   </div>;
 }

@@ -10458,6 +10458,9 @@ def _regional_payment_config(country=""):
     elif FEDAPAY_ENABLED:
         # FedaPay controls the final instrument list on its hosted page.
         methods["card"] = "fedapay"
+    # Preserve the card default for existing Senegalese clients.
+    if country == "SN" and FEDAPAY_ENABLED:
+        methods["free_sn"] = "fedapay"
     provider = next(iter(methods.values()), None)
     return {"country": country, "currency": "XOF", "amount_minor": plan["amount_minor"],
             "duration_days": plan["duration_days"], "plan_id": plan["id"],
