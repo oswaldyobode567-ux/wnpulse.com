@@ -6,6 +6,7 @@ import os
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+from shadow_archive import ShadowArchive
 import copy
 import logging
 import time
@@ -9641,6 +9642,7 @@ async def hybrid_prediction_status(payload:dict=Depends(get_current_user_payload
 
 
 _prediction_snapshot_task = None
+_shadow_archive = ShadowArchive()
 _catalogue_warm_task = None
 
 
@@ -9821,7 +9823,7 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
             prediction.pop('model_comparison', None)
         # Freeze first experimental forecast before kickoff in a separate collection.
         # This never touches official history or the settlement/payment paths.
-        operations = []
+        experimental = {}
         captured_at = datetime.now(timezone.utc)
         for prediction in predictions:
             shadow = prediction.get("shadow_analysis") or {}
@@ -9834,18 +9836,15 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
             except (ValueError, TypeError):
                 continue
             identity = f"{shadow['version']}:{prediction['match_id']}:{kickoff.isoformat()}"
-            operations.append(UpdateOne({"_id":identity}, {"$setOnInsert":{
+            experimental[identity] = {
                 "match_id":prediction["match_id"], "commence_time":prediction.get("commence_time"),
                 "captured_at":captured_at.isoformat(), "sport_key":prediction.get("sport_key"),
                 "home_team":prediction.get("home_team"), "away_team":prediction.get("away_team"),
                 "public_pick":prediction.get("pick"), "public_odds":prediction.get("pick_odds"),
-                "public_confidence":prediction.get("confidence"), "shadow":shadow,
-            }}, upsert=True))
-        if operations:
-            try:
-                await asyncio.wait_for(db.prediction_shadow_history.bulk_write(operations, ordered=False), timeout=2.0)
-            except Exception as exc:
-                logging.getLogger("winpulse.shadow").warning("Experimental archive unavailable (%s)", type(exc).__name__)
+                "public_confidence":prediction.get("confidence"), "shadow":copy.deepcopy(shadow),
+            }
+        if experimental:
+            _shadow_archive.submit(db.prediction_shadow_history, experimental)
         try:
             matches = await asyncio.wait_for(enrich_match_badges(db, matches), timeout=4)
         except Exception as exc:
@@ -10571,13 +10570,11 @@ def _fedapay_callback_url(reference: str) -> str:
 
 def _fedapay_safe_error(payload) -> str:
     if isinstance(payload, dict):
-        for key in ("message", "error", "detail"):
+        # Prefer specific field validation errors over a generic message.
+        for key in ("errors", "message", "error", "detail"):
             value = payload.get(key)
             if value:
                 return str(value)[:300]
-        errors = payload.get("errors")
-        if errors:
-            return str(errors)[:300]
     return "Erreur fournisseur de paiement"
 
 
@@ -10943,21 +10940,18 @@ async def _create_fedapay_subscription_payment(
         "status": "pending",
         "created_at": created_at,
     }
+    from fedapay_checkout import reserve, hosted_url
+    from checkout_health import classify
+    key, existing = await reserve(db, request_doc, plan)
+    if existing:
+        return existing
     await db.subscription_requests.insert_one(dict(request_doc))
-
-    customer: Dict = {"email": user["email"]}
-    clean_name = (payer_name or user.get("name") or "").strip()
-    if clean_name:
-        parts = clean_name.split()
-        customer["firstname"] = parts[0]
-        customer["lastname"] = " ".join(parts[1:]) if len(parts) > 1 else parts[0]
 
     tx_payload = {
         "description": f"Abonnement {plan['name']} WinPulse - {reference}",
         "amount": int(plan["price_fcfa"]),
         "currency": {"iso": "XOF"},
         "callback_url": _fedapay_callback_url(reference),
-        "customer": customer,
         "merchant_reference": reference,
         "custom_metadata": {
             "winpulse_reference": reference,
@@ -10968,6 +10962,13 @@ async def _create_fedapay_subscription_payment(
         },
     }
 
+    # Hosted checkout collects its own payer details. Never infer a payer name
+    # from an account alias. Identity for fulfilment is the verified reference.
+    if method == "default" and (payer_name or "").strip():
+        parts = payer_name.split()
+        tx_payload["customer"] = {"email": user["email"], "firstname": parts[0],
+                                  "lastname": " ".join(parts[1:]) or parts[0]}
+    stage = "create"
     try:
         created = await _fedapay_request("POST", "/transactions", tx_payload)
         transaction = _fedapay_transaction_from_response(created)
@@ -10976,7 +10977,7 @@ async def _create_fedapay_subscription_payment(
             raise HTTPException(status_code=502, detail="FedaPay n'a pas retourne d'ID de transaction")
 
         await db.subscription_requests.update_one(
-            {"reference": reference},
+            {"reference": reference, "status": "pending", "payment_status": {"$in": ["creating","pending"]}},
             {"$set": {
                 "payment_status": str(transaction.get("status") or "pending"),
                 "fedapay_transaction_id": transaction_id,
@@ -10985,10 +10986,10 @@ async def _create_fedapay_subscription_payment(
             }},
         )
 
+        stage = "token"
         token_data = await _fedapay_request("POST", f"/transactions/{transaction_id}/token")
         payment_url = token_data.get("url")
-        payment_token = token_data.get("token")
-        if not payment_url:
+        if not hosted_url(payment_url):
             raise HTTPException(status_code=502, detail="FedaPay n'a pas retourne de lien de paiement")
 
         await db.subscription_requests.update_one(
@@ -11005,20 +11006,26 @@ async def _create_fedapay_subscription_payment(
             "payment_provider": "fedapay",
             "payment_status": "pending",
             "payment_url": payment_url,
-            # Token retourne pour diagnostic frontend si necessaire, jamais la cle API.
-            "payment_token": payment_token,
             "environment": FEDAPAY_ENV,
         }
     except HTTPException as exc:
+        # Keep the original customer response out of logs and client error messages.
+        category = classify(exc.detail)
+        when = datetime.now(timezone.utc)
         await db.subscription_requests.update_one(
-            {"reference": reference},
-            {"$set": {
-                "payment_status": "provider_error",
-                "provider_error": str(exc.detail)[:500],
-                "provider_error_at": datetime.now(timezone.utc).isoformat(),
-            }},
-        )
-        raise
+            {"reference": reference, "status": "pending", "activation_applied": {"$ne": True},
+             "payment_status": {"$in": ["creating", "pending"]}},
+            {"$set": {"payment_status": "provider_error", "provider_error": category,
+                      "provider_stage": stage, "provider_error_at": when.isoformat()}})
+        rejected = stage == "create" and category.startswith(("400_", "422_"))
+        if rejected:
+            await db.system_meta.update_one({"_id": key, "reference": reference},
+                {"$set": {"until": (when + timedelta(seconds=15)).isoformat()}})
+        logging.getLogger("uvicorn.error").warning("FedaPay checkout stage=%s country=%s category=%s",
+            stage, country, category)
+        raise HTTPException(422 if rejected else 502, {
+            "code": "checkout_rejected" if rejected else "checkout_unavailable", "reference": reference
+        }) from None
 
 
 async def _create_manual_subscription_request(
@@ -11202,13 +11209,14 @@ async def get_subscription_payment_status(
                 req = await db.subscription_requests.find_one({"reference": reference})
             else:
                 await db.subscription_requests.update_one(
-                    {"reference": reference},
+                    {"reference": reference, "user_id": payload["sub"], "payment_provider": "fedapay",
+                     **({"activation_applied": {"$ne": True}} if provider_status in ("pending", "creating") else {})},
                     {"$set": {
                         "payment_status": provider_status,
                         "payment_status_checked_at": datetime.now(timezone.utc).isoformat(),
                     }},
                 )
-                req["payment_status"] = provider_status
+                req = await db.subscription_requests.find_one({"reference": reference, "user_id": payload["sub"]}) or req
         except HTTPException as exc:
             # Le statut local reste consultable meme si FedaPay a une indisponibilite temporaire.
             if exc.status_code not in (502, 503):
@@ -11315,7 +11323,8 @@ async def fedapay_webhook(request: Request):
                 provider_status = str(transaction.get("status") or "pending").lower()
                 if reference:
                     await db.subscription_requests.update_one(
-                        {"reference": reference, "payment_provider": "fedapay"},
+                        {"reference": reference, "payment_provider": "fedapay",
+                         **({"activation_applied": {"$ne": True}} if provider_status in ("pending", "creating") else {})},
                         {"$set": {
                             "payment_status": provider_status,
                             "fedapay_last_event": event_name,
@@ -16741,7 +16750,14 @@ async def _results_priority_batch(database, now, confirmed_scores):
     ids = [row["_id"] for row in current]
     remaining = 300-len(current)
     backlog = await database.predictions_history.find({"result":"pending",
-        "_id":{"$nin":ids},"commence_time":{"$lt":due.isoformat()}
+        "_id":{"$nin":ids},"commence_time":{"$lt":due.isoformat()},
+        # A missing archive beyond the primary score window cannot be
+        # improved by rechecking it every few minutes. Still retry daily.
+        "$or": [
+            {"settlement_diagnostic": {"$ne": "outside_primary_window_no_archive"}},
+            {"settlement_checked_at": {"$exists": False}},
+            {"settlement_checked_at": {"$lte": (now-timedelta(days=1)).isoformat()}},
+        ],
     }).sort([("settlement_checked_at",1),("commence_time",-1)]).limit(remaining).to_list(length=remaining)
     return current + backlog
 
@@ -18554,6 +18570,7 @@ async def shutdown_event():
         if task and not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+    await _shadow_archive.stop()
     if _startup_odds_recovery_task and not _startup_odds_recovery_task.done():
         _startup_odds_recovery_task.cancel()
     if _live_video_scheduler.running:
@@ -19156,10 +19173,14 @@ async def _quality_run_checks():
     checks.append({"code": "scheduler", "status": "healthy" if scheduler_ok else "warning"})
     report = {"checked_at": now.isoformat(), "checks": checks,
               "status": "critical" if any(c["status"]=="critical" for c in checks) else "warning" if any(c["status"]!="healthy" for c in checks) else "healthy"}
-    await asyncio.wait_for(db.quality_state.update_one({"_id": "heartbeat"}, {"$set": report}, upsert=True), timeout=3)
     try:
         # Keep the diagnostics independent from admin login and avoid raw payment messages.
         summary = await asyncio.wait_for(checkout_summary(db, now), timeout=5)
+        for check in checks:
+            if check["code"] == "payment_provider_errors":
+                check["details"] = summary
+            elif check["code"] == "browser_errors_today":
+                check["details"] = browser_summary(signals or {})
         logging.getLogger("uvicorn.error").info("Quality audit FedaPay_24h=%s browser_UTC=%s checks=%s",
             summary, browser_summary(signals or {}), {c["code"]: c.get("value", c["status"]) for c in checks})
         details = next((c.get("details") for c in checks if c["code"] == "results_overdue"), None) or {}
@@ -19167,6 +19188,7 @@ async def _quality_run_checks():
             {k: v for k, v in details.items() if isinstance(v, int)})
     except Exception as exc:
         logging.getLogger("uvicorn.error").warning("Quality audit breakdown unavailable (%s)", type(exc).__name__)
+    await asyncio.wait_for(db.quality_state.update_one({"_id": "heartbeat"}, {"$set": report}, upsert=True), timeout=3)
     for check in checks:
         if check["status"] in ("warning", "critical", "unknown"):
             await db.quality_incidents.update_one({"_id": check["code"]}, {"$set": {**check, "last_seen_at": now.isoformat(), "active": True}, "$setOnInsert": {"first_seen_at": now.isoformat()}}, upsert=True)
@@ -19223,19 +19245,21 @@ async def _quality_startup():
 class QualityClientEvent(BaseModel):
     event: str = Field(max_length=30)
     route: str = Field(max_length=50)
+    kind: str = Field(default="unclassified", max_length=24)
 
 
 @app.post("/api/experience/quality-event")
 async def quality_client_event(data: QualityClientEvent, payload: dict = Depends(get_current_user_payload)):
     user = await _experience_user(payload)
-    if data.event not in {"runtime_error", "render_error", "request_failure"} or data.route not in {"home", "catalogue", "match", "follow", "subscription", "combos", "montante", "other"}:
+    from checkout_health import ROUTES, KINDS
+    if data.event not in {"runtime_error", "render_error", "request_failure"} or data.route not in ROUTES or data.kind not in KINDS:
         raise HTTPException(status_code=422, detail="Signal invalide")
     await _consume_security_limit("quality_client_event", str(user["id"]), limit=10, window_seconds=60)
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     # Operational aggregates only. No account ID, exception, query or match ID.
     await db.quality_daily.update_one({"_id": day}, {"$setOnInsert": {"day": day,
         "expires_at": datetime.now(timezone.utc)+timedelta(days=100)},
-        "$inc": {"counts." + data.event: 1, "routes." + data.route: 1}}, upsert=True)
+        "$inc": {"counts." + data.event: 1, "routes." + data.route: 1, "kinds." + data.kind: 1}}, upsert=True)
     return {"ok": True}
 
 
