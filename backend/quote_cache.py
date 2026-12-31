@@ -55,3 +55,33 @@ async def compact_batch(db, cursor):
     if updates:
         await db.scores_cache.bulk_write(updates, ordered=False)
     return rows[-1]["_id"] if len(rows)==24 else None
+
+
+async def expire_supplemental_quotes(db, now):
+    """These prices are valid for 6 hours. Allow 72 hours and respect any newer retry."""
+    import re
+    cutoff = (now.astimezone(timezone.utc) - timedelta(days=3)).isoformat()
+    # Only the supplemental event cache uses these IDs. Exclude quotas, scores,
+    # rotation cursors, snapshots and malformed dates. Recheck on every write.
+    stamp = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|\+00:00)$")
+    old = {"$regex": stamp, "$lt": cutoff}
+    expired = {"$or": [
+        {"fetched_at": old, "retry_at": {"$exists": False}},
+        {"retry_at": old, "fetched_at": {"$exists": False}},
+        {"fetched_at": old, "retry_at": old},
+    ]}
+    cursor = "extra_odds:"
+    removed = 0
+    for _ in range(150):
+        query = {"_id": {"$gt": cursor, "$lt": "extra_odds;", "$regex": r"^extra_odds:[a-f0-9]{32}$"}, **expired}
+        rows = await db.scores_cache.find(query, {"_id": 1}).sort("_id", 1).limit(100).to_list(length=100)
+        if not rows:
+            break
+        ids = [row["_id"] for row in rows]
+        result = await db.scores_cache.delete_many({"_id": {"$in": ids}, **expired})
+        removed += result.deleted_count
+        if len(rows) < 100:
+            break
+        cursor = ids[-1]
+        await asyncio.sleep(.4)
+    return removed

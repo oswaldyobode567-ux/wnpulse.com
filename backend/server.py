@@ -9662,10 +9662,28 @@ _quote_compaction_task = None
 
 
 async def _compact_quotes_after_startup():
+    from quote_cache import expire_supplemental_quotes
+    from storage_health import report_storage, log
+    await asyncio.sleep(30)
+    while True:
+        try:
+            await report_storage(db, "before")
+            count = await asyncio.wait_for(expire_supplemental_quotes(db, datetime.now(timezone.utc)), timeout=180)
+            log.info("Storage audit expired supplemental quotes=%d", count)
+            if count:
+                await report_storage(db, "after")
+            await _compact_legacy_quotes()
+        except Exception as exc:
+            log.warning("Storage maintenance deferred (%s)", type(exc).__name__)
+            await asyncio.sleep(900)
+            continue
+        await asyncio.sleep(6 * 3600)
+
+
+async def _compact_legacy_quotes():
     from quote_cache import compact_batch
     cursor = "extra_odds:"
     failures = 0
-    await asyncio.sleep(45)
     while cursor:
         try:
             cursor = await asyncio.wait_for(compact_batch(db, cursor), timeout=45)
