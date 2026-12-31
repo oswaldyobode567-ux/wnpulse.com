@@ -479,8 +479,8 @@ export default function LandingPage() {
             <div className="md-preview min-w-0 lg:col-span-6">
               <Matchday view={view} setView={setView} changed={()=>setTurn(n=>n+1)}
                 daily={dailyResults?.date===resultsDate?dailyResults:null} rows={upcoming} compare={showPricing}
-                loading={{past:resultsStatus==="loading",next:picksStatus==="loading"}}
-                failed={{past:resultsStatus==="error",next:picksStatus==="error"}}
+                loading={{past:resultsStatus==="loading",next:!upcoming.length && picksStatus==="loading"}}
+                failed={{past:resultsStatus==="error",next:!upcoming.length && picksStatus==="error"}}
                 retry={past=>past?setResultsReloadKey(n=>n+1):setReloadKey(n=>n+1)}/>
             </div>
           </div>

@@ -6,7 +6,8 @@ import { paymentSupportLink } from "@/lib/support.mjs";
 import { useSearchParams } from "react-router-dom";
 import { journeyToken, trackJourney } from "@/lib/journey";
 import { africanPaymentMethods, fedapayAdvice, METHOD_LABELS } from "@/lib/fedapayMethods.mjs";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { checkoutFailure, isFedaPayUrl } from "@/lib/checkoutFailure.mjs";
 import { createPortal } from "react-dom";
 import { countryOptions, regionalPrice, usePaymentCountry, useRegionalPaymentConfig } from "@/lib/paymentRegion";
 import api from "@/lib/api";
@@ -92,6 +93,12 @@ export default function SubscriptionPage() {
   const [reference, setReference] = useState("");
   const [paymentError, setPaymentError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const sending = useRef(false);
+  useEffect(() => {
+    const resume = () => { sending.current = false; setSubmitting(false); };
+    window.addEventListener("pageshow", resume);
+    return () => window.removeEventListener("pageshow", resume);
+  }, []);
   const africanOptions = paymentConfig && !usesEuroPricing && <AfricanMethods
     i18n={i18n} country={country} methods={methods} method={method} provider={provider}
     disabled={submitting} onChange={setChosenMethod} />;
@@ -124,7 +131,7 @@ export default function SubscriptionPage() {
     setPaymentOpen(false);
   };
   const goNext = async () => {
-    if (!checkoutAvailable || submitting) return;
+    if (!checkoutAvailable || submitting || sending.current) return;
     const cleanName = payerName.trim();
     const cleanPhone = phone.trim();
     if (needsPayer && !cleanName) {
@@ -139,6 +146,9 @@ export default function SubscriptionPage() {
       setPaymentError("Le plan d'abonnement n'est pas disponible.");
       return;
     }
+    sending.current = true;
+    let redirected = false;
+    setReference("");
     setSubmitting(true);
     setPaymentError("");
     try {
@@ -148,7 +158,7 @@ export default function SubscriptionPage() {
         payment_method: method, expected_provider: provider,
         ...(needsPayer && {phone: cleanPhone, payer_name: cleanName}),
         journey_token: journeyToken() || undefined
-      });
+      }, { timeout: 60000 });
       const generatedReference = response?.data?.reference;
       if (!generatedReference) {
         throw new Error("La référence de suivi n'a pas été générée.");
@@ -162,7 +172,7 @@ export default function SubscriptionPage() {
         } catch {
           throw new Error("Lien de paiement invalide.");
         }
-        if (response.data.payment_provider !== provider) throw new Error("Payment provider changed");
+        if (response.data.payment_provider !== provider || (usesFedaPay && !isFedaPayUrl(safePaymentUrl))) throw new Error("Payment provider changed");
         if (stripeAvailable && (response.data.plan?.currency !== plan.currency
             || safePaymentUrl.origin !== "https://checkout.stripe.com" || safePaymentUrl.username || safePaymentUrl.password
             || response.data.plan?.id !== plan.id || response.data.plan.amount_minor !== plan.amount_minor)) {
@@ -177,14 +187,20 @@ export default function SubscriptionPage() {
           // sessionStorage peut être indisponible en navigation privée stricte.
         }
         window.location.assign(safePaymentUrl.toString());
+        redirected = true;
         return;
       }
       if (provider !== "manual_momo" || response?.data?.payment_provider !== "manual_momo") throw new Error("missing checkout redirect");
       setPaymentStep(2);
-    } catch {
-      setPaymentError("Le paiement n’a pas pu être ouvert. Réessaie dans un instant.");
+    } catch (error) {
+      const failure = checkoutFailure(error.response?.data?.detail, i18n.language);
+      if (failure.reference) setReference(failure.reference);
+      setPaymentError(failure.message);
     } finally {
-      setSubmitting(false);
+      if (!redirected) {
+        sending.current = false;
+        setSubmitting(false);
+      }
     }
   };
   const [editingCountry, setEditingCountry] = useState(false);
@@ -327,9 +343,15 @@ export default function SubscriptionPage() {
                   </div>
 
                   </>}
-                  {i18n.tx(paymentError && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
-                      {i18n.tx(paymentError)}
-                    </div>)}
+                  {paymentError && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+                    {i18n.tx(paymentError)}
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      {reference && <bdi className="font-mono font-bold">{reference}</bdi>}
+                      <a className="inline-flex min-h-11 items-center gap-1 font-bold underline" target="_blank" rel="noopener noreferrer" href={paymentSupportLink(reference)}>
+                        <MessageCircle className="h-4 w-4" /> Telegram
+                      </a>
+                    </div>
+                  </div>}
                 </div> : <div className="space-y-5">
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
                     <div className="text-xs font-bold text-emerald-700">{i18n.t("R\xE9f\xE9rence de suivi")}</div>

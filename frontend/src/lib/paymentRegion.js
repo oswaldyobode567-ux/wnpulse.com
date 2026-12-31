@@ -127,7 +127,9 @@ export function regionalPrice(country, config) {
 }
 
 export function countryOptions(locale) {
-  const names = new Intl.DisplayNames([locale || "fr"], { type: "region" });
+  let names;
+  try { names = new Intl.DisplayNames([locale || "fr"], { type: "region" }); }
+  catch { names = { of: code => code }; }
   return PAYMENT_COUNTRIES.map(code => ({ code, name: names.of(code) || code }))
     .sort((a, b) => a.name.localeCompare(b.name, locale || "fr"));
 }

@@ -1,3 +1,4 @@
+import { retryRead } from "./browserHealth.mjs";
 import axios from "axios";
 
 // Keep existing Vercel REACT_APP_BACKEND_URL; VITE_BACKEND_URL is also supported.
@@ -27,13 +28,25 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use(
   (r) => r,
-  (err) => {
+  async (err) => {
     const request = err?.config;
+    if (!axios.isCancel(err) && retryRead(request, err.response?.status)) {
+      const delay = Number(err.response?.headers?.["retry-after"]) || 1;
+      if (delay > 0 && delay <= 5) {
+        await new Promise(resolve => setTimeout(resolve, delay * 1000));
+        const token = localStorage.getItem("pronostix_token");
+        if (request.signal?.aborted || (!request.publicJournal &&
+            (request.headers?.Authorization || "") !== (token ? "Bearer " + token : ""))) {
+          throw new axios.CanceledError("Read superseded");
+        }
+        return api.request({ ...request, readRetried: true });
+      }
+    }
     if (!err.response && request && !axios.isCancel(err) && relayAvailable) {
       if (request.url === "/auth/login") relayLogin = request.baseURL !== "/gateway";
-      if (request.method === "get" && request.baseURL === API &&
+      if (request.method === "get" && !request.readRetried && request.baseURL === API &&
           ["/auth/me", "/track-record", "/matches", "/predictions/top"].includes(request.url?.split("?")[0])) {
-        return api.request({...request, baseURL:"/gateway", timeout:15000});
+        return api.request({...request, baseURL:"/gateway", timeout:15000, readRetried:true});
       }
     }
     if (err?.response?.status === 401 && request?.headers?.Authorization &&

@@ -1,3 +1,4 @@
+import { errorGroup, routeGroup } from "@/lib/browserHealth.mjs";
 import FeedbackSettings from "@/components/FeedbackSettings";
 import { MatchShareBasketProvider } from "@/contexts/MatchShareBasket";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigationType, Link } from "react-router-dom";
@@ -210,7 +211,7 @@ function LocalizedToaster() {
 function RouteLoading(){const w=useExperienceCopy();return <div role="status" className="grid min-h-[65vh] place-items-center bg-neutral-50 p-6"><div className="text-center"><RefreshCw className="mx-auto h-7 w-7 animate-spin text-orange-600 motion-reduce:animate-none"/><p className="mt-4 text-sm font-bold text-slate-600">WinPulse · {w.open}…</p></div></div>;}
 class RouteErrorBoundary extends Component {
   componentDidCatch(error) {
-    window.dispatchEvent(new Event('wnpulse:render-error'));
+    window.dispatchEvent(new CustomEvent('wnpulse:render-error', { detail: error }));
     // An old tab can reference a removed hashed route bundle after a deploy.
     // Reload at most once per tab in 90 seconds, and only for asset-load failures.
     if (/ChunkLoadError|Loading chunk|dynamically imported module|Importing a module script failed/i.test(String(error?.message || error))) {
@@ -286,14 +287,19 @@ function QualitySignals() {
   useEffect(() => {
     if (!user?.id) return undefined;
     let sent = 0;
-    const route = location.pathname === '/app' ? 'home' : location.pathname.startsWith('/app/match/') ? 'match' : location.pathname.startsWith('/app/aujourdhui') ? 'catalogue' : location.pathname.startsWith('/app/suivi') ? 'follow' : location.pathname.startsWith('/app/abonnement') ? 'subscription' : location.pathname.includes('montante') ? 'montante' : location.pathname.includes('combin') || location.pathname.includes('builder') ? 'combos' : 'other';
+    const route = routeGroup(location.pathname);
+    const reported = new WeakSet();
     const report = event => {
-      const reason = event.reason;
+      const reason = event.error || event.reason || event.detail || event.message;
+      if (reason && typeof reason === "object") {
+        if (reported.has(reason)) return;
+        reported.add(reason);
+      }
       if (reason?.name === 'AbortError' || reason?.name === 'CanceledError' || reason?.response?.status >= 400 && reason?.response?.status < 500 || sent >= 3) return;
       sent += 1;
       api.post('/experience/quality-event', {
         event: event.type === 'wnpulse:render-error' ? 'render_error' : 'runtime_error',
-        route
+        route, kind: errorGroup(reason)
       }, {
         timeout: 5000
       }).catch(() => {});
