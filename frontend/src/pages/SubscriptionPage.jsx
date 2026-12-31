@@ -92,6 +92,17 @@ export default function SubscriptionPage() {
   const [phone, setPhone] = useState("");
   const [reference, setReference] = useState("");
   const [paymentError, setPaymentError] = useState("");
+  const [linkRejected, setLinkRejected] = useState(false);
+  const errorBox = useRef(null);
+  useEffect(() => {
+    if (paymentError) errorBox.current?.scrollIntoView?.({ block: "nearest" });
+  }, [paymentError]);
+  const chooseMethod = key => {
+    if (submitting || key === method || !methods[key]) return;
+    setChosenMethod(key);
+    setPaymentError("");
+    setLinkRejected(false);
+  };
   const [submitting, setSubmitting] = useState(false);
   const sending = useRef(false);
   useEffect(() => {
@@ -101,7 +112,7 @@ export default function SubscriptionPage() {
   }, []);
   const africanOptions = paymentConfig && !usesEuroPricing && <AfricanMethods
     i18n={i18n} country={country} methods={methods} method={method} provider={provider}
-    disabled={submitting} onChange={setChosenMethod} />;
+    disabled={submitting} onChange={chooseMethod} />;
   useEffect(() => {
     if (!paymentOpen || typeof document === "undefined") return undefined;
     const previousOverflow = document.body.style.overflow;
@@ -147,6 +158,7 @@ export default function SubscriptionPage() {
       return;
     }
     sending.current = true;
+    setLinkRejected(false);
     let redirected = false;
     setReference("");
     setSubmitting(true);
@@ -193,7 +205,9 @@ export default function SubscriptionPage() {
       if (provider !== "manual_momo" || response?.data?.payment_provider !== "manual_momo") throw new Error("missing checkout redirect");
       setPaymentStep(2);
     } catch (error) {
-      const failure = checkoutFailure(error.response?.data?.detail, i18n.language);
+      const detail = error.response?.data?.detail;
+      const failure = checkoutFailure(detail, i18n.language);
+      setLinkRejected(usesFedaPay && detail?.code === "checkout_rejected");
       if (failure.reference) setReference(failure.reference);
       setPaymentError(failure.message);
     } finally {
@@ -343,8 +357,13 @@ export default function SubscriptionPage() {
                   </div>
 
                   </>}
-                  {paymentError && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+                  {paymentError && <div ref={errorBox} role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
                     {i18n.tx(paymentError)}
+                    {linkRejected && usesFedaPay && methods.card === "stripe" && <button type="button"
+                      data-testid="switch-to-card" className="mt-3 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 font-bold text-slate-900"
+                      onClick={() => chooseMethod("card")}>
+                      {cardCopy(i18n.language)[1]} · Stripe
+                    </button>}
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                       {reference && <bdi className="font-mono font-bold">{reference}</bdi>}
                       <a className="inline-flex min-h-11 items-center gap-1 font-bold underline" target="_blank" rel="noopener noreferrer" href={paymentSupportLink(reference)}>
@@ -477,6 +496,16 @@ const DIRECT_CARD_COPY = {
   ar: "أدخل بيانات بطاقتك مباشرة على Stripe دون الحاجة إلى حساب Link. إذا ظهر خيار Link، يمكنك أيضًا استخدام بطاقة محفوظة.",
 };
 
+const CARD_CHOICE = {
+  fr: ["Mobile Money indisponible ? Choisis Visa ou Mastercard avec Stripe.", "Choisir la carte bancaire"],
+  en: ["Mobile Money unavailable? Choose Visa or Mastercard via Stripe.", "Select card payment"],
+  es: ["¿No puedes usar Mobile Money? Elige Visa o Mastercard con Stripe.", "Elegir tarjeta"],
+  pt: ["Mobile Money indisponível? Escolhe Visa ou Mastercard com Stripe.", "Escolher cartão"],
+  de: ["Mobile Money nicht verfügbar? Wähle Visa oder Mastercard über Stripe.", "Kartenzahlung auswählen"],
+  ar: ["هل الدفع عبر الهاتف غير متاح؟ اختر فيزا أو ماستركارد عبر Stripe.", "اختيار الدفع بالبطاقة"],
+};
+const cardCopy = language => CARD_CHOICE[language] || CARD_CHOICE.en;
+
 function AfricanMethods({i18n, country, methods, method, provider, disabled, onChange}) {
   const language = i18n.language || i18n.locale;
   if (!provider) return <p role="status" className="mt-3 text-sm text-slate-600">{i18n.t("Les paiements pour ce pays seront disponibles prochainement.")}</p>;
@@ -485,6 +514,8 @@ function AfricanMethods({i18n, country, methods, method, provider, disabled, onC
   const advice = fedapayAdvice(country, language);
   const hostedLabel = method === "free_sn" ? advice?.networks : METHOD_LABELS[method];
   return <div className="mt-3 space-y-3" data-testid="africa-methods">
+    {provider === "fedapay" && methods.card === "stripe" &&
+      <p className="text-sm leading-5 text-slate-700" data-testid="card-alternative">{cardCopy(language)[0]}</p>}
     {options.length > 1 ? <div className="grid gap-2 sm:grid-cols-2">
       {options.map(key => <button key={key} type="button" disabled={disabled}
         data-testid={`payment-method-${key}`} aria-pressed={key === method} onClick={() => onChange(key)}
