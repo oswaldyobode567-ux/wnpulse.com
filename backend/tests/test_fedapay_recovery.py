@@ -127,3 +127,28 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         await webhook(request)
         self.assertTrue((await webhook(request))["duplicate"])
         self.mail.assert_awaited_once()
+
+    async def test_senegal_hosted_retry_is_read_only_until_verified_and_logs_no_pii(self):
+        await self.db.subscription_requests.update_one({}, {"$set":dict(
+            country="SN", requested_method="free_sn", payment_status="canceled")})
+        self.get_tx.return_value = dict(self.tx, status="canceled", mode="free_sn",
+            payment_method_id=1, last_error_code="insufficient_funds_private")
+        with self.assertLogs("uvicorn.error", "INFO") as logs:
+            await self.recover()
+        self.assertIn("mode=free_sn has_method=True issue=funds", logs.output[0])
+        self.assertNotIn("private", logs.output[0])
+        self.mail.assert_not_awaited()
+        self.get_tx.return_value = self.tx
+        await self.recover()
+        self.get_tx.assert_awaited_once()
+        await self.db.subscription_requests.update_one({}, {"$unset":{"recheck_at":""}})
+        await self.recover()
+        self.mail.assert_awaited_once()
+
+    async def test_old_canceled_senegal_links_and_refunds_not_polled(self):
+        for state, hours in [("canceled", 25), ("expired", 1), ("refunded", 1)]:
+            await self.db.subscription_requests.update_one({}, {"$set":dict(
+                country="SN", requested_method="free_sn", payment_status=state,
+                created_at=(self.now-timedelta(hours=hours)).isoformat())})
+            await self.recover()
+        self.get_tx.assert_not_awaited()

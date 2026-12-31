@@ -373,3 +373,16 @@ class StripeTests(unittest.IsolatedAsyncioTestCase):
                 await payments.check_configuration("service.test")
                 self.assertFalse(config("DE")["enabled"])
             self.calls.create_async.assert_not_awaited()
+
+    async def test_senegal_card_first_and_free_pause_is_country_specific(self):
+        config = self.api["_regional_payment_config"]
+        self.assertEqual(list(config("SN")["methods"]), ["card", "free_sn"])
+        self.assertEqual(config("SN")["provider"], "stripe")
+        self.assertEqual(list(config("CI")["methods"]), ["mtn_ci", "card"])
+        with patch.dict(os.environ, {"FEDAPAY_FREE_SN_ENABLED":"false"}):
+            self.assertEqual(config("SN")["methods"], {"card":"stripe"})
+            self.assertEqual(config("CI")["methods"]["mtn_ci"], "fedapay")
+            with self.assertRaises(HTTPException) as error:
+                await self.order("pro", "SN", "free_sn")
+            self.assertEqual(error.exception.status_code,409)
+            self.calls.create_async.assert_not_awaited()

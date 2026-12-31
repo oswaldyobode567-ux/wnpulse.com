@@ -10525,7 +10525,12 @@ def _regional_payment_config(country=""):
     # This merchant accepts Mobile Money only on FedaPay. Cards require Stripe.
     methods = {}
     network = {"CI": "mtn_ci", "SN": "free_sn", "NE": "airtel_ne"}.get(country)
-    if FEDAPAY_ENABLED and network:
+    # Keep card checkout first in Senegal during Free Money incidents.
+    # Pausing new Free links must not disable verification of existing orders.
+    if country == "SN" and stripe_ready:
+        methods["card"] = "stripe"
+    free_enabled = os.getenv("FEDAPAY_FREE_SN_ENABLED", "true").strip().lower() in {"true", "1", "yes"}
+    if FEDAPAY_ENABLED and network and (network != "free_sn" or free_enabled):
         methods[network] = "fedapay"
     if country in {"BJ", "TG", ""}:
         methods["default"] = "fedapay" if FEDAPAY_ENABLED else "manual_momo"
