@@ -234,6 +234,26 @@ function AdminLoadState({ resource, label }) {
   </div>;
 }
 
+const FREE_FAILURES = {
+  insufficient_funds: "Solde insuffisant", funds: "Solde à vérifier", validation: "Validation du paiement",
+  wallet: "Compte Mobile Money", phone: "Numéro de téléphone", availability: "Service indisponible",
+  timeout: "Délai dépassé", limit: "Plafond", operator: "Opérateur", rejected: "Refus",
+  processing: "Traitement technique", invalid: "Données invalides",
+};
+
+function FreePaymentStatus({payment, ui}) {
+  const state = payment.payment_status;
+  const canceled = ["declined", "canceled", "cancelled"].includes(state);
+  const title = payment.activation_applied && payment.status === "approved" ? ui("Paiement validé")
+    : canceled ? ui(state === "declined" ? "Refusé" : "Annulé")
+    : state === "provider_error" ? ui("Lien non créé")
+    : state === "pending" ? ui("En attente") : state;
+  const reason = canceled && payment.fedapay_failure_mode === "free_sn" && FREE_FAILURES[payment.fedapay_failure];
+  return <Badge variant="outline" data-testid="free-payment-status" className="whitespace-normal">
+    FedaPay · Free Sénégal · {title}{reason ? " · " + ui(reason) : ""}
+  </Badge>;
+}
+
 function groupPaymentRequests(payments, statusFilter) {
   const groups = new Map();
   for (const [index, payment] of (Array.isArray(payments) ? payments : []).entries()) {
@@ -483,7 +503,9 @@ export default function AdminPage() {
                     <div className="min-w-0 basis-full break-words md:flex-1">
                       <div className="flex items-center gap-2 mb-1">
                         <span className="font-mono font-bold text-sm text-slate-900">{p.reference}</span>
-                        {p.payment_provider !== "stripe" && <Badge className={cn("border", STATUS_CLS[p.status])}>{p.status === "approved" ? ui("Paiement validé") : p.status}</Badge>}
+                        {p.payment_provider === "fedapay" && p.country === "SN" && p.requested_method === "free_sn"
+                          ? <FreePaymentStatus payment={p} ui={ui} />
+                          : p.payment_provider !== "stripe" && <Badge className={cn("border", STATUS_CLS[p.status])}>{p.status === "approved" ? ui("Paiement validé") : p.status}</Badge>}
                       </div>
                       <div className="text-xs text-slate-500">
                         {p.user_email} · {p.created_at ? dayjs(p.created_at).format("DD MMM HH:mm") : "—"}

@@ -11266,10 +11266,12 @@ async def get_subscription_payment_status(
                 await _activate_verified_fedapay_payment(transaction)
                 req = await db.subscription_requests.find_one({"reference": reference})
             else:
+                from fedapay_recovery import cancellation_fields
                 await db.subscription_requests.update_one(
                     {"reference": reference, "user_id": payload["sub"], "payment_provider": "fedapay",
-                     **({"activation_applied": {"$ne": True}} if provider_status in ("pending", "creating") else {})},
+                     **({"activation_applied": {"$ne": True}} if provider_status in ("pending", "creating", "canceled", "cancelled", "declined") else {})},
                     {"$set": {
+                        **cancellation_fields(transaction),
                         "payment_status": provider_status,
                         "payment_status_checked_at": datetime.now(timezone.utc).isoformat(),
                     }},
@@ -11380,11 +11382,13 @@ async def fedapay_webhook(request: Request):
                 reference = _fedapay_reference_from_transaction(transaction)
                 provider_status = str(transaction.get("status") or "pending").lower()
                 if reference:
+                    from fedapay_recovery import cancellation_fields
                     await db.subscription_requests.update_one(
                         {"reference": reference, "payment_provider": "fedapay",
-                         **({"activation_applied": {"$ne": True}} if provider_status in ("pending", "creating") else {})},
+                         **({"activation_applied": {"$ne": True}} if provider_status in ("pending", "creating", "canceled", "cancelled", "declined") else {})},
                         {"$set": {
                             "payment_status": provider_status,
+                            **cancellation_fields(transaction),
                             "fedapay_last_event": event_name,
                             "fedapay_last_event_at": datetime.now(timezone.utc).isoformat(),
                         }},
@@ -18399,6 +18403,13 @@ async def _scheduled_montante_result_sync():
     )
 
 
+async def _backfill_fedapay_reasons():
+    from fedapay_recovery import fill_missing_reasons
+    await _run_with_scheduler_lease("fedapay_cancellation_reasons",
+        lambda: fill_missing_reasons(db, FEDAPAY_ENV, _fedapay_retrieve_transaction,
+                                     _fedapay_reference_from_transaction), lease_seconds=600)
+
+
 async def _scheduled_fedapay_recovery():
     async def run():
         await reconcile_fedapay(db, FEDAPAY_ENV, _fedapay_retrieve_transaction,
@@ -18575,6 +18586,8 @@ async def startup_event():
             max_instances=1,
         )
         if _fedapay_configured():
+            scheduler.add_job(_backfill_fedapay_reasons, "date", id="fedapay_cancellation_reasons",
+                              run_date=datetime.now(timezone.utc) + timedelta(seconds=10), misfire_grace_time=120)
             scheduler.add_job(_scheduled_fedapay_recovery, "interval", minutes=1, id="fedapay_recovery",
                               replace_existing=True, coalesce=True, max_instances=1,
                               next_run_time=datetime.now(timezone.utc) + timedelta(seconds=20))

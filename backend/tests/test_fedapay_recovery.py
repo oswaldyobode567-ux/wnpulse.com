@@ -135,7 +135,7 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
             payment_method_id=1, last_error_code="insufficient_funds_private")
         with self.assertLogs("uvicorn.error", "INFO") as logs:
             await self.recover()
-        self.assertIn("mode=free_sn has_method=True issue=funds", logs.output[0])
+        self.assertIn("mode=free_sn has_method=True issue=insufficient_funds", logs.output[0])
         self.assertNotIn("private", logs.output[0])
         self.mail.assert_not_awaited()
         self.get_tx.return_value = self.tx
@@ -152,3 +152,17 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
                 created_at=(self.now-timedelta(hours=hours)).isoformat())})
             await self.recover()
         self.get_tx.assert_not_awaited()
+
+    async def test_cancel_reason_backfill_checks_identity_and_only_stores_categories(self):
+        from fedapay_recovery import fill_missing_reasons
+        await self.db.subscription_requests.update_one({}, {"$set":dict(
+            country="SN", requested_method="free_sn", payment_status="canceled")})
+        tx = dict(self.tx, status="canceled", mode="free_sn", last_error_code="account_private")
+        self.get_tx.side_effect = [dict(tx, id=999), dict(tx, merchant_reference="wrong"), tx]
+        for _ in range(4):
+            await fill_missing_reasons(self.db, "live", self.get_tx, self.scope["_fedapay_reference_from_transaction"])
+        self.assertEqual(self.get_tx.await_count, 3)
+        row = await self.db.subscription_requests.find_one({})
+        self.assertEqual(row["fedapay_failure"], "wallet")
+        self.assertEqual(row["payment_status"], "canceled")
+        self.assertNotIn("private", str(row))
