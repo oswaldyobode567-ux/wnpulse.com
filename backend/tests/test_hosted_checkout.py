@@ -91,3 +91,27 @@ class HostedCheckout(IsolatedAsyncioTestCase):
         batch = await server._results_priority_batch(self.db, now, [])
         self.assertEqual(batch[0]["match_id"], "recent")
         self.assertEqual({row["match_id"] for row in batch}, {"recent","new","due"})
+
+    async def test_complete_order(self):
+        import hashlib, hmac, json, time
+        from types import SimpleNamespace
+        mail=self.enterContext(patch.object(server,"send_subscription_activated_email",AsyncMock()))
+        self.enterContext(patch.object(server,"FEDAPAY_WEBHOOK_SECRET","fixture-only"))
+        self.call.side_effect=[self.created,self.link]
+        order=await self.start()
+        tx=dict(self.call.await_args_list[0].args[2],id=123,status='approved',mode='free_sn')
+        self.call.side_effect=[{'v1/transaction':tx}]
+        raw=json.dumps({'id':100,'name':'transaction.approved','entity':{'id':123}}).encode()
+        now=str(int(time.time()))
+        req=SimpleNamespace(body=AsyncMock(return_value=raw),headers={})
+        with self.assertRaises(HTTPException):
+            await server.fedapay_webhook(req)
+        self.assertFalse((await self.db.subscription_requests.find_one({})).get('activation_applied'))
+        signature=hmac.new(b"fixture-only",now.encode()+b"."+raw,hashlib.sha256).hexdigest()
+        req.headers['X-FEDAPAY-SIGNATURE']=f't={now},s={signature}'
+        assert (await server.fedapay_webhook(req))['result']['activated']
+        assert (await server.fedapay_webhook(req))['duplicate']
+        record=await self.db.subscription_requests.find_one({'reference':order['reference']})
+        assert record['payment_status']=='approved' and record['fedapay_verified_at'] and record['activation_applied']
+        assert (await self.db.users.find_one({}))['subscription']=='pro'
+        mail.assert_awaited_once()

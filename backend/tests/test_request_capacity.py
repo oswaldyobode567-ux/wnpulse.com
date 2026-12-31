@@ -416,3 +416,29 @@ def test_two_way_outlook_uses_team_identity_and_requires_both_sides():
     assert server._sporting_outlook(pred) == [39,61]
     model["analysis"].pop()
     assert server._sporting_outlook(pred) is None
+
+
+class RestartPreviewTests(IsolatedAsyncioTestCase):
+    async def test_cold_catalogue_uses_only_upcoming_issued_picks(self):
+        def entry(key, **extras):
+            match = dict(id=key, sport_key="soccer_test", home_team="A", away_team="B",
+                         commence_time="2099-12-01T12:00:00Z", **extras)
+            return dict(match_id=key, match=match, prediction=dict(match_id=key, pick="Free",
+                        markets=["private"], selection_factors=["private"]))
+        doc = {"_id":server._discovery_day(),"entries":[entry("one"),entry("two",is_live=True),
+                 entry("three",completed=True)], "archive":[entry("archive")]}
+        coll = SimpleNamespace(find_one=AsyncMock(return_value=doc))
+        with patch.object(server, "db", SimpleNamespace(free_daily_picks=coll)), \
+             patch.object(server, "_prediction_cache", {"matches":[]}), \
+             patch.object(server, "_catalogue_snapshot", AsyncMock(side_effect=asyncio.TimeoutError)), \
+             patch.object(server, "_issued_reads", server.PublicReads()), \
+             patch.object(server, "_landing_reads", server.PublicReads()), \
+             patch.object(server, "_discovery_manifest", AsyncMock()) as update:
+            for rows in [await server.public_fixtures(server.Response()), await server.get_top_predictions()]:
+                self.assertEqual([r["match_id"] for r in rows], ["one"])
+                self.assertNotIn("private", str(rows))
+                self.assertTrue(rows[0]["free_daily_pick"])
+            update.assert_not_awaited()
+            coll.find_one.assert_awaited_once()
+            doc["entries"][0]["match"]["commence_time"]="2001-01-01T00:00:00Z"
+            self.assertIsNone(await server._issued_previews())

@@ -10156,9 +10156,62 @@ async def get_prediction_model_status():
     }
 
 
+_issued_reads = PublicReads(capacity=3, concurrency=1)
+
+
+async def _issued_previews():
+    """Only the current day's already-public picks. No archive or draft picks."""
+    day = _discovery_day()
+    async def read():
+        return await db.free_daily_picks.find_one({"_id": day}, {"entries": 1})
+    doc = await asyncio.wait_for(_issued_reads.get(day, 8, read), timeout=2)
+    now = _discovery_now()
+    if not doc or doc.get("_id") != _discovery_day(now):
+        return None
+    entries = []
+    for item in (doc.get("entries") or [])[:FREE_DAILY_PICK_LIMIT]:
+        match, pick = item.get("match") or {}, item.get("prediction") or {}
+        key = item.get("match_id")
+        start = _discovery_date(match.get("commence_time"))
+        if (not key or _discovery_match_id(match) != key or _discovery_match_id(pick) != key
+                or not start or start <= now or not pick.get("pick")
+                or (pick.get("commence_time") and _discovery_date(pick["commence_time"]) != start)
+                or any(match.get(k) or pick.get(k) for k in ("completed", "is_live", "is_finished"))):
+            continue
+        public = {k: pick[k] for k in ("market", "market_label", "pick", "pick_odds",
+                  "estimated_win_probability", "confidence") if k in pick}
+        metadata = _discovery_metadata(match)
+        entries.append({"match_id": key, "match": metadata, "prediction": {
+            **metadata, **public, "match_id": key, "locked": False, "free_daily_pick": True,
+            "free_selection_date": day}})
+    if not entries:
+        return None
+    return ({"matches": [e["match"] for e in entries], "predictions": [e["prediction"] for e in entries]},
+            {"_id": day, "entries": entries})
+
+
+async def _preview_catalogue():
+    if not _prediction_cache["matches"]:
+        try:
+            # The shared preparation is shielded inside _get_prediction_snapshot.
+            snapshot, _ = await asyncio.wait_for(_catalogue_snapshot(True), timeout=.45)
+            return snapshot, None
+        except asyncio.TimeoutError:
+            try:
+                issued = await _issued_previews()
+                if issued and not _prediction_cache["matches"]:
+                    return issued
+            except (asyncio.TimeoutError, PyMongoError, HTTPException):
+                pass
+    snapshot, _ = await _catalogue_snapshot(True)
+    return snapshot, None
+
+
 @app.get("/api/predictions/top")
 async def get_top_predictions(limit: int = 10, payload: Optional[dict] = Depends(get_optional_user_payload)):
-    snapshot, _ = await _catalogue_snapshot(True)
+    snapshot, issued = await _preview_catalogue()
+    if issued is not None:
+        return snapshot["predictions"][:max(1, min(limit, 50))]
     preds = _apply_calibration(
         [dict(p) for p in snapshot["predictions"] if p.get("pick") and not p.get("is_finished")],
         snapshot["calibration"],
@@ -13938,8 +13991,8 @@ async def public_fixtures(response: Response):
     response.headers["Cache-Control"] = "public, max-age=5, s-maxage=10"
 
     async def load():
-        snapshot, _ = await _catalogue_snapshot(True)
-        manifest = await _discovery_manifest(snapshot)
+        snapshot, issued = await _preview_catalogue()
+        manifest = issued or await _discovery_manifest(snapshot)
         current = {_discovery_match_id(m): m for m in snapshot["matches"]}
         predictions = {_discovery_match_id(p): p for p in snapshot["predictions"]}
         free = {e["match_id"]: e["prediction"] for e in manifest.get("entries", [])}
@@ -13968,8 +14021,8 @@ async def public_fixtures(response: Response):
 
 @app.get("/api/discovery")
 async def get_free_discovery(payload: Optional[dict] = Depends(get_optional_user_payload)):
-    (snapshot, _), paid = await asyncio.gather(_catalogue_snapshot(True), _has_paid_access(payload))
-    manifest = await _discovery_manifest(snapshot)
+    (snapshot, issued), paid = await asyncio.gather(_preview_catalogue(), _has_paid_access(payload))
+    manifest = issued or await _discovery_manifest(snapshot)
     entries = manifest.get("entries", [])
     free_ids = {entry["match_id"] for entry in entries}
     # The catalogue has already been enriched. Reuse its badges without
@@ -16754,7 +16807,8 @@ async def _results_priority_batch(database, now, confirmed_scores):
         # A missing archive beyond the primary score window cannot be
         # improved by rechecking it every few minutes. Still retry daily.
         "$or": [
-            {"settlement_diagnostic": {"$ne": "outside_primary_window_no_archive"}},
+            {"commence_time": {"$gte": (now-timedelta(days=3)).isoformat()}},
+            {"settlement_diagnostic": {"$nin": ["outside_primary_window_no_archive", "combat_final_outcome_unavailable"]}},
             {"settlement_checked_at": {"$exists": False}},
             {"settlement_checked_at": {"$lte": (now-timedelta(days=1)).isoformat()}},
         ],
