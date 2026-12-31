@@ -9663,6 +9663,7 @@ _quote_compaction_task = None
 
 async def _compact_quotes_after_startup():
     from quote_cache import expire_supplemental_quotes
+    from archive_storage import compact_archives
     from storage_health import report_storage, log
     await asyncio.sleep(30)
     while True:
@@ -9670,7 +9671,10 @@ async def _compact_quotes_after_startup():
             await report_storage(db, "before")
             count = await asyncio.wait_for(expire_supplemental_quotes(db, datetime.now(timezone.utc)), timeout=180)
             log.info("Storage audit expired supplemental quotes=%d", count)
-            if count:
+            async def compact():
+                return await asyncio.wait_for(compact_archives(db, datetime.now(timezone.utc)), timeout=1500)
+            changed = await _run_with_scheduler_lease("compact_market_archives", compact, lease_seconds=1800)
+            if count or changed:
                 await report_storage(db, "after")
             await _compact_legacy_quotes()
         except Exception as exc:
@@ -13477,7 +13481,7 @@ async def today_combos_evaluation(payload:dict=Depends(get_current_user_payload)
     if not user or not user.get("is_admin"):
         raise HTTPException(status_code=403,detail="Accès administrateur requis")
     await _settle_today_combo_history()
-    rows = await db.today_combo_history.find({}).sort("captured_at",1).to_list(length=None)
+    rows = await db.today_combo_history.find({}, {"ticket": 0}).sort("captured_at",1).to_list(length=None)
     # One first-captured ticket per day/family/tier/version; refreshes aren't extra trials.
     first = {}
     for row in rows:
@@ -15041,6 +15045,8 @@ def _ranked_match_outcome(row, snapshot):
     """Grade the same three fresh, diverse pre-match choices shown in the catalogue."""
     if not isinstance(snapshot, dict) or not row.get("reconciled_at"):
         return None
+    from archive_storage import read_snapshot
+    snapshot = read_snapshot(snapshot)
     captured = _parse_iso(snapshot.get("captured_at"))
     kickoff = _parse_iso(row.get("commence_time"))
     if not captured or not kickoff or captured >= kickoff:
@@ -15137,7 +15143,7 @@ async def _match_view_rows(rows):
                          "home_team", "away_team", "result", "signature"))
             candidates[key] = (index, token)
     projection = {"market_analysis_snapshot." + field: 1 for field in
-                  ("captured_at", "multi_market.choices", "recommendations")}
+                  ("captured_at", "multi_market.choices", "recommendations", "bson_zlib_v1")}
     now = time.monotonic()
     def missing(key):
         entry = _match_archive_cache.get(key)
@@ -16390,6 +16396,8 @@ def _market_analysis_snapshot(prediction, now):
 def _restore_market_analysis(prediction, snapshot, now):
     if not isinstance(snapshot, dict):
         return prediction
+    from archive_storage import read_snapshot
+    snapshot = read_snapshot(snapshot)
     captured = _parse_iso(snapshot.get("captured_at"))
     kickoff = _parse_iso(snapshot.get("commence_time"))
     if not captured or not kickoff or captured >= kickoff:

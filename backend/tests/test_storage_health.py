@@ -33,3 +33,42 @@ class QuoteRetention(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await expire_supplemental_quotes(db, now), 0)
         self.assertEqual(await db.scores_cache.count_documents({}), len(keep)+1)
         self.assertEqual(await db.predictions_history.count_documents({}), 1)
+
+
+class ArchiveStorage(unittest.IsolatedAsyncioTestCase):
+    async def test_cold_snapshots_roundtrip_and_grading(self):
+        import server
+        from archive_storage import compact_archives, read_snapshot
+        from bson import BSON
+        db = AsyncMongoMockClient().test
+        now = datetime.now(timezone.utc)
+        start = now - timedelta(days=3)
+        choice = dict(quote_status="fresh", best_bookmaker="Test", num_books=2, estimated_win_probability=60,
+                      market="totals", pick="Over 2.5", pick_point=2.5, pick_odds=1.65)
+        snapshot = dict(captured_at=(start-timedelta(hours=2)).isoformat(), commence_time=start.isoformat(),
+                        recommendations=[choice], markets=[choice]*25, multi_market={"choices": [choice]})
+        coll = db.official_prediction_registry
+        raw = BSON.encode(snapshot)
+        for key, value in [("old", snapshot), ("active", dict(snapshot, commence_time=(now+timedelta(days=1)).isoformat())),
+                           ("bad", dict(snapshot, captured_at="invalid"))]:
+            await coll.insert_one({"_id": key, "prediction": {"pick": "Alpha"}, "market_analysis_snapshot": value})
+        original = await coll.find_one({"_id": "old"})
+        self.assertEqual(await compact_archives(db, now), 1)
+        self.assertEqual(await compact_archives(db, now), 0)
+        doc = await coll.find_one({"_id": "old"})
+        self.assertEqual(doc["prediction"], original["prediction"])
+        stored = doc["market_analysis_snapshot"]
+        self.assertLess(len(BSON.encode(stored)), len(raw))
+        self.assertEqual(BSON.encode(read_snapshot(stored)), raw)
+        row = dict(commence_time=start.isoformat(), reconciled_at=now.isoformat(), result="lost",
+                   home_team="Alpha", away_team="Beta", sport_key="soccer_france", final_score="2-1")
+        restored = server._restore_market_analysis({}, stored, now)
+        self.assertEqual(restored["markets"], snapshot["markets"])
+        projected = {k: stored[k] for k in ("bson_zlib_v1", "captured_at")}
+        before = server._ranked_match_outcome(row, snapshot)
+        self.assertEqual(before["won"], 1)
+        self.assertEqual(server._ranked_match_outcome(row, projected), before)
+        self.assertEqual(row["result"], "lost")
+        with self.assertRaises(ValueError):
+            read_snapshot(dict(stored, captured_at="changed"))
+        self.assertEqual(await coll.count_documents({}), 3)
