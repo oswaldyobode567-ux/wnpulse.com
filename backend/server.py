@@ -15294,6 +15294,22 @@ async def _prepare_match_journal():
 _match_journal = MatchJournalCache(_prepare_match_journal, db.system_meta, _MATCH_POLICY)
 
 
+@app.get("/api/track-record/scores")
+async def search_final_scores(response: Response, q: str = "", sport: str = "all"):
+    """Read only confirmed score fields. No provider request, grading or access to private picks."""
+    from final_scores import find_finals, coverage
+    response.headers["Cache-Control"] = "public, max-age=30"
+    try:
+        rows = await find_finals(db, q, sport, _parse_iso, _score_pair, _normalize_sport)
+    except (asyncio.TimeoutError, PyMongoError):
+        raise HTTPException(503, "Scores en cours d’actualisation", headers={"Retry-After":"5"})
+    for event_id, official, published in coverage(rows[:3], _match_journal.snapshot):
+        if re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", event_id):
+            logging.getLogger("uvicorn.error").info(
+                "Journal coverage event=%s official=%s projected=%s", event_id, official, published)
+    return {"scores": rows}
+
+
 @app.get("/api/track-record")
 async def winning_journal(page: int = 1, per_page: int = 20, sport: str = "all",
                           label: str = "all", q: str = "", result_mode: str = "official"):
@@ -15592,8 +15608,7 @@ async def get_track_record_public(
         journal.sort(key=lambda r:_parse_iso(r["commence_time"]))
     elif journal_status in resolved_statuses:
         journal = [r for r in journal if r["result"] == journal_status]
-    def search_key(value):
-        return "".join(c for c in unicodedata.normalize("NFKD", str(value or "")).casefold() if c.isalnum())
+    from final_scores import search_key
     needle = search_key(str(q or "")[:100])
     if needle:
         journal = [r for r in journal if needle in search_key(" ".join(str(r.get(k) or "")
