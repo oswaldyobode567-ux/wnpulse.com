@@ -1,7 +1,7 @@
 import { winsCopy } from "@/lib/verifiedWins.mjs";
 import { CompetitionMark } from "@/components/CompetitionMark";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Clock, FileCheck2, Flame, History, LayoutDashboard, RefreshCw, Search, Target, X, XCircle, Zap } from "lucide-react";
 import AppLayout, { usePageLanguage } from "@/components/AppLayout";
 import { useAuth } from "@/contexts/AuthContext";
@@ -184,6 +184,51 @@ function TrackPerformance({ sport }) {
   </section>;
 }
 
+const SCORE_COPY = {
+  fr: ["Scores finaux", "30 derniers jours", "Aucun pronostic ne correspond à ces filtres.", "Scores momentanément indisponibles."],
+  en: ["Final scores", "Last 30 days", "No picks match these filters.", "Scores are temporarily unavailable."],
+  de: ["Endstände", "Letzte 30 Tage", "Keine Tipps für diese Filter.", "Ergebnisse vorübergehend nicht verfügbar."],
+  es: ["Marcadores finales", "Últimos 30 días", "No hay pronósticos con estos filtros.", "Marcadores no disponibles temporalmente."],
+  pt: ["Resultados finais", "Últimos 30 dias", "Nenhum prognóstico corresponde aos filtros.", "Resultados temporariamente indisponíveis."],
+  ar: ["النتائج النهائية", "آخر 30 يومًا", "لا توجد توقعات تطابق هذه الفلاتر.", "النتائج غير متاحة مؤقتًا."],
+};
+
+function useFinalScores(search, sport, refresh) {
+  const key = search.trim().length >= 3 ? new URLSearchParams({ q: search, sport }).toString() : "";
+  const [scores, setScores] = useState(null);
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.get("/track-record/scores?" + key, {signal, timeout: 8500, publicJournal: true})
+      .then(({data}) => {
+        if (!Array.isArray(data?.scores)) throw new Error("Missing scores");
+        if (!signal.aborted) setScores({key, rows:data.scores});
+      })
+      .catch(() => { if (!signal.aborted) setScores({key, rows:[], failed:true}); });
+    return () => controller.abort();
+  }, [key, refresh]);
+  if (!key) return {rows:[]};
+  return scores?.key === key ? scores : {rows:[], loading:true};
+}
+
+function FinalScores({rows, words}) {
+  return <section aria-labelledby="final-scores-title" data-testid="final-scores" className="border-b border-slate-200 bg-slate-50 p-3 sm:p-5">
+    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+      <h3 id="final-scores-title" className="font-bold text-slate-900">{words[0]}</h3>
+      <span className="text-xs text-slate-600">{words[1]}</span>
+    </div>
+    <div className="grid gap-3 md:grid-cols-2">
+      {rows.map(row => <article key={row.match_id} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-xs text-slate-600">
+          <span>{row.league}</span><ResultKickoff row={row}/>
+        </div>
+        <div className="text-sm font-bold text-slate-900"><ResultEncounter row={row}/></div>
+      </article>)}
+    </div>
+  </section>;
+}
+
 const wideScreen = window.matchMedia("(min-width: 1024px)");
 function subscribeLayout(onChange) {
   wideScreen.addEventListener("change", onChange);
@@ -204,9 +249,13 @@ export default function TrackRecordPage() {
   const [fetching, setFetching] = useState(true);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
-  const [query, setQuery] = useState("");
+  const [urlParams, setUrlParams] = useSearchParams();
+  const linkedQuery = (urlParams.get("q") || "").slice(0,100);
+  const [query, setQuery] = useState(linkedQuery);
   const [status, setStatus] = useState("all");
-  const [search, setSearch] = useState("");
+  const search = linkedQuery.trim();
+  const scoreWords = SCORE_COPY[i18n.language] || SCORE_COPY.en;
+  const finals = useFinalScores(page === 1 && status === "all" ? search : "", sport, refresh);
   const isAdmin = Boolean(user?.is_admin);
   const winText = winsCopy[i18n.language] || winsCopy.en;
   const params = new URLSearchParams({page:String(page),per_page:"20",sport,journal_status:isAdmin ? status : "won",q:search,result_mode:"match"}).toString();
@@ -214,10 +263,18 @@ export default function TrackRecordPage() {
   const data = snapshot?.key === requestKey ? snapshot.value : null;
   const loading = !data && (fetching || !error);
   const lastKey = useRef(snapshot?.key);
+  useEffect(() => { setQuery(linkedQuery); setPage(1); }, [linkedQuery]);
   useEffect(() => {
-    const timer = window.setTimeout(() => {setPage(1); setSearch(query.trim());}, 250);
+    const term = query.trim();
+    if (term === linkedQuery) return;
+    const timer = window.setTimeout(() => {
+      const next = new URLSearchParams(urlParams);
+      if (term) next.set("q", term); else next.delete("q");
+      setPage(1);
+      setUrlParams(next, {replace:true, preventScrollReset:true});
+    }, 250);
     return () => window.clearTimeout(timer);
-  }, [query]);
+  }, [query, linkedQuery, urlParams, setUrlParams]);
   const [adminExpanded, setAdminExpanded] = useState(false);
   const copy = SUMMARY_COPY[i18n.language] || SUMMARY_COPY.en;
   useEffect(() => {
@@ -282,7 +339,6 @@ export default function TrackRecordPage() {
   const changeSport = value => {
     setSport(value);
     setPage(1);
-    setQuery(""); setSearch(""); setPage(1);
     setStatus("all");
   };
   const currentPage = Math.max(1, numeric(data?.page) || page);
@@ -291,7 +347,7 @@ export default function TrackRecordPage() {
   const hasRate = !loading && !error && rate !== null && rate >= 0 && rate <= 100;
   const metric = (value, digits) => loading || error ? "—" : displayNumber(i18n, value, digits);
   const resetPageFilters = () => {
-    setQuery(""); setSearch(""); setPage(1);
+    setQuery(""); setPage(1);
     setStatus("all");
   };
   const content = <AdminShareProvider isAdmin={Boolean(user?.is_admin)} items={loading || error || status==="pending" ? [] : visible} kind="results"><main className="wr-results mx-auto w-full min-w-0 max-w-7xl px-3 pb-24 pt-3 sm:px-6 sm:pt-7 lg:px-8" lang={i18n.language} dir={i18n.direction}>
@@ -322,17 +378,24 @@ export default function TrackRecordPage() {
         </div>
         {isAdmin && <p className="mt-3 text-xs leading-5 text-slate-500">{scopeText[0]} · {loading ? "…" : displayNumber(i18n,data?.total_results)}</p>}
       </header>
+      {finals.rows.length > 0 && <FinalScores rows={finals.rows} words={scoreWords}/>}
+      {finals.failed && <p role="status" className="p-3 text-sm text-slate-600">{scoreWords[3]}</p>}
       {isAdmin && <div className="px-3 sm:px-5"><AdminShareToolbar /></div>}
-      {loading ? <div role="status" aria-label={i18n.t("Chargement…")} className="space-y-3 p-5"><p>{i18n.t("Chargement…")}</p>{[0, 1, 2].map(key => <div key={key} className="h-32 animate-pulse rounded-2xl bg-slate-100" />)}</div> : error ? <div role="alert" className="px-6 py-12 text-center"><XCircle className="mx-auto mb-4 h-9 w-9 text-rose-500" /><h3 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Erreur de chargement")}</h3><p className="mx-auto mt-2 max-w-xl text-base leading-7 text-slate-500">{i18n.t(error)}</p><button type="button" onClick={() => setRefresh(value => value + 1)} className="mt-5 min-h-11 rounded-xl bg-orange-600 px-5 py-3 font-bold text-white">{i18n.t("Réessayer")}</button></div> : !visible.length ? <div className="px-6 py-12 text-center"><History className="mx-auto mb-4 h-9 w-9 text-slate-300" /><h3 className="font-heading text-xl font-bold text-slate-800">{i18n.t((search || status !== "all") ? "Aucun résultat pour ces filtres" : "Aucun résultat disponible.")}</h3><p className="mt-2 text-base text-slate-500">{i18n.t((search || status !== "all") ? "Équipe, championnat, compétition…" : "Les rencontres apparaîtront ici après confirmation de leur résultat.")}</p>{(search || status !== "all") && <button type="button" onClick={resetPageFilters} className="mt-5 min-h-11 rounded-xl border border-slate-200 px-4 py-2 font-semibold">{i18n.t("Réinitialiser les filtres")}</button>}</div> : <>
+      {error && finals.rows.length > 0 ? <div role="status" className="flex items-center justify-between gap-2 p-4 text-sm">
+        <span>{i18n.t("Impossible de charger les résultats.")}</span>
+        <button type="button" className="min-h-11 font-bold text-orange-700" onClick={() => setRefresh(value => value + 1)}>{i18n.t("Réessayer")}</button>
+      </div> : loading ? <div role="status" aria-label={i18n.t("Chargement…")} className="space-y-3 p-5"><p>{i18n.t("Chargement…")}</p>{[0, 1, 2].map(key => <div key={key} className="h-32 animate-pulse rounded-2xl bg-slate-100" />)}</div> : error ? <div role="alert" className="px-6 py-12 text-center"><XCircle className="mx-auto mb-4 h-9 w-9 text-rose-500" /><h3 className="font-heading text-lg font-bold text-slate-900">{i18n.t("Erreur de chargement")}</h3><p className="mx-auto mt-2 max-w-xl text-base leading-7 text-slate-500">{i18n.t(error)}</p><button type="button" onClick={() => setRefresh(value => value + 1)} className="mt-5 min-h-11 rounded-xl bg-orange-600 px-5 py-3 font-bold text-white">{i18n.t("Réessayer")}</button></div> : !visible.length && finals.loading ? <p role="status" className="p-4">{i18n.t("Chargement…")}</p>
+      : !visible.length && finals.rows.length ? <p className="p-4 text-sm text-slate-600">{scoreWords[2]}</p>
+      : !visible.length ? <div className="px-6 py-12 text-center"><History className="mx-auto mb-4 h-9 w-9 text-slate-300" /><h3 className="font-heading text-xl font-bold text-slate-800">{i18n.t((search || status !== "all") ? "Aucun résultat pour ces filtres" : "Aucun résultat disponible.")}</h3><p className="mt-2 text-base text-slate-500">{i18n.t((search || status !== "all") ? "Équipe, championnat, compétition…" : "Les rencontres apparaîtront ici après confirmation de leur résultat.")}</p>{(search || status !== "all") && <button type="button" onClick={resetPageFilters} className="mt-5 min-h-11 rounded-xl border border-slate-200 px-4 py-2 font-semibold">{i18n.t("Réinitialiser les filtres")}</button>}</div> : <>
         {!desktop ? <div data-testid="results-mobile">{visible.map((row, index) =>
           <ResultCard key={row.id || index} row={row} />
         )}</div>
         : <div className="overflow-x-auto"><table className="w-full text-start text-sm"><caption className="sr-only">{isAdmin ? i18n.t("Le journal des résultats") : winText[0]}</caption><thead className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500"><tr>{["Date", "Rencontre", "Pronostic", "Cote", "Résultat"].map(title => <th scope="col" key={title} className="px-5 py-4 text-start font-bold">{i18n.t(title)}</th>)}</tr></thead><tbody className="divide-y divide-slate-100" data-testid="results-table">{visible.map((row, index) => <tr key={row.id || index} className="hover:bg-slate-50/60"><td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500"><ResultKickoff row={row}/></td><td className="min-w-[230px] max-w-sm px-4 py-3"><p className="break-words text-sm font-bold leading-5 text-slate-900"><ResultEncounter row={row} /></p><p className="mt-1 break-words text-xs leading-5 text-slate-500"><CompetitionMark match={row}/> {i18n.t(sportName(row.sport))} · {row.league || "—"}</p></td><td className="max-w-xs px-4 py-3"><p className="break-words text-sm font-bold leading-6 text-orange-700">{i18n.bet(row.pick) || "—"}</p><ResultContext row={row} i18n={i18n} isAdmin={isAdmin}/></td><td className="px-4 py-3 font-mono text-base font-extrabold text-slate-900">{displayNumber(i18n, row.odds, 2)}</td><td className="px-4 py-3"><ResultBadge status={row.status} />{row.status!=="pending" && <AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" />}</td></tr>)}</tbody></table></div>}
       </>}
-      <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 px-5 py-4"><div aria-live="polite" className="text-sm text-slate-500">{i18n.t("Page {{page}} sur {{total}}", {
+      {visible.length > 0 && <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 px-5 py-4"><div aria-live="polite" className="text-sm text-slate-500">{i18n.t("Page {{page}} sur {{total}}", {
             page: currentPage,
             total: totalPages
-          })}<span className="ms-2 text-xs">· {loading ? "—" : displayNumber(i18n, visible.length)} {i18n.t("affichés")}</span></div><div className="flex gap-2"><button type="button" disabled={loading || currentPage <= 1} onClick={() => setPage(Math.max(1, currentPage - 1))} aria-label={i18n.t("Page précédente")} className="grid h-11 w-11 place-items-center rounded-xl border border-slate-200 text-slate-700 disabled:opacity-30" data-testid="track-prev"><ChevronLeft className="h-5 w-5 rtl:rotate-180" /></button><button type="button" disabled={loading || currentPage >= totalPages} onClick={() => setPage(currentPage + 1)} aria-label={i18n.t("Page suivante")} className="grid h-11 w-11 place-items-center rounded-xl border border-slate-200 text-slate-700 disabled:opacity-30" data-testid="track-next"><ChevronRight className="h-5 w-5 rtl:rotate-180" /></button></div></footer>
+          })}<span className="ms-2 text-xs">· {loading ? "—" : displayNumber(i18n, visible.length)} {i18n.t("affichés")}</span></div><div className="flex gap-2"><button type="button" disabled={loading || currentPage <= 1} onClick={() => setPage(Math.max(1, currentPage - 1))} aria-label={i18n.t("Page précédente")} className="grid h-11 w-11 place-items-center rounded-xl border border-slate-200 text-slate-700 disabled:opacity-30" data-testid="track-prev"><ChevronLeft className="h-5 w-5 rtl:rotate-180" /></button><button type="button" disabled={loading || currentPage >= totalPages} onClick={() => setPage(currentPage + 1)} aria-label={i18n.t("Page suivante")} className="grid h-11 w-11 place-items-center rounded-xl border border-slate-200 text-slate-700 disabled:opacity-30" data-testid="track-next"><ChevronRight className="h-5 w-5 rtl:rotate-180" /></button></div></footer>}
     </section>
     {isAdmin && <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-3 sm:p-5" data-testid="track-admin-analysis"><button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 text-start font-bold text-slate-900" aria-expanded={adminExpanded} onClick={() => setAdminExpanded(v=>!v)}>{copy[2]}<ChevronDown className={`h-5 w-5 shrink-0 ${adminExpanded ? "rotate-180" : ""}`}/></button>{adminExpanded && <div className="mt-3">
       {data?.history_scope === "full" && data?.sync?.overdue_pending > 0 && <p className="mb-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700" data-testid="track-pending-results">{i18n.t("{{count}} pronostics en retard de règlement, dont {{outside}} hors de la fenêtre du fournisseur de scores.", { count: displayNumber(i18n, data.sync.overdue_pending), outside: displayNumber(i18n, data.sync.outside_provider_window) })}</p>}

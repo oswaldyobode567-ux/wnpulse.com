@@ -15,6 +15,7 @@ class MatchJournalCache:
         self.max_age = max_age
         self.key = "winning_results:" + policy
         self.page = self.snapshot = None
+        self.full_snapshot = False
         self.expires = 0
         self.ready = asyncio.Event()
         self.worker = None
@@ -37,7 +38,11 @@ class MatchJournalCache:
 
     def _publish(self, page, snapshot, remaining):
         self.page, self.snapshot = page, snapshot
+        self.full_snapshot = snapshot is not None and page["history_scope"] == "full"
         self.expires = time.monotonic() + remaining
+        self._wake_readers()
+
+    def _wake_readers(self):
         self.ready.set()
         self.ready = asyncio.Event()
 
@@ -57,6 +62,11 @@ class MatchJournalCache:
             # Never replace a fresh complete history with a partially graded batch.
             if not self.page or self.page["history_scope"] != "full" or time.monotonic() >= self.expires:
                 self._publish(page, snapshot, self.max_age)
+            elif not self.full_snapshot:
+                # A restored page has no searchable rows. Serve the contiguous
+                # recent snapshot to filters without extending the page's TTL.
+                self.snapshot = snapshot
+                self._wake_readers()
             return 2
         self._publish(page, snapshot, self.max_age)
         try:

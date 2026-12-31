@@ -14,6 +14,7 @@ class FinalScores(unittest.IsolatedAsyncioTestCase):
         self.db = AsyncMongoMockClient().test
         self.enterContext(patch.object(server, "db", self.db))
         self.enterContext(patch.object(final_scores, "_recent", PublicReads()))
+        self.enterContext(patch.object(final_scores, "_archives", PublicReads()))
         self.client = await self.enterAsyncContext(AsyncClient(
             transport=ASGITransport(app=server.app), base_url="http://localhost"))
         self.row = dict(event_id="a", sport_key="soccer_saudi_arabia_pro_league",
@@ -52,3 +53,8 @@ class FinalScores(unittest.IsolatedAsyncioTestCase):
         await self.db.scores_cache.insert_one({"_id":"live_scores","data":[row]})
         self.assertEqual((await self.search())[0]["final_score"],"2-1")
         self.assertEqual(await self.db.predictions_history.count_documents({}),0)
+
+    async def test_recent_scores_survive_live_rotation(self):
+        await self.db.scores_cache.insert_one({"_id":"live_scores","data":[]})
+        await self.db.scores_cache.insert_one({"_id":"all_scores","data":[self.row]})
+        self.assertEqual((await self.search())[0]["final_score"],"2-1")

@@ -188,13 +188,25 @@ class Journal(unittest.IsolatedAsyncioTestCase):
         storage.find_one.return_value["saved_at"] = now.isoformat()
         await cache._restore()
         self.assertIs(cache.page, page)
+        self.assertIsNone(cache.snapshot)
+        expires = cache.expires
+        cache.start = lambda: None
+        reader = asyncio.create_task(cache.read(False))
+        await asyncio.sleep(0)
+        self.assertFalse(reader.done())
         await cache._refresh()
+        self.assertIs(await asyncio.wait_for(reader, 1), snapshot)
+        self.assertEqual(cache.expires, expires)
         self.assertIs(cache.page, page)
         storage.update_one.assert_not_called()
         build.return_value = (snapshot, page)
         await cache._refresh()
         self.assertIs(cache.snapshot, snapshot)
         storage.update_one.assert_awaited_once()
+        build.return_value = (object(), dict(page, history_scope="recent_matches"))
+        await cache._refresh()
+        self.assertIs(cache.snapshot, snapshot)
+        self.assertIs(cache.page, page)
 
     async def test_same_kickoff_keeps_identical_page_boundaries(self):
         for _ in range(28):

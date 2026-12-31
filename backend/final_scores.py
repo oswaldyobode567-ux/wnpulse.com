@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from request_capacity import PublicReads
 
 _recent = PublicReads(capacity=2, concurrency=1)
+_archives = PublicReads(capacity=2, concurrency=1)
 _fields = {key: 1 for key in ("event_id", "home_team", "away_team", "sport_key",
                               "sport_title", "commence_time", "scores", "completed")}
 
@@ -63,33 +64,23 @@ async def find_finals(db, query, sport, parse_date, score_pair, normalize_sport)
         async def archive():
             cursor = db.scores_archive.find({"completed": True,
                 "commence_time": {"$gte": (now-timedelta(days=30)).isoformat()}}, _fields)
-            return await cursor.sort("commence_time", -1).limit(12000).to_list(length=12000)
+            batch = cursor.sort("commence_time", -1).batch_size(1000).limit(12000)
+            return await asyncio.wait_for(batch.to_list(length=12000), timeout=30)
 
         async def live():
-            cache = await db.scores_cache.find_one({"_id": "live_scores"}, {"data": 1})
-            return (cache or {}).get("data") or []
+            docs = await db.scores_cache.find({"_id": {"$in": ["live_scores", "all_scores"]}},
+                                              {"data": 1}).to_list(length=2)
+            return [row for doc in docs for row in doc.get("data") or []]
 
-        sources = await asyncio.gather(asyncio.wait_for(archive(), 5), asyncio.wait_for(live(), 3),
+        # A long archive fetch can finish in the background without holding up live scores.
+        history = _archives.get("archive", 600, archive, stale_seconds=600)
+        sources = await asyncio.gather(asyncio.wait_for(history, 4), asyncio.wait_for(live(), 3),
                                        return_exceptions=True)
         if all(isinstance(s, BaseException) for s in sources):
             raise sources[0]
         rows = [r for source in sources if isinstance(source, list) for r in source if isinstance(r, dict)]
         return await asyncio.to_thread(prepare, rows, now, parse_date, score_pair, normalize_sport)
 
-    items = await _recent.get("finals", 90, load, stale_seconds=90)
+    items = await _recent.get("finals", 60, load, stale_seconds=60)
     return [row for row, keys in items if sport in ("all", row["sport"])
             and (any(needle in k for k in keys) or needle == keys[0] + keys[1])][:10]
-
-
-def coverage(rows, snapshot):
-    """Compare final scores with the published journal without exposing any forecast."""
-    if not snapshot or not rows:
-        return []
-    ids = {row["match_id"] for row in rows}
-    states = {"won", "lost", "pending", "void"}
-    def by_id(records):
-        return {r["match_id"]: r["result"] for r in records
-                if r.get("match_id") in ids and r.get("result") in states}
-    official, published = by_id(snapshot[1]), by_id(snapshot[2])
-    return [(key, official.get(key, "missing"), published.get(key, "ungraded"))
-            for key in sorted(ids) if published.get(key) != "won"]

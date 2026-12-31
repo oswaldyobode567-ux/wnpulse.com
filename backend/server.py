@@ -15297,16 +15297,12 @@ _match_journal = MatchJournalCache(_prepare_match_journal, db.system_meta, _MATC
 @app.get("/api/track-record/scores")
 async def search_final_scores(response: Response, q: str = "", sport: str = "all"):
     """Read only confirmed score fields. No provider request, grading or access to private picks."""
-    from final_scores import find_finals, coverage
+    from final_scores import find_finals
     response.headers["Cache-Control"] = "public, max-age=30"
     try:
         rows = await find_finals(db, q, sport, _parse_iso, _score_pair, _normalize_sport)
     except (asyncio.TimeoutError, PyMongoError):
         raise HTTPException(503, "Scores en cours d’actualisation", headers={"Retry-After":"5"})
-    for event_id, official, published in coverage(rows[:3], _match_journal.snapshot):
-        if re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", event_id):
-            logging.getLogger("uvicorn.error").info(
-                "Journal coverage event=%s official=%s projected=%s", event_id, official, published)
     return {"scores": rows}
 
 
