@@ -25,6 +25,10 @@
       "destination": "https://wnpulsecom-production.up.railway.app/api/track-record/highlights"
     },
     {
+      "source": "/gateway/track-record/scores",
+      "destination": "https://wnpulsecom-production.up.railway.app/api/track-record/scores"
+    },
+    {
       "source": "/gateway/track-record",
       "destination": "https://wnpulsecom-production.up.railway.app/api/track-record"
     },

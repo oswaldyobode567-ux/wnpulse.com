@@ -45,7 +45,7 @@ api.interceptors.response.use(
     if (!err.response && request && !axios.isCancel(err) && relayAvailable) {
       if (request.url === "/auth/login") relayLogin = request.baseURL !== "/gateway";
       if (request.method === "get" && !request.readRetried && request.baseURL === API &&
-          ["/auth/me", "/track-record", "/matches", "/predictions/top"].includes(request.url?.split("?")[0])) {
+          ["/auth/me", "/track-record", "/track-record/scores", "/matches", "/predictions/top"].includes(request.url?.split("?")[0])) {
         return api.request({...request, baseURL:"/gateway", timeout:15000, readRetried:true});
       }
     }

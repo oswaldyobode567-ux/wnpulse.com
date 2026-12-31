@@ -25,5 +25,5 @@ export function retryRead(config, status) {
   const path = config.url?.split("?")[0] || "";
   if (path === "/payments/config") return !status || [502,503,504].includes(status);
   return [502,503,504].includes(status) &&
-    /^\/(?:matches(?:\/[^/]+)?|predictions\/top|discovery(?:\/fixtures)?|track-record)$/.test(path);
+    /^\/(?:matches(?:\/[^/]+)?|predictions\/top|discovery(?:\/fixtures)?|track-record(?:\/scores)?)$/.test(path);
 }

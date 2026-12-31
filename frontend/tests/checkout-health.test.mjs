@@ -4,7 +4,7 @@ import { retryRead, errorGroup, routeGroup } from "../src/lib/browserHealth.mjs"
 import { checkoutFailure, isFedaPayUrl } from "../src/lib/checkoutFailure.mjs";
 
 test("retry only safe reads once, never checkout, cancellation or user errors", () => {
-  for (const url of ["/payments/config","/matches?day=1","/matches/id","/predictions/top","/discovery","/track-record"]) {
+  for (const url of ["/payments/config","/matches?day=1","/matches/id","/predictions/top","/discovery","/track-record","/track-record/scores?q=Ettifaq"]) {
     const get = {method:"get", url};
     assert.equal(retryRead(get,503),true);
     assert.equal(retryRead({...get,readRetried:true},503),false);
