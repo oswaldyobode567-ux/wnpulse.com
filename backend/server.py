@@ -19112,6 +19112,8 @@ async def quality_business(days: int = 30, payload: dict = Depends(get_current_u
 
 
 async def _quality_run_checks():
+    from checkout_health import checkout_summary, browser_summary
+    signals = {}
     now = datetime.now(timezone.utc)
     checks = []
     async def count(code, collection, query, severity="warning"):
@@ -19155,6 +19157,16 @@ async def _quality_run_checks():
     report = {"checked_at": now.isoformat(), "checks": checks,
               "status": "critical" if any(c["status"]=="critical" for c in checks) else "warning" if any(c["status"]!="healthy" for c in checks) else "healthy"}
     await asyncio.wait_for(db.quality_state.update_one({"_id": "heartbeat"}, {"$set": report}, upsert=True), timeout=3)
+    try:
+        # Keep the diagnostics independent from admin login and avoid raw payment messages.
+        summary = await asyncio.wait_for(checkout_summary(db, now), timeout=5)
+        logging.getLogger("uvicorn.error").info("Quality audit FedaPay_24h=%s browser_UTC=%s checks=%s",
+            summary, browser_summary(signals or {}), {c["code"]: c.get("value", c["status"]) for c in checks})
+        details = next((c.get("details") for c in checks if c["code"] == "results_overdue"), None) or {}
+        logging.getLogger("uvicorn.error").info("Quality audit last settlement=%s",
+            {k: v for k, v in details.items() if isinstance(v, int)})
+    except Exception as exc:
+        logging.getLogger("uvicorn.error").warning("Quality audit breakdown unavailable (%s)", type(exc).__name__)
     for check in checks:
         if check["status"] in ("warning", "critical", "unknown"):
             await db.quality_incidents.update_one({"_id": check["code"]}, {"$set": {**check, "last_seen_at": now.isoformat(), "active": True}, "$setOnInsert": {"first_seen_at": now.isoformat()}}, upsert=True)
