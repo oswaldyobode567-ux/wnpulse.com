@@ -7,6 +7,7 @@ import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from shadow_archive import ShadowArchive
+import match_forecast
 import copy
 import logging
 import time
@@ -9737,6 +9738,17 @@ async def _catalogue_snapshot(compact):
 
 
 _football_history_reads = PublicReads(capacity=3, concurrency=1)
+_forecast_reads = PublicReads(capacity=1, concurrency=1)
+
+
+async def _calendar_finals():
+    async def load():
+        row = await asyncio.wait_for(db.scores_cache.find_one(
+            {"_id": "secondary_results"}, {"data": 1}), timeout=12)
+        return (row or {}).get("data") or {}
+    return await _forecast_reads.get("finals", 600, load, stale_seconds=900)
+
+
 _late_history = asyncio.Event()
 
 
@@ -9799,13 +9811,13 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
         source_cache_updated_at = cache_meta.get("updated_at")
         data = cache_meta.get("data")
         matches = [m for m in data if _optional_prediction_engine.real_event(m)] if isinstance(data, list) else []
-        # Fetch both local histories concurrently. The multisport read can use
-        # the same four-second window without adding another serial wait.
+        # Fetch histories concurrently, sharing a four-second deadline.
         priced = [m for m in matches if not m.get("schedule_only")]
         _late_history.clear()
-        real_stats, hybrid_models, history = await asyncio.gather(
+        real_stats, hybrid_models, history, finals = await asyncio.gather(
             _football_history_or_empty(priced), _get_hybrid_registry(),
-            _observed_history_or_empty(priced, timeout=4))
+            _observed_history_or_empty(priced, timeout=4),
+            _bounded_history(_calendar_finals(), 4, {}, "Calendar"))
         real_stats_map = dict(real_stats)
         real_stats_map["__hybrid_models__"] = hybrid_models
         predictions = await _verified_batch(matches, real_stats_map, history=history)
@@ -9855,6 +9867,8 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
             calibration = await asyncio.wait_for(_compute_calibration_map(), timeout=2)
         except Exception:
             calibration = _prediction_cache.get("calibration") or {}
+        # Keep projections separate from certified records, combos and settlement.
+        forecasts = match_forecast.build(matches, predictions, _sporting_outlook, finals, datetime.now(timezone.utc))
         # Tag the data with the source observed before reading it. A concurrent
         # odds refresh must never relabel an older snapshot as the new version.
         _prediction_cache.update({
@@ -9863,6 +9877,7 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
             "matches": matches,
             "predictions": predictions,
             "combo_inputs": combo_inputs,
+            "forecasts": forecasts,
             "real_stats_map": real_stats_map,
             "calibration": calibration,
             "source_cache_updated_at": source_cache_updated_at,
@@ -10069,6 +10084,7 @@ def _render_matches(snapshot, manifest, is_paid, compact):
         )
         pred = _discovery_prediction(pred,manifest,paid=is_paid)
         pred = _dashboard_prediction_view(pred)
+        match_forecast.attach(pred, m, snapshot, now)
         if is_paid:
             analysis = builder_analyses.get(_discovery_match_id(m), {})
             primary = _dashboard_upcoming_builder_pick(m, analysis, now)
@@ -14234,6 +14250,8 @@ async def get_single_match(match_id: str, payload: Optional[dict] = Depends(get_
         prediction["study_only"] = True
     manifest = await _discovery_manifest(snapshot) if not paid else {}
     prediction = _discovery_prediction(prediction,manifest,paid=paid)
+    if not archived_entry:
+        match_forecast.attach(prediction, match, snapshot, datetime.now(timezone.utc))
     if (paid and not archived_entry and not prediction.get("locked") and match.get("bookmakers")
             and not (prediction.get("analysis_snapshot") or {}).get("archived")
             and not prediction.get("is_finished") and not prediction.get("is_live")
