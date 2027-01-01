@@ -13,7 +13,7 @@ from stats_service import entity_name, enrichment_sport, lookup_real_stats, COMP
 from football_context import signature
 from projection_review import FIELDS
 
-VERSION = "daily-form-v1"
+VERSION = "daily-form-v2"
 DRAWS = 5000
 SIDES = ("home", "away")
 
@@ -92,7 +92,59 @@ def replay(leg, samples):
                 alpha=a,beta=b)
 
 
-def context(match, samples, table, doc, now):
+def enrich_docs(matches, docs, mappings, rows, now):
+    """Reuse verified provider mappings only. No additional feed requests."""
+    fixtures = {str(m["id"]):m for m in matches}
+    indexed = defaultdict(list)
+    for row in rows:
+        day, stamp = timestamp(row.get("date")),timestamp(row.get("observed_at"))
+        if (row.get("status")!="FT" or row.get("period")!="regular_time" or not day or not stamp
+                or not now-timedelta(days=180)<=day<stamp<=now):
+            continue
+        for side, other in (("home","away"),("away","home")):
+            x,y = [(row.get(k) or {}).get("xg") for k in (side,other)]
+            if all(type(n) in (float,int) and 0<=n<=30 for n in (x,y)):
+                indexed[row["league_id"],row[side+"_id"]].append((day,x,y))
+    for mapping in mappings:
+        mid = mapping["_id"]
+        match = fixtures.get(mid)
+        day = timestamp(mapping.get("date"))
+        if (not match or mapping.get("sport_key")!=match.get("sport_key") or not day
+                or not mapping.get("fixture_id") or not timestamp(mapping.get("mapped_at"))
+                or timestamp(mapping["mapped_at"])>now
+                or abs(day-timestamp(match["commence_time"]))>timedelta(minutes=5)):
+            continue
+        doc = docs.get(mid,{})
+        if doc.get("match")!=signature(match):
+            doc = {"_id":mid,"match":signature(match)}
+        docs[mid]=doc
+        doc["metrics"]={}
+        for side in SIDES:
+            recent = sorted(indexed[mapping["league_id"],mapping[side+"_id"]], reverse=True)[:10]
+            if len(recent)>=4:
+                doc["metrics"][side]=dict(xg=round(sum(x for _,x,y in recent)/len(recent),2),
+                    xga=round(sum(y for _,x,y in recent)/len(recent),2), xg_games=len(recent))
+        for field in ("squad","lineups"):
+            block = mapping.get(field) or {}
+            stamp = timestamp(block.get("checked_at"))
+            if not stamp or not now-timedelta(hours=3)<=stamp<=now or block.get("fixture_id")!=mapping["fixture_id"]:
+                continue
+            current = doc.get("squad") or {}
+            prior = timestamp(current.get("checked_at"))
+            if not prior or not now-timedelta(hours=3)<=prior<=now:
+                current={}
+            merged = {"checked_at":min(prior,stamp).isoformat() if current else stamp.isoformat()}
+            for side in SIDES:
+                team = dict(current.get(side) or {})
+                if field=="lineups" and len(block.get(side) or [])==11 and (not team.get("starters") or stamp>=prior):
+                    team["starters"]=block[side]
+                if field=="squad" and (block.get(side) or {}).get("reports"):
+                    team["reports"]=block[side]["reports"]
+                merged[side]=team
+            doc["squad"]=merged
+
+
+def context(match, samples, table, doc, now, stats=None):
     kickoff = timestamp(match["commence_time"])
     profile = {}
     for side in SIDES:
@@ -100,12 +152,24 @@ def context(match, samples, table, doc, now):
         profile[side] = dict(games=len(games), wins=sum(x>y for _,(_,x,y,_) in games),
             rest_hours=floor((kickoff-games[0][1][0]).total_seconds()/3600),
             last_away=sum(g[-1]=="away" for _,g in games[:3]))
+        if match["sport_key"].startswith("soccer_"):
+            venue = [x+y for _,(_,x,y,v) in games if v==side]
+            profile[side].update(four_plus=sum(x+y>=4 for _,(_,x,y,_) in games),
+                venue_n=len(venue),venue_total=round(sum(venue)/len(venue),2) if venue else None)
+            if doc.get("match")==signature(match):
+                profile[side].update(doc.get("metrics",{}).get(side,{}))
     standing = table.get("standings") or {}
     at = timestamp(standing.get("at"))
     if (at and now-timedelta(days=1)<at<=now and table.get("competition")
             and table["competition"]==COMPETITION_MAP.get(match["sport_key"])):
         for side in SIDES:
             profile[side]["position"]=(standing.get(side) or {}).get("position")
+            profile[side]["points"]=(standing.get(side) or {}).get("points")
+            ids = {key for key,_ in samples[side]}
+            positions = [g["opponent_position"] for g in (stats or {}).get("history_"+side,[])
+                         if str(g.get("id")) in ids and type(g.get("opponent_position")) is int]
+            if len(positions)>=4:
+                profile[side]["opponent_rank"]=round(sum(positions)/len(positions),1)
     squad = doc.get("squad") or {}
     checked = timestamp(squad.get("checked_at"))
     if checked and now-timedelta(hours=3)<=checked<=now and doc.get("match")==signature(match):
@@ -123,16 +187,23 @@ def market_shift(prices, initial):
 
 def error_key(leg):
     f = leg["forecast"]
-    return (leg["sport_key"].split("_")[0],f["market"],int(f["probability"]//10))
+    return (leg["sport_key"].split("_")[0],f["market"],f.get("side"),f.get("point"),
+            f.get("team"),int(f["probability"]//10))
 
 
 def prior_errors(rows,now):
     groups=defaultdict(list)
+    seen=set()
     for row in rows:
         at=timestamp(row.get("resolved_at"))
         if (row.get("result") not in ("won","lost") or not at or not now-timedelta(days=90)<=at<now
                 or row["forecast"].get("source")!="model"):
             continue
+        if row.get("match_id"):
+            key = row["match_id"],error_key(row)
+            if key in seen:
+                continue
+            seen.add(key)
         groups[error_key(row)].append(row["forecast"]["probability"]-100*int(row["result"]=="won"))
     # Never increase confidence based on a retrospective fit.
     return {key:(len(values),round(max(0,sum(values)/(len(values)+30)),2) if len(values)>=30 else 0)
@@ -148,12 +219,27 @@ def risk_flags(leg, info):
     if side in SIDES:
         other = "away" if side=="home" else "home"
         a,b = profile[side],profile[other]
+        if a.get("opponent_rank") and b.get("position") and a["opponent_rank"]-b["position"]>=6:
+            flags.append("opposition")
         if a["rest_hours"]<72 and b["rest_hours"]-a["rest_hours"]>=36:
             flags.append("rest")
         if side=="away" and a["last_away"]==3:
             flags.append("away")
         if a.get("position") and b.get("position") and a["position"]-b["position"]>=6:
             flags.append("table")
+    if leg["forecast"].get("market")=="totals" and leg.get("sport_key","").startswith("soccer_"):
+        line=leg["forecast"]["point"]
+        a,b = profile["home"], profile["away"]
+        if side=="Under" and line==3.5 and any(s["four_plus"]/s["games"]>=.4 for s in (a,b)):
+            flags.append("open")
+        if all(s.get("xg_games") for s in (a,b)):
+            expected=(a["xg"]+b["xg"]+a["xga"]+b["xga"])/2
+            if (side=="Under" and expected>=line) or (side=="Over" and expected<=line):
+                flags.append("xg")
+        if all(s["venue_n"]>=4 for s in (a,b)):
+            venue=(a["venue_total"]+b["venue_total"])/2
+            if (side=="Under" and venue>=line) or (side=="Over" and venue<=line):
+                flags.append("venue")
     if info.get("lineup_change"):
         flags.append("lineup")
     return flags
@@ -172,10 +258,16 @@ def assess(leg,samples,profile,prices,opening,errors):
                                    opening["lineup"]!=profile["lineup"]),
                 historical_n=n, penalty=penalty)
     info["flags"]=risk_flags(leg,info)
+    info.update(leg.get("consensus",{}))
+    fair=info.get("market_pct")
+    if fair is not None and primary-fair>7:
+        info["flags"].append("market")
     conservative = min(primary-penalty, (primary+info["second"])/2)
     info["estimate"]=round(max(0,conservative),2)
     if info["shift"] is not None and info["shift"]<=-5:
         decision="movement"
+    elif fair is not None and primary-fair>15:
+        decision="consensus"
     elif "lineup" in info["flags"] or len(info["flags"])>=2:
         decision="context"
     elif abs(primary-info["second"])>12 or info["second"]<65:
@@ -200,14 +292,16 @@ def check_pool(pool,matches,docs,now,stats_map,observed,tables,openings,closed):
             quotes[key][book]=leg["odds"]
     checks,records,first={}, {}, {}
     samples_by_match={}
+    profiles={}
     for key,leg in unique.items():
         match=fixtures[leg["match_id"]]
         mid=match["id"]
         if mid not in samples_by_match:
             stats=lookup_real_stats(stats_map,match["home_team"],match["away_team"]) or {}
             samples_by_match[mid]=team_form(match,stats,observed,now)
+            profiles[mid]=context(match,samples_by_match[mid],tables.get(mid,{}),docs.get(str(mid),{}),now,stats) if samples_by_match[mid] else {}
         samples=samples_by_match[mid]
-        profile=context(match,samples,tables.get(mid,{}),docs.get(str(mid),{}),now) if samples else {}
+        profile=profiles[mid]
         if key not in openings:
             first[key]=dict(prices=quotes[key],lineup=profile.get("lineup"),commence_time=leg["commence_time"],
                             captured_at=now.isoformat(), expires_at=timestamp(leg["commence_time"])+timedelta(days=2))
@@ -216,7 +310,8 @@ def check_pool(pool,matches,docs,now,stats_map,observed,tables,openings,closed):
         if info.get("second") is not None:
             records[VERSION+":"+key]=dict({k:leg[k] for k in FIELDS},match_id=mid,version=VERSION,
                 commence_time=leg["commence_time"],forecast=leg["forecast"],captured_at=now.isoformat(),
-                decision=info["decision"],second=info["second"],estimate=info["estimate"],result="pending")
+                decision=info["decision"],second=info["second"],estimate=info["estimate"],result="pending",
+                market_pct=info.get("market_pct"),odds=median(quotes[key].values()),flags=info["flags"])
     passed=defaultdict(list)
     for book,legs in pool.items():
         for leg in legs:

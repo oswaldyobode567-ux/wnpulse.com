@@ -125,6 +125,7 @@ async def test_worker_freezes_one_daily_record_and_admin_rechecks_price():
     matches,inputs = games()
     db=MagicMock()
     db.football_context.find.return_value.to_list=AsyncMock(return_value=[])
+    db.football_detail_mappings.find.return_value.to_list=AsyncMock(return_value=[])
     db.daily_selections.update_one=AsyncMock()
     db.projection_history.find.return_value.sort.return_value.limit.return_value.to_list=AsyncMock(return_value=[])
     db.daily_opening_lines.find.return_value.to_list=AsyncMock(return_value=[])
@@ -153,6 +154,16 @@ async def test_worker_freezes_one_daily_record_and_admin_rechecks_price():
         matches[0]["bookmakers"][0]["markets"][0]["outcomes"][0]["price"]=1.24
         data=await server.admin_daily_selections(Response(),{})
         assert not data["tickets"][0]["active"]
+        # The next worker pass must replace the expired quote without rewriting the archive.
+        snap["timestamp"]=2
+        for match in matches:
+            for book in match["bookmakers"]:
+                book["markets"][0]["outcomes"][0]["price"]=1.43
+        await server._check_daily_selections()
+        data=await server.admin_daily_selections(Response(),{})
+        assert data["tickets"][0]["active"] and data["tickets"][0]["odds"]==2.0449
+        assert data["archive"][0]["odds"]==2.0164 and not data["archive"][0]["active"]
+        assert list(db.daily_selections.update_one.await_args.args[1])==["$setOnInsert"]
 
 
 def history():
@@ -258,3 +269,135 @@ def test_simulation_downside_participates_in_selection():
     with patch.object(second,"simulate",side_effect=stress):
         chosen,_=daily.choose(pool,{},reviewed=True)
     assert {l["match_id"] for l in chosen["2-3"]["legs"]}=={"0","1"}
+
+
+def reviewed_games(price=1.25, count=4, age=0, p=85, size=2):
+    from copy import deepcopy
+    matches,inputs = games(size,p,price)
+    for m in matches:
+        template=m["bookmakers"][0]
+        rows=template["markets"][0]["outcomes"]
+        for row in rows[1:]:
+            row["price"]=(len(rows)-1)/(1.02-1/price)
+        m["bookmakers"]=[dict(deepcopy(template),key=str(i),
+            last_update=(NOW-timedelta(minutes=age)).isoformat()) for i in range(count)]
+    pool,stats = daily.shortlist(matches,inputs,{},NOW,extended=True)
+    stats_map,obs=history()
+    passed,details,*_=second.check_pool(pool,matches,{},NOW,stats_map,obs,{}, {},[])
+    return daily.choose(passed,stats,reviewed=True)[0],details
+
+
+def test_strict_four_complete_fresh_books_and_margin():
+    tickets,details=reviewed_games()
+    assert set(tickets)=={"1.5-2"}
+    t=tickets["1.5-2"]
+    assert t["strict"] and t["probability"]>=70
+    assert t["valid_until"]==(NOW+timedelta(minutes=45)).isoformat()
+    assert details[0]["market_pct"]==round(80/1.02,2)
+    assert all(d["fresh_books"]==4 for d in details)
+
+
+@pytest.mark.parametrize("kwargs",[dict(count=3),dict(age=45),dict(age=122),dict(p=81)])
+def test_low_coverage_keeps_basic_coupon_honest(kwargs):
+    tickets,_=reviewed_games(**kwargs)
+    assert set(tickets)=={"short"} and not tickets["short"]["strict"]
+    assert tickets["short"]["valid_until"]==(NOW+timedelta(minutes=180-kwargs.get("age",0))).isoformat()
+
+
+def test_single_is_only_published_after_review_and_no_stale_fallback():
+    tickets,_=reviewed_games(size=1)
+    assert set(tickets)=={"single"} and len(tickets["single"]["legs"])==1
+    assert not reviewed_games(size=1,age=181)[0]
+    assert not reviewed_games(count=1)[0]
+    assert not reviewed_games(size=1,p=65)[0]
+
+
+def test_consensus_opposite_half_line_and_double_chance():
+    m=games()[0][0]
+    for book in m["bookmakers"]:
+        book["markets"][0]["outcomes"]=[dict(name=t,price=p) for t,p in zip(["H0","A0","Draw"],[2,4,4])]
+        book["markets"].extend([
+            dict(key="double_chance",outcomes=[dict(name="1X",price=1.3)]),
+            dict(key="spreads",outcomes=[dict(name="H0",point=1.5,price=1.25),
+                                         dict(name="A0",point=-1.5,price=5)]),
+        ])
+    def fair(key):
+        return daily.consensus(m,key,daily.prices(m,NOW,complete=True),NOW)["market_pct"]
+    assert fair(("double_chance","1X",None,None))==75
+    assert fair(("spreads","H0",1.5,None))==80
+    m["bookmakers"][1]["markets"][2]["outcomes"][1]["point"]=-2.5
+    assert fair(("spreads","H0",1.5,None)) is None
+
+
+def test_watch_not_a_ticket_and_excludes_adverse_or_started_fixtures():
+    matches,_=games()
+    f={"0":dict(market="h2h",side="home",source="model",quality="partial",probability=67)}
+    assert daily.watch(matches,f,{},[],NOW)["forecast"]["probability"]==67
+    assert not daily.watch(matches,f,{},[dict(match_id="0",decision="movement")],NOW)
+    matches[0]["is_live"]=True
+    assert not daily.watch(matches,f,{},[],NOW)
+
+
+def test_archive_keeps_lower_alternatives_and_excludes_synthetic():
+    matches,inputs=games()
+    tickets,_=daily.select(matches,inputs,{},NOW)
+    rows=inputs[0]["multi_market"]["analysis"]
+    rows.append(dict(rows[0],market="totals",pick_raw="Over",pick_point=1.5,pick="Plus de 1,5",
+                     estimated_win_probability=69.8,pick_odds=1.3))
+    rows.append(dict(rows[1],pick_point=2.5,synthetic=True))
+    daily.alternatives(inputs,tickets,matches)
+    assert tickets["2-3"]["legs"][0]["alternatives"]==[dict(pick="Plus de 1,5",probability=69.8,odds=1.3)]
+
+
+def test_performance_excludes_today_pending_and_void_from_roi():
+    rows=[dict(day=day,captured_at=day,result=result,probability=70,odds=2.25)
+          for day,result in [("2026-11-02","won"),("2026-12-05","lost"),("2026-12-06","lost"),
+                             ("2026-12-07","won"),("2026-12-08","pending"),("2026-12-09","void"),("2027-01-01","won")]]
+    a,b,c=daily.performance(rows,"2027-01-01")
+    assert a["won"]==1 and a["lost"]==2 and a["streak"]==2 and a["covered"]==5
+    assert a["pending"]==1 and a["roi"]==-25 and a["actual"]==33.3
+    assert b["won"]==c["won"]==2
+
+
+def test_xg_and_goal_volatility_include_only_past_verified_stats():
+    matches,_=games()
+    m=matches[0]
+    docs={}
+    mapping=dict(_id="0",sport_key="soccer_epl",league_id=1,home_id=5,away_id=7,
+        mapped_at=NOW.isoformat(),fixture_id=123,date=m["commence_time"])
+    rows=[dict(status="FT",period="regular_time",observed_at=NOW.isoformat(),
+        date=(NOW-timedelta(days=i)).isoformat(),league_id=1,home_id=5,away_id=7,
+        home={"xg":2},away={"xg":2}) for i in range(1,6)]
+    rows[0]["observed_at"]=(NOW+timedelta(minutes=1)).isoformat()
+    second.enrich_docs(matches,docs,[mapping],rows,NOW)
+    stats,obs=history()
+    samples=second.team_form(m,stats["h0|a0"],obs,NOW)
+    ctx=second.context(m,samples,{},docs["0"],NOW)
+    assert ctx["home"]["xg_games"]==4 and ctx["away"]["xga"]==2
+    leg=dict(sport_key="soccer_epl",forecast=dict(market="totals",side="Under",point=3.5))
+    ctx["home"]["four_plus"]=4
+    assert second.risk_flags(leg,dict(context=ctx))==["open","xg"]
+
+
+def test_dont_force_longer_coupon_when_short_double_is_better():
+    matches,inputs=games(3,85,1.30)
+    pool,_=daily.shortlist(matches,inputs,{},NOW)
+    for legs in pool.values():
+        for leg in legs:
+            leg["review"]=dict(estimate=85,second=85,flags=[],alpha=17,beta=3,penalty=0)
+    tickets,_=daily.choose(pool,{},reviewed=True)
+    assert list(tickets)==["short","2-3"]
+    assert tickets["short"]["probability"] > tickets["2-3"]["probability"]
+
+
+def test_audit_deduplicates_and_separates_over_and_under():
+    f=dict(market="totals",side="Under",point=3.5,probability=85,source="model")
+    row=dict(sport_key="soccer_epl",forecast=f,result="lost",resolved_at=(NOW-timedelta(days=1)).isoformat(),match_id="0")
+    groups=second.prior_errors([row,row,dict(row,forecast=dict(f,side="Over")),dict(row,forecast=dict(f,point=2.5))],NOW)
+    assert len(groups)==3 and groups[second.error_key(row)]==(1,0)
+
+
+def test_too_low_for_coupon_still_visible_only_as_analysis():
+    matches,inputs=games(1,p=65)
+    t=daily.watch(matches,{}, {},[],NOW,inputs)
+    assert t["forecast"]["probability"]==65 and "odds" not in t

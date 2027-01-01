@@ -18,18 +18,24 @@ const hint = "text-xs leading-5 text-slate-600";
 
 const decisions = {
   accepted:"Avis concordants", history:"Historique insuffisant", movement:"Baisse du marché",
-  context:"Contexte défavorable", disagreement:"Désaccord des modèles", calibration:"Surestimation passée"
+  consensus:"Écart important avec les cotes", context:"Contexte défavorable", disagreement:"Désaccord des modèles", calibration:"Surestimation passée"
 };
-const signals = {rest:"Récupération courte",away:"Trois déplacements récents",table:"Écart de classement",lineup:"Composition modifiée"};
+const ranges = {"1.5-2":"Cote de 1,50 à moins de 2","2-3":"Cote de 2 à 3","3-4":"Cote au-dessus de 3, jusqu’à 4",short:"Combiné court",single:"Sélection simple"};
+const signals = {market:"Écart avec le consensus",open:"Matchs à 4 buts ou plus fréquents",xg:"Buts attendus défavorables",venue:"Totaux défavorables à domicile et à l’extérieur",opposition:"Adversaires récents moins bien classés",rest:"Récupération courte",away:"Trois déplacements récents",table:"Écart de classement",lineup:"Composition modifiée"};
 
 function ReviewDetail({info, teams}) {
   if (!info?.context) return <p className={hint}>Il faut au moins six résultats récents exploitables par équipe.</p>;
   return <div className="mt-2 space-y-2 text-xs leading-5 text-slate-600">
+    <p>{info.market_pct != null ? <>Consensus hors marge · <b>{pct(info.market_pct)}</b> sur {info.market_books} opérateurs</> : "Consensus hors marge indisponible"}</p>
     <p>{info.hits} réussites sur {info.sample} scores rejoués. Les matchs récents et les conditions domicile ou extérieur comparables pèsent davantage.</p>
     {["home","away"].map((side,i)=>{
       const s=info.context[side];
       return <p key={side}><strong>{teams[i]}</strong> · {s.wins} victoires en {s.games} matchs · {s.rest_hours} h entre les coups d’envoi · {s.last_away} sur 3 à l’extérieur
-        {s.position ? " · Rang "+s.position : " · Classement indisponible"}</p>;
+        {s.position ? " · Rang "+s.position : " · Classement indisponible"}
+        {s.opponent_rank && " · Rang moyen des adversaires "+fmt(s.opponent_rank,1)}
+        {s.four_plus!=null && <><br/>{s.four_plus}/{s.games} matchs à 4 buts ou plus
+          {s.venue_n>0 && <> · {fmt(s.venue_total)} buts par match {i===0?"à domicile":"à l’extérieur"} ({s.venue_n} matchs)</>}
+          <br/>{s.xg_games ? <>Buts attendus sur {s.xg_games} matchs · {fmt(s.xg)} pour et {fmt(s.xga)} contre</> : "Buts attendus indisponibles"}</>}</p>;
     })}
     <p>{info.shift == null ? "Évolution des cotes indisponible" :
       "Variation médiane de la probabilité implicite depuis le premier relevé "+(info.shift>0?"+":"")+fmt(info.shift)+" pts"}
@@ -71,14 +77,16 @@ function SecondOpinion({data}) {
   </section>;
 }
 
-function Ticket({ticket, range, stats}) {
+function Ticket({ticket, range, archived=false}) {
   const active = ticket?.active && Date.parse(ticket.valid_until)>Date.now();
   return <article className={panel} data-testid={"daily-"+range}>
-    <h3 className="font-bold text-slate-900">{range==="2-3" ? "Cote de 2 à 3" : "Cote au-dessus de 3, jusqu’à 4"}</h3>
-    {!ticket ? <div className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-slate-700">
-      {!stats ? "Calcul en cours…" : stats.eligible < 2 ? "Moins de deux rencontres répondent à tous les critères du jour."
-        : "Aucune combinaison ne respecte à la fois la cote visée, le seuil de probabilité et la disponibilité chez un même opérateur."}
-    </div> : <>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="font-bold text-slate-900">{ranges[range]}</h3>
+      <span className={"rounded-full px-3 py-1 text-xs font-bold "+(ticket.strict?"bg-emerald-100 text-emerald-900":"bg-orange-50 text-orange-900")}>
+        {archived?"Premier relevé":ticket.strict ? (range==="1.5-2"?"Haute confiance":range==="2-3"?"Principal":"Ambitieux") : "Choix du jour"}
+      </span>
+    </div>
+    {!archived && !ticket.strict && <p className={hint+" mt-2"}>{range==="single"?"Aucun combiné admissible. Voici la sélection simple la mieux classée.":"Ce combiné passe les contrôles de base. Les critères renforcés ne sont pas tous réunis."}</p>}
       <div className="my-3 flex flex-wrap items-end justify-between gap-3">
         <div><p className={hint}>Cote relevée</p><strong className="text-2xl text-orange-700">{fmt(ticket.odds,4)}</strong></div>
         <div><p className={hint}>Probabilité du ticket</p><strong className="text-2xl tabular-nums">{pct(ticket.probability)}</strong></div>
@@ -92,7 +100,7 @@ function Ticket({ticket, range, stats}) {
       </div> : <p className={hint}>Ticket antérieur à la contre-analyse</p>}
       <p className={hint}>{ticket.operator} · Enregistré à {hour(ticket.captured_at)}</p>
       <p className="mt-1 text-sm font-bold">{ticket.result!=="pending" ? names[ticket.result] :
-        active ? "Cotes à revérifier avant " + hour(ticket.valid_until) : "Archivé · Match commencé ou conditions modifiées"}</p>
+        archived ? "Résultat en attente" : active ? "Cotes à revérifier avant " + hour(ticket.valid_until) : "Archivé · Match commencé ou conditions modifiées"}</p>
       <ol className="mt-4 divide-y divide-slate-200">{ticket.legs.map(leg=>
         <li key={leg.match_id} className="py-3 text-sm">
           <div className={hint}>{leg.sport_title} · {hour(leg.commence_time)}</div>
@@ -106,8 +114,12 @@ function Ticket({ticket, range, stats}) {
           {leg.sport_key.startsWith("soccer_") && <div className={hint}>
             {({reported:"Indisponibilité signalée",confirmed:"Compositions confirmées",unknown:"Compositions non confirmées"})[leg.current_squad || leg.squad]}
           </div>}
+          {!!leg.alternatives?.length && <details className="mt-2">
+            <summary className="cursor-pointer text-xs font-semibold">Autres marchés au moment du calcul ({leg.alternatives.length})</summary>
+            <p className={hint}>Estimations initiales avant contrôle du coupon.</p>
+            {leg.alternatives.map((a,i)=><p key={i} className={hint}>{a.pick} · {pct(a.probability)}{a.odds ? " · × "+fmt(a.odds,3):""}</p>)}
+          </details>}
         </li>)}</ol>
-    </>}
   </article>;
 }
 
@@ -134,6 +146,48 @@ function Evaluation({data}) {
   </section>;
 }
 
+function Current({data}) {
+  const tickets=data.tickets.filter(t=>t.active && Date.parse(t.valid_until)>Date.now());
+  const trend=data.trend;
+  if (tickets.length) return <div className={"grid min-w-0 gap-4 "+(tickets.length>1?"lg:grid-cols-2":"")}>
+    {tickets.map(t=><Ticket key={t.band} range={t.band} ticket={t}/>)}
+  </div>;
+  if (trend && Date.parse(trend.commence_time)>Date.now()) {
+    const f=trend.forecast;
+    const teams={home:trend.home_team,away:trend.away_team};
+    const side=teams[f.side] || ({Over:"Plus de",Under:"Moins de",Yes:"Oui",No:"Non",draw:"Nul"})[f.side] || f.side;
+    return <article className={panel} data-testid="daily-watch">
+      <h3 className="font-bold">À suivre · estimation seule</h3>
+      <a className="mt-2 block font-semibold" href={"/app/match/"+encodeURIComponent(trend.match_id)}>{trend.home_team} – {trend.away_team} · {hour(trend.commence_time)}</a>
+      <p className="my-2 text-sm">{names[f.market]} {teams[f.team]} · {side} {f.point} · {pct(f.probability)}</p>
+      <p className={hint}>Source · {f.source==="market"?names.marketOdds:names[f.source]} · Données {names[f.quality]?.toLowerCase()}. Cette tendance ne remplit pas tous les critères d’un ticket. Elle est exclue du bilan des combinés.</p>
+    </article>;
+  }
+  return <p className={panel}>{!data.stats?"Vérification en cours…":data.stats.matches?
+    "Aucune sélection exploitable pour le moment. Les rencontres sont réévaluées automatiquement.":
+    "Plus de rencontre à analyser aujourd’hui. Les premiers relevés restent disponibles ci-dessous."}</p>;
+}
+
+function Record({data}) {
+  return <section className={panel}>
+    <h3 className="font-bold">Bilan des premiers tickets</h3>
+    <p className={hint+" mt-1"}>Première proposition de chaque catégorie par jour terminé. Rendement simulé avec une unité par ticket gagné ou perdu, aux cotes enregistrées. Les mises réelles et les actualisations ne sont pas comptées.</p>
+    <div className="mt-3 grid gap-3 md:grid-cols-3">{data.performance?.map(r=>
+      <div className="rounded-xl bg-slate-50 p-3" key={r.days}>
+        <b>{r.days} jours</b>
+        <p className={hint}>{r.covered} jours avec proposition · {r.pending} en attente</p>
+        <p className="my-2 text-sm">{r.won} gagnés · {r.lost} perdus</p>
+        <p className={hint}>Estimé {pct(r.estimated)} · Observé {pct(r.actual)}<br/>Rendement {pct(r.roi)} · Série de pertes maximale {r.streak}</p>
+      </div>)}</div>
+    <details className="mt-3"><summary className="cursor-pointer text-sm font-bold">Historique des premiers tickets · 90 jours</summary>
+      {!data.history.length && <p className={hint}>Aucun ticket antérieur enregistré.</p>}
+      {data.history.map(t=><div key={t.day+t.band} className="flex flex-wrap justify-between gap-2 border-b py-3 text-sm">
+        <span>{t.day} · {ranges[t.band]} · × {fmt(t.odds,4)}</span><span>{pct(t.probability)} estimés</span><strong>{names[t.result]}</strong>
+      </div>)}
+    </details>
+  </section>;
+}
+
 export default function DailySelections({request}) {
   const {data,loading,error,reload}=request;
   return <div className="min-w-0 space-y-4" data-testid="daily-selections">
@@ -150,22 +204,24 @@ export default function DailySelections({request}) {
           {[["À venir",data.stats.matches],["Avec modèle",data.stats.models],["Écartés pour absences",data.stats.reports],["Matchs admissibles",data.stats.eligible]].map(([key,v])=>
             <div key={key} className="rounded-xl bg-slate-50 p-3"><strong className="text-xl">{v}</strong><p className={hint}>{key}</p></div>)}
         </div>}
-        <p className="mt-3 text-sm leading-6">De 2 à 4 matchs distincts chez le même opérateur. WinPulse doit estimer chaque sélection à au moins {pct(data.minimum_leg)}. Après révision, le ticket doit atteindre {pct(data.minimum_joint)}. Les cotes ont moins de trois heures au moment du calcul.</p>
-        <p className={hint+" mt-2"}>La probabilité du ticket est le produit des estimations individuelles sous hypothèse d’indépendance. Elle reste théorique. Les deux tickets peuvent partager des rencontres. Aucun gain n’est garanti.</p>
+        <p className="mt-3 text-sm leading-6">Priorité aux combinés de 2 ou 3 rencontres chez un même opérateur. Si aucun ne passe les contrôles, WinPulse cherche une sélection simple puis une tendance à suivre.</p>
+        <details className={hint+" mt-2"}><summary className="cursor-pointer font-bold">Comment les choix sont classés</summary>
+          <p>Critères renforcés · 82 % par sélection avant révision, 80 % après, écart maximal de 7 points avec la forme et le consensus de 4 opérateurs ou plus, cotes de moins de 45 minutes. Objectifs du ticket · 70 % pour la cote de 1,50 à moins de 2, 65 % de 2 à 3, 55 % au-delà de 3.</p>
+          <p>Choix du jour · au moins 2 opérateurs et des cotes de moins de 3 heures. Pour un combiné, {pct(data.minimum_leg)} par sélection avant contrôle et {pct(data.minimum_joint)} pour le ticket après contrôle. Une sélection simple doit atteindre 70 % après révision.</p>
+        </details>
+        <p className={hint+" mt-2"}>Le calcul suppose les matchs indépendants. Plusieurs tickets peuvent partager un match. Aucun gain n’est garanti.</p>
       </>}
     </section>
     {data && <>
-      <div className="grid min-w-0 gap-4 lg:grid-cols-2">{["2-3","3-4"].map(range=>
-        <Ticket key={range} range={range} ticket={data.tickets.find(t=>t.band===range)} stats={data.stats}/>)}</div>
+      <Current data={data}/>
+      {!!data.archive?.length && <details className={panel}>
+        <summary className="cursor-pointer font-bold">Premiers tickets enregistrés aujourd’hui ({data.archive.length})</summary>
+        <p className={hint+" my-2"}>Ces relevés sont conservés pour le bilan, même quand les cotes ou la sélection changent.</p>
+        {data.archive.map(t=><Ticket key={t.band} ticket={t} range={t.band} archived/>)}
+      </details>}
+      <Record data={data}/>
       <SecondOpinion data={data}/>
       <Evaluation data={data.evaluation}/>
-      <section className={panel}>
-        <h3 className="font-bold">Historique des combinés · 30 jours</h3>
-        {!data.history.length && <p className={hint}>Aucun ticket antérieur enregistré.</p>}
-        {data.history.map(t=><div key={t.day+t.band} className="flex flex-wrap justify-between gap-2 border-b py-3 text-sm">
-          <span>{t.day} · × {fmt(t.odds,4)}</span><span>{pct(t.probability)} estimés</span><strong>{names[t.result]}</strong>
-        </div>)}
-      </section>
     </>}
   </div>;
 }

@@ -274,7 +274,7 @@ def _compute_h2h(home_matches: List[Dict], home_id: int, away_id: int,
 # ─── Point d'entree : refresh planifie (cache tout, pas d'appel live) ───────
 
 
-def _observed_history(matches, team_id):
+def _observed_history(matches, team_id, standings=None):
     rows = []
     for match in matches:
         if match.get("status") != "FINISHED":
@@ -284,7 +284,9 @@ def _observed_history(matches, team_id):
         score = (match.get("score") or {}).get("fullTime") or {}
         if team_id not in (home,away) or score.get("home") is None or score.get("away") is None:
             continue
+        opponent = (standings or {}).get(str(away if home==team_id else home),{})
         rows.append({"id":match.get("id"),"date":match.get("utcDate"),
+                     "opponent_position":opponent.get("position"),
                      "goals_for":score["home"] if home==team_id else score["away"],
                      "goals_against":score["away"] if home==team_id else score["home"],
                      "venue":"home" if home==team_id else "away"})
@@ -380,11 +382,11 @@ async def refresh_real_stats_cache(db, matches: List[Dict]) -> Dict:
                     "form_away": form_away,
                     "h2h": h2h,
                     "competition": code, "standings": standings,
-                    "history_home": _observed_history(home_matches, home_id),
+                    "history_home": _observed_history(home_matches, home_id, teams),
                     "display_home": _display_history(home_matches, home_id),
                     "display_away": _display_history(away_matches, away_id),
                     "display_version": 1,
-                    "history_away": _observed_history(away_matches, away_id),
+                    "history_away": _observed_history(away_matches, away_id, teams),
                     "source": "football-data.org",
                     "updated_at": datetime.now(timezone.utc).isoformat(),
                 }},
