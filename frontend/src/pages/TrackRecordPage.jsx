@@ -19,8 +19,15 @@ const SUMMARY_COPY = {
 };
 
 // Match selection is resolved on the server before counting, filtering or paging.
-function ResultContext({row, isAdmin}) {
-  return isAdmin ? <RiskBadge label={row.label} /> : null;
+function ResultContext({row, i18n}) {
+  const probability = numeric(row.estimated_win_probability);
+  return <div className="flex flex-wrap items-baseline gap-x-2 text-xs">
+    <RiskBadge label={row.label}/>
+    {probability !== null && probability>=0 && probability<=100 &&
+      <span data-testid="result-probability" className="mt-1 font-semibold tabular-nums text-slate-700">
+        {i18n.t("Probabilité estimée")} · {displayNumber(i18n,probability,2)} %
+      </span>}
+  </div>;
 }
 
 function ResultEncounter({ row }) {
@@ -390,7 +397,7 @@ export default function TrackRecordPage() {
         {!desktop ? <div data-testid="results-mobile">{visible.map((row, index) =>
           <ResultCard key={row.id || index} row={row} />
         )}</div>
-        : <div className="overflow-x-auto"><table className="w-full text-start text-sm"><caption className="sr-only">{isAdmin ? i18n.t("Le journal des résultats") : winText[0]}</caption><thead className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500"><tr>{["Date", "Rencontre", "Pronostic", "Cote", "Résultat"].map(title => <th scope="col" key={title} className="px-5 py-4 text-start font-bold">{i18n.t(title)}</th>)}</tr></thead><tbody className="divide-y divide-slate-100" data-testid="results-table">{visible.map((row, index) => <tr key={row.id || index} className="hover:bg-slate-50/60"><td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500"><ResultKickoff row={row}/></td><td className="min-w-[230px] max-w-sm px-4 py-3"><p className="break-words text-sm font-bold leading-5 text-slate-900"><ResultEncounter row={row} /></p><p className="mt-1 break-words text-xs leading-5 text-slate-500"><CompetitionMark match={row}/> {i18n.t(sportName(row.sport))} · {row.league || "—"}</p></td><td className="max-w-xs px-4 py-3"><p className="break-words text-sm font-bold leading-6 text-orange-700">{i18n.bet(row.pick) || "—"}</p><ResultContext row={row} i18n={i18n} isAdmin={isAdmin}/></td><td className="px-4 py-3 font-mono text-base font-extrabold text-slate-900">{displayNumber(i18n, row.odds, 2)}</td><td className="px-4 py-3"><ResultBadge status={row.status} />{row.status!=="pending" && <AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" />}</td></tr>)}</tbody></table></div>}
+        : <div className="overflow-x-auto"><table className="w-full text-start text-sm"><caption className="sr-only">{isAdmin ? i18n.t("Le journal des résultats") : winText[0]}</caption><thead className="border-b border-slate-100 bg-slate-50/80 text-xs uppercase tracking-wide text-slate-500"><tr>{["Date", "Rencontre", "Pronostic", "Cote", "Résultat"].map(title => <th scope="col" key={title} className="px-5 py-4 text-start font-bold">{i18n.t(title)}</th>)}</tr></thead><tbody className="divide-y divide-slate-100" data-testid="results-table">{visible.map((row, index) => <tr key={row.id || index} className="hover:bg-slate-50/60"><td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500"><ResultKickoff row={row}/></td><td className="min-w-[230px] max-w-sm px-4 py-3"><p className="break-words text-sm font-bold leading-5 text-slate-900"><ResultEncounter row={row} /></p><p className="mt-1 break-words text-xs leading-5 text-slate-500"><CompetitionMark match={row}/> {i18n.t(sportName(row.sport))} · {row.league || "—"}</p></td><td className="max-w-xs px-4 py-3"><p className="break-words text-sm font-bold leading-6 text-orange-700">{i18n.bet(row.pick) || "—"}</p><ResultContext row={row} i18n={i18n}/></td><td className="px-4 py-3 font-mono text-base font-extrabold text-slate-900">{displayNumber(i18n, row.odds, 2)}</td><td className="px-4 py-3"><ResultBadge status={row.status} />{row.status!=="pending" && <AdminShareActions item={row} isAdmin={Boolean(user?.is_admin)} kind="results" />}</td></tr>)}</tbody></table></div>}
       </>}
       {visible.length > 0 && <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 px-5 py-4"><div aria-live="polite" className="text-sm text-slate-500">{i18n.t("Page {{page}} sur {{total}}", {
             page: currentPage,
@@ -455,7 +462,7 @@ function ResultCard({
       <div className="min-w-0">
         <p className="text-xs text-slate-500">{i18n.t("Pronostic")}</p>
         <p className="mt-0.5 break-words text-sm font-bold leading-5 text-orange-700">{i18n.bet(row.pick) || "—"}</p>
-        <ResultContext row={row} i18n={i18n} isAdmin={Boolean(user?.is_admin)}/>
+        <ResultContext row={row} i18n={i18n}/>
       </div>
       <div className="text-end">
         <p className="text-xs text-slate-500">{i18n.t("Cote")}</p>

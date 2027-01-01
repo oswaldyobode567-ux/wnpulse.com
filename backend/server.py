@@ -9757,7 +9757,7 @@ async def _calendar_finals():
 _late_history = asyncio.Event()
 
 
-async def _bounded_history(read, timeout, empty, label):
+async def _bounded_history(read, timeout, empty, label, on_delay=None):
     # A slow Mongo read may finish after the first catalogue is served. Keep
     # the shared read alive and recompute on the next warmup, even if the odds
     # revision has not changed. No provider request, no per-user state.
@@ -9772,11 +9772,13 @@ async def _bounded_history(read, timeout, empty, label):
         raise
     except Exception as exc:
         task.add_done_callback(finished)
+        if on_delay:
+            on_delay()
         logging.getLogger("winpulse.stats").warning("%s history unavailable (%s)", label, type(exc).__name__)
         return empty
 
 
-async def _football_history_or_empty(matches, timeout=4):
+async def _football_history_or_empty(matches, timeout=4, on_delay=None):
     fields = ("sport_key", "home_team", "away_team", "commence_time")
     fixtures = [{k:m.get(k) for k in fields} for m in matches
                 if str(m.get("sport_key", "")).startswith("soccer_")]
@@ -9789,7 +9791,7 @@ async def _football_history_or_empty(matches, timeout=4):
             len(fixtures), len(stats), sum(bool(v.get("history_fallback")) for v in stats.values()))
         return stats
     return await _bounded_history(_football_history_reads.get(key, 180, load, stale_seconds=300),
-                                  timeout, {}, "Football")
+                                  timeout, {}, "Football",on_delay)
 
 
 async def _build_prediction_snapshot(force: bool = False) -> Dict:
@@ -9819,9 +9821,13 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
         # Fetch histories concurrently, sharing a four-second deadline.
         priced = [m for m in matches if not m.get("schedule_only")]
         _late_history.clear()
+        warming_history = False
+        def delayed():
+            nonlocal warming_history
+            warming_history = True
         real_stats, hybrid_models, history, finals = await asyncio.gather(
-            _football_history_or_empty(priced), _get_hybrid_registry(),
-            _observed_history_or_empty(priced, timeout=4),
+            _football_history_or_empty(priced, on_delay=delayed), _get_hybrid_registry(),
+            _observed_history_or_empty(priced, timeout=4, on_delay=delayed),
             _bounded_history(_calendar_finals(), 4, {}, "Calendar"))
         real_stats_map = dict(real_stats)
         real_stats_map["__hybrid_models__"] = hybrid_models
@@ -9829,8 +9835,21 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
         # Keep current market references separate from restored historical alternatives.
         combo_inputs = [{k:p.get(k) for k in ("match_id","sport_key","sport_title","home_team","away_team","commence_time","markets","multi_market","recommendations")}
                         for p in predictions]
+        forecast_time = datetime.now(timezone.utc)
+        forecasts = match_forecast.build(matches, predictions, _sporting_outlook, finals, forecast_time)
+        # Keep raw pricing inputs separate. Only a successful registry write can publish a fallback.
+        proposed = match_forecast.publication_rows(
+            matches, predictions, forecasts, forecast_time, warming=warming_history or _late_history.is_set()
+        )
         try:
-            predictions = await _freeze_official_predictions(predictions, defer_analysis_archive=True)
+            predictions = await _freeze_official_predictions(proposed, defer_analysis_archive=True)
+            unpriced = [p for p in predictions if p.get("published_forecast") and p.get("is_primary_official")]
+            logging.getLogger("uvicorn.error").info("Forecast ledger registered=%d proposed=%d warming=%s",
+                len(unpriced),len(forecasts),warming_history)
+            # Restore even when the current feed has since returned a priced pick.
+            forecasts = {p["match_id"]: forecasts[p["match_id"]] for p in predictions
+                         if not p.get("pick") and p["match_id"] in forecasts}
+            forecasts.update({p["match_id"]: p["published_forecast"] for p in unpriced})
         except Exception as exc:
             logging.getLogger('winpulse.official').warning('Official primary freeze deferred (%s)',type(exc).__name__)
         _queue_independent_archive(predictions)
@@ -9872,8 +9891,7 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
             calibration = await asyncio.wait_for(_compute_calibration_map(), timeout=2)
         except Exception:
             calibration = _prediction_cache.get("calibration") or {}
-        # Keep projections separate from certified records, combos and settlement.
-        forecasts = match_forecast.build(matches, predictions, _sporting_outlook, finals, datetime.now(timezone.utc))
+        # Retain the independent first-projection audit alongside the official match ledger.
         _projection_archive.submit(db.projection_history,
             projection_review.records(matches, forecasts, datetime.now(timezone.utc)))
         # Tag the data with the source observed before reading it. A concurrent
@@ -9985,7 +10003,7 @@ def _dashboard_best_builder_pick(analysis):
 
 def _dashboard_upcoming_builder_pick(match, prediction, now):
     kickoff = _parse_iso(match.get("commence_time"))
-    if not prediction.get("pick") or not kickoff or kickoff <= now or any(
+    if prediction.get("is_primary_official") or not prediction.get("pick") or not kickoff or kickoff <= now or any(
         prediction.get(key) or match.get(key) for key in ("is_live", "is_finished", "completed")
     ):
         return None
@@ -13291,8 +13309,8 @@ async def _catalogue_history(matches):
     return await _history_reads.get(key, 600, load, stale_seconds=900)
 
 
-async def _observed_history_or_empty(matches, timeout=2):
-    return await _bounded_history(_catalogue_history(matches), timeout, [], "Observed")
+async def _observed_history_or_empty(matches, timeout=2, on_delay=None):
+    return await _bounded_history(_catalogue_history(matches), timeout, [], "Observed",on_delay)
 
 
 async def _verified_batch(matches, stats, history=None):
@@ -14174,6 +14192,14 @@ def _discovery_prediction(prediction, manifest, paid=False):
         outlook = _sporting_outlook(prediction)
         if outlook:
             result["outlook"] = outlook
+    elif prediction.get("published_forecast") and prediction.get("is_primary_official") and not chosen:
+        # Keep the previously public projection visible without exposing the paid analysis.
+        result = {k:prediction[k] for k in ("match_id","sport_key","sport_title","home_team","away_team",
+            "commence_time","is_live","is_finished","score_home","score_away","has_prediction",
+            "pick","pick_odds","pick_raw","pick_point","team","market","market_label",
+            "label","confidence","estimated_win_probability",
+            "published_forecast","analysis_status","is_primary_official","official_frozen_at","won","result")
+            if k in prediction}
     elif chosen:
         result = copy.deepcopy(chosen["prediction"])
         # Preserve the frozen selection, but refresh only match-status information.
@@ -15081,11 +15107,11 @@ _TRACK_HISTORY_PROJECTION = {key: 1 for key in (
     "market", "market_label", "pick_raw", "pick_point", "confidence", "label", "model_version", "final_score",
     "home_logo", "away_logo", "home_media", "away_media", "home_image_candidates", "away_image_candidates",
 )}
-_TRACK_HISTORY_PROJECTION.update(dict.fromkeys(("estimated_win_probability", "model_probability", "probability_basis"), 1))
+_TRACK_HISTORY_PROJECTION.update(dict.fromkeys(("published_forecast", "estimated_win_probability", "model_probability", "probability_basis"), 1))
 _TRACK_HISTORY_PROJECTION.update({f"official_snapshot.{key}": 1 for key in (
     "match_id", "home_team", "away_team", "sport_title", "sport_key", "commence_time", "pick",
     "market", "market_label", "pick_raw", "pick_point", "pick_odds", "confidence", "label", "model_version", "is_combo",
-    "official_track_eligible", "estimated_win_probability", "model_probability", "probability_basis",
+    "official_track_eligible", "estimated_win_probability", "model_probability", "probability_basis","published_forecast",
 )})
 
 
@@ -15362,12 +15388,14 @@ def _ranked_match_outcome(row, snapshot):
             continue
         families.add(family)
         # Do not inherit the official selection's line/team when grading another contract.
-        selection = {**row, **choice, **{key:choice.get(key) for key in ("market","pick","pick_point","pick_raw","team")}}
+        selection = {**row, **choice, "published_forecast": None, **{key:choice.get(key) for key in ("market","pick","pick_point","pick_raw","team")}}
         sport = _normalize_sport(row)
         # Tennis/volleyball final scores can be sets rather than games/points.
         # Without the actual contract-specific scoring unit, leave these ungraded.
         outcome = None if sport in ("tennis","volleyball") and market not in ("h2h","moneyline","ml") else _evaluate_pick_result(selection, home, away)
-        choices.append({"pick":choice.get("pick"),"market":market,"odds":choice.get("pick_odds"),"status":outcome or "pending"})
+        choices.append({"pick":choice.get("pick"),"market":market,"odds":choice.get("pick_odds"),
+                        "probability":_absolute_win_probability(choice),"label":choice.get("label"),
+                        "status":outcome or "pending"})
         if len(choices) == 3:
             break
     if not choices:
@@ -15399,7 +15427,7 @@ _match_archive_lock = asyncio.Lock()
 
 
 def _match_winner(row, snapshot):
-    if row.get("is_combo") or row.get("result") not in ("lost", "void") or not row.get("reconciled_at"):
+    if row.get("published_forecast") or row.get("is_combo") or row.get("result") not in ("lost", "void") or not row.get("reconciled_at"):
         return None
     try:
         outcome = _ranked_match_outcome(row, snapshot)
@@ -15419,7 +15447,7 @@ async def _match_view_rows(rows):
     # Work newest first, publishing a *contiguous* partial history while warming up.
     candidates = {}
     for index, row in enumerate(rows):
-        if row.get("result") not in ("lost", "void") or not row.get("reconciled_at") or row.get("is_combo"):
+        if row.get("published_forecast") or row.get("result") not in ("lost", "void") or not row.get("reconciled_at") or row.get("is_combo"):
             continue
         key = _official_event_key(row)
         if key:
@@ -15462,7 +15490,8 @@ async def _match_view_rows(rows):
             continue
         winner = entry[2]
         projected[idx] = dict(rows[idx], result="won", pick=winner["pick"], pick_odds=winner["odds"],
-                              market=winner["market"], market_label=None, label=None, confidence=None)
+                              market=winner["market"], market_label=None, label=winner.get("label"),
+                              confidence=winner.get("probability"),estimated_win_probability=winner.get("probability"))
     if cut is not None:
         projected = [row for row in projected if str(row.get("commence_time") or "") > cut]
     return projected, cut is not None
@@ -15669,25 +15698,22 @@ async def get_track_record_public(
     graded_rows = [r for r in view_rows if r.get("result") in ("won", "lost")]
     main_stats = _result_stats(view_rows)
 
-    odds_list: List[float] = []
-    for r in graded_rows:
+    def published_odds(r):
         try:
             value = float(r.get("pick_odds"))
-            if value > 0:
-                odds_list.append(value)
+            return value if math.isfinite(value) and value > 1 else None
         except (TypeError, ValueError):
-            continue
-    avg_odds = round(statistics.mean(odds_list), 2) if odds_list else 0
+            return None
 
+    odds_list = [price for r in graded_rows if (price:=published_odds(r)) is not None]
+    avg_odds = round(statistics.mean(odds_list), 2) if odds_list else None
     balance = TRACK_RECORD_BASE_BANKROLL
     daily_balance: Dict[str, float] = {}
     for r in ([] if match_view else view_rows):
+        odds = published_odds(r)
+        if odds is None:
+            continue
         stake = TRACK_RECORD_STAKE_XOF
-        try:
-            odds = float(r.get("pick_odds") or 1)
-        except (TypeError, ValueError):
-            odds = 1.0
-
         if r.get("result") == "won":
             profit = stake * (odds - 1)
         elif r.get("result") == "lost":
@@ -15719,15 +15745,13 @@ async def get_track_record_public(
             or datetime.min.replace(tzinfo=timezone.utc)) >= cutoff
     ]
     profit_units_30d = 0.0
-    for r in ([] if match_view else recent_graded):
+    priced_recent = [r for r in recent_graded if published_odds(r) is not None]
+    for r in ([] if match_view else priced_recent):
         if r.get("result") == "won":
-            try:
-                profit_units_30d += float(r.get("pick_odds") or 1) - 1
-            except (TypeError, ValueError):
-                pass
+            profit_units_30d += published_odds(r) - 1
         elif r.get("result") == "lost":
             profit_units_30d -= 1
-    roi_percent = round((profit_units_30d / len(recent_graded)) * 100, 1) if recent_graded else 0
+    roi_percent = round((profit_units_30d / len(priced_recent)) * 100, 1) if priced_recent else None
 
     stats = {
         **main_stats,
@@ -15853,11 +15877,10 @@ async def get_track_record_public(
         pass
     results: List[Dict] = []
     for r in page_items:
-        try:
-            odds = float(r.get("pick_odds") or 1)
-        except (TypeError, ValueError):
-            odds = 1.0
-        if r.get("result") == "won":
+        odds = published_odds(r)
+        if odds is None:
+            profit_xof = None
+        elif r.get("result") == "won":
             profit_xof = round(TRACK_RECORD_STAKE_XOF * (odds - 1))
         elif r.get("result") == "lost":
             profit_xof = -TRACK_RECORD_STAKE_XOF
@@ -15886,6 +15909,8 @@ async def get_track_record_public(
             "status": r.get("result"),
             "label": r.get("label"),
             "confidence": r.get("confidence"),
+            "estimated_win_probability": r.get("estimated_win_probability"),
+            "published_forecast": r.get("published_forecast"),
             "final_score": r.get("final_score"),
             "profit_xof": None if match_view else profit_xof,
             "match_outcome": None if match_view else _ranked_match_outcome(r, match_outcomes.get(_official_event_key(r))),
@@ -16582,7 +16607,7 @@ _OFFICIAL_ARCHIVE_FIELDS = (
     "market_probability","sport_probability","sport_weight","public_hybrid","analysis_quality","risk_policy_version",
     "estimated_loss_probability","engine_revision","best_bookmaker","probability_basis","push_probability",
     "is_combo","official_track_eligible","expected_return","probability_source","evidence_level","uncertainty_level","quote_updated_at",
-    "selection_policy_version","primary_selection","quote_status")
+    "selection_policy_version","primary_selection","quote_status","published_forecast","risk_level")
 
 
 def _official_event_key(row):
@@ -16661,7 +16686,7 @@ def _annotate_alternative_results(prediction, confirmed):
                 supported.update({"btts","team_totals","draw_no_bet","spreads"})
             if choice.get("market") not in supported:
                 continue
-            outcome=_evaluate_pick_result({**prediction,**choice},home,away)
+            outcome=_evaluate_pick_result({**prediction,**choice,"published_forecast":None},home,away)
             if outcome in {"won","lost","void"}:
                 choice.update(result=outcome,alternative_result_confirmed=True,
                     alternative_result_basis="confirmed_final_score",final_score=confirmed["final_score"])
@@ -16743,7 +16768,8 @@ async def _freeze_official_predictions(predictions, defer_analysis_archive=False
         writes=[]
         for key,p in missing.items():
             start=_parse_iso(p.get('commence_time'));prior=first.get(key)
-            if not prior and (not start or now>=start):continue  # no retroactive official pick
+            if not prior and (not start or now>=start or p.get("is_live") or p.get("is_finished")):
+                continue  # no retroactive official pick
             frozen={field:(prior or p).get(field) for field in _OFFICIAL_ARCHIVE_FIELDS}
             frozen.update(signature=(prior or {}).get('signature') or _pick_signature(str((prior or p)['match_id']),(prior or p)['pick']),
                 official_frozen_at=(_official_capture(prior).isoformat() if prior else now.isoformat()),
@@ -16809,9 +16835,18 @@ async def _freeze_official_predictions(predictions, defer_analysis_archive=False
                     row[field]=frozen.get(field)
             if contract(p)!=contract(frozen):
                 row.pop("reasoning",None)
+            if row.get("published_forecast"):
+                row["risk_level"]=row["label"]
+                row["analysis_quality"]=row["published_forecast"]["quality"]
+                row["quote_freshness_verified"]=False
+                row["edge"]=None
+                row["estimated_win_probability"]=row["confidence"]=frozen["published_forecast"]["probability"]
             row.pop("selection_check", None)
             row.update(has_prediction=True, analysis_status="available", unavailable_reason=None, is_primary_official=True,official_frozen_at=frozen['official_frozen_at'],
                 official_event_id=frozen['official_event_id'],track_policy=_OFFICIAL_POLICY)
+        elif row.get("published_forecast"):
+            # Kickoff may have passed between estimation and the atomic write.
+            row=dict(match_id=p["match_id"],pick=None,has_prediction=False)
         result.append(row)
     if analysis_updates:
         if defer_analysis_archive:
@@ -16882,7 +16917,9 @@ async def _update_closing_odds(matches: List[Dict]) -> Dict:
             if closing_odds is None:
                 continue
 
-            opening_odds = pred.get("pick_odds") or closing_odds
+            opening_odds = pred.get("pick_odds")
+            if not opening_odds:
+                continue
             clv_percent = round(((opening_odds / closing_odds) - 1.0) * 100, 2) if opening_odds and closing_odds else 0.0
 
             await db.predictions_history.update_one(
@@ -17252,7 +17289,9 @@ async def _reconcile_predictions_batch(force_score_refresh: bool = False) -> Dic
                     outside_provider_window += 1
                 continue
 
-            result_value = _evaluate_pick_result(pred, int(home_score), int(away_score))
+            frozen = pred.get("official_snapshot") if pred.get("is_primary_official") else None
+            selection = {**pred,**frozen} if frozen else pred
+            result_value = _evaluate_pick_result(selection, int(home_score), int(away_score))
             if result_value:
                 written=await db.predictions_history.update_one(
                     {"_id":pred["_id"],"result":"pending"},
@@ -17314,6 +17353,17 @@ async def _reconcile_predictions_batch(force_score_refresh: bool = False) -> Dic
 def _evaluate_pick_result(pred: Dict, home_score: int, away_score: int) -> Optional[str]:
     """Évalue les marchés courants sans dépendre d'une seule langue d'affichage."""
     import re
+
+    if pred.get("published_forecast"):
+        # Grade the original structured contract, never infer sides from translated team names.
+        from prediction_engine import _score_market_mass
+        if pred["published_forecast"].get("regulation"):
+            return None
+        mass=_score_market_mass([(home_score,away_score,1.)],pred["market"],pred["pick_raw"],
+            pred.get("pick_point"),pred.get("team"),pred["home_team"],pred["away_team"])
+        if mass is None:
+            return None
+        return "won" if mass["win"] else "void" if mass["push"] else "lost"
 
     market_identity=str(pred.get('market') or pred.get('market_key') or '').lower()
     if any(token in market_identity for token in ('_1st_','_2nd_','_q1','_q2','_q3','_q4','_h1','_h2','corners','cards','player_')):
@@ -17617,7 +17667,11 @@ async def follow_prediction(match_id: str, payload: dict = Depends(get_current_u
         raise HTTPException(status_code=409, detail="Le résultat de cette sélection est déjà confirmé")
     if await db.followed_predictions.count_documents({"user_id": user["id"], "state": "following"}) >= 200:
         raise HTTPException(status_code=409, detail="Tu peux suivre jusqu’à 200 pronostics à la fois")
-    saved = {key: prediction.get(key) for key in ("pick", "pick_odds", "pick_point", "pick_raw", "team", "best_bookmaker", "market", "market_label", "home_team", "away_team", "sport_title", "commence_time")}
+    saved = {key: prediction.get(key) for key in (
+        "pick", "pick_odds", "pick_point", "pick_raw", "team", "best_bookmaker", "market", "market_label",
+        "home_team", "away_team", "sport_title", "commence_time", "published_forecast", "label",
+        "confidence", "estimated_win_probability",
+    )}
     saved["home_team"] = saved.get("home_team") or match.get("home_team")
     saved["away_team"] = saved.get("away_team") or match.get("away_team")
     await db.followed_predictions.update_one(

@@ -18,6 +18,19 @@ const evidence = {
   ar:["بيانات محدودة","بيانات جزئية","بيانات موسعة","مباريات على الأقل لكل فريق","هانديكاب"]
 };
 
+const labels = {
+  fr:["Suivi dans Résultats","Prudent","Modéré","Risqué"],
+  en:["Tracked in Results","Cautious","Moderate","Risky"],
+  de:["In Ergebnissen erfasst","Vorsichtig","Moderat","Riskant"],
+  es:["En Resultados","Prudente","Moderado","Arriesgado"],
+  pt:["Em Resultados","Prudente","Moderado","Arriscado"],
+  ar:["مسجل في النتائج","حذر","متوسط","مرتفع المخاطر"]
+};
+
+export function riskName(label, language) {
+  return (labels[language] || labels.en)[{safe:1,value:2,risky:3}[label]];
+}
+
 export default function MatchForecast({match, forecast, language, detail = false}) {
   const words = copy[language] || copy.en;
   const {side, probability, source, sample} = forecast;
@@ -49,7 +62,7 @@ export default function MatchForecast({match, forecast, language, detail = false
       <bdi className="shrink-0 rounded-lg bg-orange-500/10 px-2 py-1 text-lg font-extrabold tabular-nums text-orange-700">{percent.format(probability/100)}</bdi>
     </div>
     <p className="mt-2 text-xs leading-5 text-slate-600">
-      {forecast.regulation && <>{words[16]} · </>}{basis}{sample > 1 && <> · {sample} {words[source === "market" ? 14 : 13]}</>} · {words[12]}
+      {forecast.regulation && <>{words[16]} · </>}{basis}{sample > 1 && <> · {sample} {words[source === "market" ? 14 : 13]}</>} · {match.prediction?.published_forecast ? (labels[language] || labels.en)[0] : words[12]}
     </p>
     {forecast.quality && <p className="mt-1 text-xs font-medium text-slate-600">
       {terms[{limited:0,partial:1,rich:2}[forecast.quality]]}

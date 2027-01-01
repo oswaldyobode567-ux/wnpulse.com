@@ -30,7 +30,13 @@ test('journal precedes on-demand admin diagnostics',()=>{
  assert.ok(src.includes('adminExpanded && <div'))
  assert.ok(src.includes('const [adminExpanded, setAdminExpanded] = useState(false)'))
  assert.ok(src.includes('const isAdmin = Boolean(user?.is_admin)'))
- assert.ok(src.includes('isAdmin ? <RiskBadge label={row.label} /> : null'))
+})
+test('risk and frozen probability are visible on both layouts',()=>{
+ assert.equal(src.match(/<ResultContext row=\{row\}/g).length,2)
+ const context = src.slice(src.indexOf('function ResultContext'),src.indexOf('}',src.indexOf('  </div>;',src.indexOf('function ResultContext'))))
+ assert.match(context,/RiskBadge label=\{row.label\}/)
+ assert.match(context,/numeric\(row.estimated_win_probability\)/)
+ assert.doesNotMatch(context,/isAdmin/)
 })
 test('the standalone percentage keeps its accessible definition in every language',()=>{
  const labels=vm.runInNewContext('('+src.slice(src.indexOf('const SUMMARY_COPY = ')+21,src.indexOf('};',src.indexOf('const SUMMARY_COPY'))+1)+')')

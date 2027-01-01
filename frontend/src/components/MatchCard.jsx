@@ -1,4 +1,4 @@
-import MatchForecast from "@/components/MatchForecast";
+import MatchForecast, { riskName } from "@/components/MatchForecast";
 import { analysisBoard, boardCopy, breakEven } from "@/utils/analysisBoard.mjs";
 import MatchOutlook from "@/components/MatchOutlook";
 import { CompetitionMark } from "./CompetitionMark";
@@ -443,14 +443,14 @@ export default function MatchCard({ match, isAdmin, isFree, onUpgrade }) {
       <div className="wp-match-teams">{[['home',event.home_team],['away',event.away_team]].map(([side,name])=><div key={side} className="wp-match-team"><TeamBadge name={name} src={badgeUrl(event,side)} fallbackSrcs={badgeUrls(event,side)} sport={event.sport_key} kind={event[`${side}_media`]?.kind} size="large"/><h3><bdi>{name || '—'}</bdi></h3></div>)}<span className="wp-versus" aria-hidden="true">VS</span></div>
       {(isLive || isFinished) && pred.score_home != null && pred.score_away != null && <div className="wp-match-score" data-testid="match-score"><bdi>{formatScore(pred.score_home,formatNumber)} — {formatScore(pred.score_away,formatNumber)}</bdi>{isFinished && <span>{t("TERMINÉ")}</span>}</div>}
       {(!isFinished || isAdmin || pred.won === true) && <>
-      {!locked && (pred.pick ? <div className="wp-pick-panel">
+      {!locked && (pred.published_forecast ? <MatchForecast match={event} forecast={pred.published_forecast} language={language}/> : pred.pick ? <div className="wp-pick-panel">
         <div className="wp-pick-heading"><span>{display.market_label ? translateBetText(display.market_label,t,formatNumber) : t("Pronostic")}</span><span>{t("Cote")}</span></div>
         <div className="wp-pick-main"><strong><bdi>{translateBetText(display.pick,t,formatNumber,teams)}</bdi></strong><bdi className="wp-odds">{formatOdds(display.pick_odds,formatNumber)}</bdi></div>
         {isAdmin && display.best_bookmaker && <p className="wp-bookmaker">{t("chez {{bookmaker}}",{bookmaker:display.best_bookmaker})}</p>}
       </div> : forecast ? <MatchForecast match={event} forecast={forecast} language={language}/> :
       <div className="wp-pick-panel" data-testid="match-selection-unavailable"><MatchOutlook match={event} language={language}/><p className="font-semibold text-slate-700">{pendingOdds?.[0] || t("Sélection indisponible")}</p><p className="mt-1 text-sm text-slate-500">{pendingOdds?.[1] || t("Aucune sélection exploitable dans les données reçues pour cette rencontre.")}</p></div>)}
       {locked && <div className="wp-pick-panel wp-pick-locked"><Lock className="h-4 w-4" aria-hidden="true"/><span>{t("Pick verrouillé")}</span><span className="wp-pro-chip">PRO</span></div>}
-      {pred.pick && <div className="wp-match-bottom">{!locked && !primary && pred.label && <PredictionEvidence prediction={pred} compact/>}{hasConfidence && !locked && <span className="wp-confidence" data-testid="match-confidence"><span>{probabilityLabel}</span><bdi>{formatNumber(confidence/100,{style:'percent',maximumFractionDigits:0})}</bdi></span>}</div>}
+      {pred.pick && <div className="wp-match-bottom">{!locked && !primary && pred.label && <PredictionEvidence prediction={pred} compact/>}{hasConfidence && !locked && !pred.published_forecast && <span className="wp-confidence" data-testid="match-confidence"><span>{probabilityLabel}</span><bdi>{formatNumber(confidence/100,{style:'percent',maximumFractionDigits:2})}</bdi></span>}</div>}
       {hasConfidence && !locked && <ConfidenceBar value={confidence} label={probabilityLabel}/>}
       {isAdmin && !locked && !primary && !unavailable && pred.risk_policy_version && <div className="flex flex-wrap items-center gap-2 text-xs leading-5 text-slate-600" data-testid="match-model-evidence">
 
@@ -942,9 +942,10 @@ export function PredictionEvidence({ prediction = {}, compact = false, official 
   const { language, formatNumber } = useMatchLanguage();
   const words = PROFILE_COPY[language] || PROFILE_COPY.fr;
   const probability = marketWinProbability(prediction);
-  const profile = probability === null ? "unknown" : probability >= 70 ? "strong" : probability >= 55 ? "shared" : "bold";
+  const profile = ({safe:"strong",value:"shared",risky:"bold"})[prediction.label] ||
+    (probability === null ? "unknown" : probability >= 70 ? "strong" : probability >= 55 ? "shared" : "bold");
   const cls = profile === "strong" ? "border-emerald-300 bg-gradient-to-r from-emerald-100 to-teal-100 text-emerald-950 shadow-sm shadow-emerald-100" : profile === "shared" ? "border-amber-300 bg-gradient-to-r from-amber-100 to-orange-100 text-amber-950 shadow-sm shadow-amber-100" : profile === "bold" ? "border-rose-300 bg-gradient-to-r from-rose-100 to-fuchsia-100 text-rose-950 shadow-sm shadow-rose-100" : "border-slate-300 bg-slate-100 text-slate-700";
-  return <span className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-extrabold leading-5 ${cls}`} data-testid="prediction-evidence" title={compact ? undefined : words.hint}><span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-current opacity-80" />{official && <span>{({fr:"Estimation publiée",en:"Published estimate",es:"Estimación publicada",pt:"Estimativa publicada",de:"Veröffentlichte Schätzung",ar:"التقدير المنشور"})[language] || "Published estimate"} · </span>}<span>{words[profile]}{official && probability!==null ? ` · ${formatNumber(probability,{maximumFractionDigits:1})} %` : ""}</span></span>;
+  return <span className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-extrabold leading-5 ${cls}`} data-testid="prediction-evidence" title={compact ? undefined : words.hint}><span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-current opacity-80" />{official && <span>{({fr:"Estimation publiée",en:"Published estimate",es:"Estimación publicada",pt:"Estimativa publicada",de:"Veröffentlichte Schätzung",ar:"التقدير المنشور"})[language] || "Published estimate"} · </span>}<span>{riskName(prediction.label,language) || words[profile]}{official && probability!==null ? ` · ${formatNumber(probability,{maximumFractionDigits:1})} %` : ""}</span></span>;
 }
 
 const MARKET_DETAIL_COPY={

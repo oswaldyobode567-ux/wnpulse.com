@@ -3293,7 +3293,7 @@ def _prediction_match_view(match):
 
 
 
-PRIMARY_POLICY_VERSION='football-diverse-evidence-20261214'
+PRIMARY_POLICY_VERSION='football-comparable-markets-v2'
 
 
 def _primary_config():
@@ -3345,20 +3345,19 @@ def _choose_primary(candidates):
                      and c.get('quote_status') != 'stale']
         if qualified:
             pool = qualified
-        # Cote and probability both matter; restrict comparison to candidates
-        # with strong estimated win chance, then compare observed price.
-        strong = [c for c in pool if _absolute_win_probability(c) >= max(min_probability, 70.)
-                  and float(c['pick_odds']) >= 1.35]
-        if strong:
-            pool = strong
+        # Do not let a higher price threshold remove a better supported outcome
+        # that already cleared the publication floor.
     best_probability=max(_absolute_win_probability(c) for c in pool)
-    # Within a narrow two-point band, favor supporting market evidence before
+    # Within five points for football and two elsewhere, compare supporting evidence and
     # price value. This is a ranking tolerance, not a confidence interval.
     close=[c for c in pool if _absolute_win_probability(c)>=best_probability-(5. if football else 2.)]
-    def evidence(c):
-        quality={'strong':2,'moderate':1,'limited':0}.get(c.get('analysis_quality'),
+    def quality_rank(c):
+        return {'strong':2,'moderate':1,'limited':0}.get(c.get('analysis_quality'),
             2 if int(c.get('num_books') or 0)>=5 else 1 if int(c.get('num_books') or 0)>=2 else 0)
-        stability=_hybrid_number(c.get('stability_score')) or 0.
+    def stability_rank(c):
+        return _hybrid_number(c.get('stability_score')) or 0.
+    def evidence(c):
+        quality, stability = quality_rank(c), stability_rank(c)
         expected=_hybrid_number(c.get('expected_return'))
         if football:
             return (int(c.get('num_books') or 0)>=2,
@@ -3366,7 +3365,21 @@ def _choose_primary(candidates):
                 min(int(c.get('num_books') or 0),5), _market_sort_key(c))
         return (quality,min(int(c.get('num_books') or 0),5),stability,
             _absolute_win_probability(c),expected if expected is not None else -999.,_market_sort_key(c))
-    return max(close,key=evidence)
+    best=max(close,key=evidence)
+    if football and best.get("market")=="totals":
+        # When returns are close, prefer a more likely non-total with at
+        # least as much evidence. Never give a probability bonus by market.
+        reference = _hybrid_number(best.get("expected_return"))
+        alternatives = [c for c in close if c.get("market") in
+            {"double_chance","h2h","btts","spreads","team_totals","draw_no_bet"}
+            and _absolute_win_probability(c) >= _absolute_win_probability(best)
+            and quality_rank(c) >= quality_rank(best) and stability_rank(c) >= stability_rank(best)
+            and int(c.get("num_books") or 0) >= int(best.get("num_books") or 0)
+            and (reference is None or (_hybrid_number(c.get("expected_return")) is not None
+                                      and float(c["expected_return"]) >= reference-.02))]
+        if alternatives:
+            best=max(alternatives,key=lambda c:(_absolute_win_probability(c),evidence(c)))
+    return best
 
 
 def _primary_order(candidates):

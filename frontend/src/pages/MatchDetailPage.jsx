@@ -71,7 +71,7 @@ function readableNumber(i18n, value, suffix = "") {
   if (value === null || value === undefined || value === "" || typeof value === "boolean") return "Non communiqué";
   const number = Number(value);
   return Number.isFinite(number) ? `${new Intl.NumberFormat(i18n.locale, {
-    maximumFractionDigits: 1
+    maximumFractionDigits: 2
   }).format(number)}${suffix}` : "Non communiqué";
 }
 function pickExplanation(i18n, prediction) {
@@ -317,7 +317,7 @@ export default function MatchDetailPage() {
         {beforeKickoff && !locked && p.line_comparison && <LineComparison report={p.line_comparison} i18n={i18n}/>}
         <div className="wp-detail-grid"><aside className="wp-detail-pick scroll-mt-24" id="match-prediction">
 
-        {!settledForMember && hasSelection && !pendingOdds && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary" data-overview-mode={overview.mode}>
+        {!settledForMember && hasSelection && !pendingOdds && (!p.published_forecast || preview.length>0) && <Card className="mb-4 p-4 sm:p-5 border-orange-200 bg-white" data-testid="current-market-summary" data-overview-mode={overview.mode}>
       {isAdmin && <ModelPrices match={data} language={i18n.language}/>}
           <h2 className="mb-3 text-sm font-extrabold text-slate-700">{fan.picks}</h2>
           {overview.mode !== "current" && <p className="mb-3 text-xs text-slate-600">{preview.length ? overviewCopy[2] : overviewCopy[3]}</p>}
@@ -329,7 +329,10 @@ export default function MatchDetailPage() {
           </div>)}
         </Card>}
         {/* Prediction summary */}
-        {showPick && i18n.tx(forecast ? <Card className="mb-6 p-5">
+        {showPick && i18n.tx(!locked && p.published_forecast ? <Card className="mb-6 p-5" data-testid="prediction-summary">
+          <MatchForecast match={data} forecast={p.published_forecast} language={i18n.language} detail/>
+          <div className="mt-3"><PredictionEvidence prediction={p} compact/></div>
+        </Card> : forecast ? <Card className="mb-6 p-5">
           <MatchForecast match={data} forecast={forecast} language={i18n.language} detail/>
         </Card> : !p.pick && !p.locked ? <Card className="mb-6 p-5 text-sm text-slate-600" data-testid="prediction-unavailable">
           <MatchOutlook match={data} language={i18n.language} detail/>
@@ -375,7 +378,7 @@ export default function MatchDetailPage() {
             <Stat label={fan.estimate} value={readableNumber(i18n, marketWinProbability(p), " %")} />
             <Stat label={i18n.t("Cote publiée")} value={p.pick_odds} mono />
           </div>
-      {isAdmin && <div className="mt-3"><PredictionEvidence prediction={p} compact /></div>}
+          <div className="mt-3"><PredictionEvidence prediction={p} compact /></div>
           <PublishedQuoteDetails prediction={p} compact />
           {i18n.tx(isAdmin && <div className="mt-4 pt-4 border-t border-slate-200/60 flex items-center justify-between gap-2">
               <details className="text-xs text-slate-500"><summary className="cursor-pointer font-semibold">{i18n.t("Bookmakers utilis\xE9s :")}</summary>{i18n.tx(" ")}

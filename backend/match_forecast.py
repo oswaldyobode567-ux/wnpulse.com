@@ -1,4 +1,4 @@
-"""Public pre-match projections. Never feed these back into pricing or settlement."""
+"""Pre-match estimates and their promotion into the first-pick ledger. Never synthesize prices."""
 import logging
 import unicodedata
 from collections import defaultdict
@@ -37,8 +37,9 @@ def best_outcome(match, values, source, analysis=()):
         for row in analysis:
             key, side = row.get("market"), row.get("pick_raw")
             point, price = row.get("pick_point"), row.get("pick_odds")
-            supported = bool(row.get("selection_available") and not row.get("synthetic")
-                             and row.get("quote_status") != "stale" and not row.get("analysis_only")
+            if row.get("synthetic") or row.get("suspended") or row.get("quote_status") == "stale":
+                continue
+            supported = bool(row.get("selection_available")
                              and type(price) in (float, int) and 1.25 <= price < 1000)
             team = None
             if key == "totals" and side in ("Over", "Under"):
@@ -123,10 +124,10 @@ def consensus(match, now, *, allow_single=False):
     groups = {2: {}, 3: {}}
     for book in match.get("bookmakers") or []:
         name = book.get("key")
-        if not name or book.get("synthetic"):
+        if not name or book.get("synthetic") or book.get("suspended"):
             continue
         for line in book.get("markets") or []:
-            if line.get("key") != "h2h" or line.get("synthetic"):
+            if line.get("key") != "h2h" or line.get("synthetic") or line.get("suspended"):
                 continue
             rows = line.get("outcomes") or []
             if len(rows) not in groups:
@@ -138,7 +139,7 @@ def consensus(match, now, *, allow_single=False):
             for row in rows:
                 t = timestamp(row.get("_quote_updated_at") or line.get("last_update") or book.get("last_update"))
                 price = row.get("price")
-                if (not t or not timedelta(0) <= now-t <= timedelta(hours=6)
+                if (row.get("suspended") or row.get("synthetic") or not t or not timedelta(0) <= now-t <= timedelta(hours=6)
                         or type(price) not in (int, float) or not 1 < price < 1000):
                     break
                 prices[row.get("name")] = 1 / price
@@ -257,3 +258,66 @@ def attach(pred, match, snapshot, now):
             and not pred.get("is_live") and not pred.get("is_finished") and upcoming(match, now)):
         pred.update(forecast=forecast, analysis_status="forecast")
     return pred
+
+
+def official_pick(match, forecast):
+    """Convert an outcome to a fully specified score contract, with no implied stake."""
+    from prediction_engine import _label_for_market, _outcome_label_fr, _score_market_mass
+    if not forecast or forecast.get("regulation"):
+        return None  # The final score can include overtime.
+    home, away = match.get("home_team"), match.get("away_team")
+    if not home or not away or home==away:
+        return None
+    market, side = forecast["market"], forecast["side"]
+    point, source = forecast.get("point"),forecast["source"]
+    prob = forecast["probability"]
+    if type(prob) not in (float,int) or not 0<prob<100:
+        return None
+    names = {"home":home,"away":away,"draw":"Draw"}
+    raw, team = names.get(side,side), names.get(forecast.get("team"))
+    if market in ("totals","team_totals","spreads") and (type(point) not in (float,int) or point%1!=.5):
+        return None
+    if not _score_market_mass([(0,0,1.)],market,raw,point,team,home,away):
+        return None
+    text = _outcome_label_fr(market,raw,point)
+    if market=="double_chance":
+        text = {"1X":home+" ou nul","X2":away+" ou nul","12":home+" ou "+away}[raw]
+    if market in ("totals","team_totals") and match["sport_key"].startswith(("basketball","americanfootball","baseball")):
+        text = text.replace(" buts"," points")
+    if team:
+        text = team+" — "+text
+    quality = forecast.get("quality","limited")
+    # Use the same loss thresholds as the primary model. Sparse evidence caps the rating.
+    label = "safe" if prob>=72 and quality in ("rich","partial") else "value" if prob>=55 else "risky"
+    return dict(pick=text,pick_raw=raw,pick_point=point,team=team,market=market,
+        market_label=_label_for_market(market),pick_odds=None,quote_status="unpriced",num_books=0,
+        published_forecast=dict(forecast),probability_source="forecast_"+source,
+        model_version="wp-forecast-v1-"+source,probability_basis="unconditional",
+        estimated_win_probability=prob,estimated_loss_probability=round(100-prob,2),push_probability=0,
+        model_probability=prob,confidence=prob,wp_score=prob,label=label,risk_level=label,
+        risk_policy_version="forecast-loss-and-evidence-v1",evidence_level=quality,
+        has_prediction=True,official_track_eligible=True,is_combo=False,
+        analysis_status="available",unavailable_reason=None)
+
+
+def publication_rows(matches, predictions, forecasts, now, *, warming=False):
+    """Only before kickoff. Include calendar events in registry lookups even after their forecast expires."""
+    by_id = {p["match_id"]:p for p in predictions}
+    rows = []
+    for m in matches:
+        key=m["id"]
+        pred=by_id.get(key)
+        if pred is None:
+            pred={k:m.get(k) for k in ("sport_key","sport_title","home_team","away_team","commence_time",
+                                       "is_live","is_finished")}
+            pred.update(match_id=key,has_prediction=False,pick=None)
+        f=forecasts.get(key)
+        # A cold history timeout must not freeze a weaker estimate over the model still loading.
+        if (f and not (warming and f["source"]!="model") and upcoming(m,now)
+                and not any(pred.get(k) for k in ("pick","locked","is_live","is_finished","is_combo"))):
+            choice=official_pick(m,f)
+            if choice:
+                pred={**pred,**choice}
+                pred.pop("selection_check",None)
+        rows.append(pred)
+    return rows

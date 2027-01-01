@@ -28,6 +28,12 @@ class PrimaryTests(unittest.TestCase):
         a=candidate(1.35,76,sport_key="soccer_test",market="btts",expected_return=.026)
         b=candidate(1.55,72,sport_key="soccer_test",market="double_chance",expected_return=.116)
         self.assertIs(self.ns["_choose_primary"]([a,b]),b)
+    def test_football_compares_other_markets_below_old_price_cutoff(self):
+        total=candidate(1.38,74,sport_key="soccer_test",market="totals",pick_point=3.5,expected_return=.0212)
+        both=candidate(1.32,77,sport_key="soccer_test",market="btts",expected_return=.0164)
+        self.assertIs(self.ns["_choose_primary"]([total,both]),both)
+        self.assertIs(self.ns["_choose_primary"]([total,dict(both,stability_score=60)]),total)
+        self.assertIs(self.ns["_choose_primary"]([total,dict(both,analysis_quality="limited")]),total)
     def test_default_floor_120(self):
         with patch.dict(os.environ,{},clear=True):self.assertEqual(self.ns["_primary_config"]()[0],1.20)
     def test_120_is_not_rejected_for_more_expensive_pick(self):
