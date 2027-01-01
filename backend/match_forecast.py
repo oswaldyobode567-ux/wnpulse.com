@@ -1,5 +1,6 @@
 """Public pre-match projections. Never feed these back into pricing or settlement."""
 import logging
+import unicodedata
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from statistics import median
@@ -27,28 +28,36 @@ def best_outcome(match, values, source, analysis=()):
     # Compare a fixed set of meaningful scenarios. Do not maximize over
     # arbitrary alternative handicaps, near-certain team totals or push lines.
     sides = ("home", "draw", "away") if len(values) == 3 else ("home", "away")
-    options = [(n, "h2h", side) for side, n in zip(sides, values)]
+    options = [(n, "h2h", side, None) for side, n in zip(sides, values)]
     if str(match.get("sport_key")).startswith("soccer_") and len(values) == 3:
         home, draw, away = values
-        options.extend([(home + draw, "double_chance", "1X"), (away + draw, "double_chance", "X2")])
+        options.extend([(home + draw, "double_chance", "1X", None), (away + draw, "double_chance", "X2", None)])
         for row in analysis:
             key, side = row.get("market"), row.get("pick_raw")
-            if not ((key == "btts" and side in ("Yes", "No")) or
-                    (key == "totals" and row.get("pick_point") == 2.5 and side in ("Over", "Under"))):
+            point, price = row.get("pick_point"), row.get("pick_odds")
+            # Alternative lines need independent price support to avoid
+            # crowding out the main markets with trivial high hit rates.
+            supported = (row.get("selection_available") and type(price) in (float, int)
+                         and 1.25 <= price < 1000)
+            if key == "totals" and side in ("Over", "Under"):
+                if point != 2.5 and not (supported and point in (1.5, 3.5)):
+                    continue
+            elif not ((key == "btts" and side in ("Yes", "No")) or
+                      (supported and key == "double_chance" and side == "12")):
                 continue
             n = row.get("estimated_win_probability")
             if type(n) in (float, int) and 0 < n < 100 and row.get("push_probability") == 0:
-                options.append((n, key, side))
-    n, key, side = max(options, key=lambda item: item[0])
+                options.append((n, key, side, point))
+    n, key, side, point = max(options, key=lambda item: item[0])
     if not 0 < n < 100:
         return None
     result = dict(market=key, side=side, probability=round(n, 2), source=source)
     if key == "totals":
-        result["point"] = 2.5
+        result["point"] = point
     return result
 
 
-def consensus(match, now):
+def consensus(match, now, *, allow_single=False):
     """Remove margin per complete book, keeping two- and three-way markets separate."""
     teams = [match["home_team"], match["away_team"]]
     groups = {2: {}, 3: {}}
@@ -77,13 +86,27 @@ def consensus(match, now):
             if set(prices) == set(labels) and .95 <= total <= 1.30:
                 groups[len(rows)][name] = [prices[k]/total for k in labels]
     books = max(groups.values(), key=len)
-    if len(books) < 2:
+    if not books or (len(books) < 2 and not allow_single):
         return None
     weights = [median(column) for column in zip(*books.values())]
     forecast = best_outcome(match, [100*w/sum(weights) for w in weights], "market")
     if forecast:
         forecast["sample"] = len(books)
+        if len(books) == 1:
+            forecast["source"] = "single"
+        if len(weights) == 3 and str(match.get("sport_key")).startswith("icehockey"):
+            forecast["regulation"] = True
     return forecast
+
+
+def team_name(name, title):
+    name = str(name or "").strip().casefold()
+    if title == "Sweden - SHL":
+        # The calendar and the price feed use different Swedish transliterations.
+        name = "".join(c for c in unicodedata.normalize("NFD", name) if not unicodedata.combining(c))
+        return {"malmo redhawks":"malmo if", "farjestads bk":"farjestad bk", "timraa ik":"timra ik",
+                "orebro hk":"hc orebro", "lulea hf":"lulea hockey", "linkopings hc":"linkoping hc"}.get(name, name)
+    return name
 
 
 def recent_finals(data, now):
@@ -98,7 +121,7 @@ def recent_finals(data, now):
         h, a = row.get("home_score"), row.get("away_score")
         if any(type(n) != int or n < 0 for n in (h, a)):
             continue
-        home, away = (str(row.get(k) or "").strip().casefold() for k in ("home_team","away_team"))
+        home, away = (team_name(row.get(k), row.get("sport_title")) for k in ("home_team","away_team"))
         league = (row.get("sport"), row.get("sport_title"))
         if not all(isinstance(part, str) and part for part in league):
             continue
@@ -115,13 +138,15 @@ def recent_finals(data, now):
 def form(match, leagues):
     sport = {"icehockey":"ice-hockey", "basketball":"basketball", "soccer":"football"}.get(
         str(match.get("sport_key")).split("_")[0])
-    games = leagues.get((sport, match.get("sport_title")), [])
+    title = {"icehockey_sweden_hockey_league":"Sweden - SHL", "icehockey_nhl":"USA - NHL",
+             "icehockey_khl":"Russia - KHL"}.get(match.get("sport_key"), match.get("sport_title"))
+    games = leagues.get((sport, title), [])
     # Estimate non-loss in football, outright wins for completed two-way games.
     if sport != "football":
         games = [g for g in games if g[3] != g[4]]
     if len(games) < 6:
         return None
-    home, away = (match[k].strip().casefold() for k in ("home_team","away_team"))
+    home, away = (team_name(match[k], title) for k in ("home_team","away_team"))
     draws = sum(x == y for _, _, _, x, y in games)
     # Smooth league rate, then shrink each team's recent form toward that rate.
     baseline = (1 + sum(x > y for _, _, _, x, y in games)) / (2 + len(games) - draws)
@@ -155,7 +180,8 @@ def build(matches, predictions, outlook, finals, now):
         try:
             analysis = (pred.get("multi_market") or {}).get("analysis") or []
             forecast = (best_outcome(match, outlook(pred), "model", analysis)
-                        or consensus(match, now) or form(match, leagues))
+                        or consensus(match, now) or form(match, leagues)
+                        or consensus(match, now, allow_single=True))
         except (ValueError, KeyError, TypeError, AttributeError):
             logging.getLogger("winpulse.stats").warning("Invalid forecast data for %s", key)
             continue

@@ -16,6 +16,10 @@ def test_model_even_without_a_price_and_compares_other_markets():
         market="double_chance", side="X2", probability=66.85, source="model")
     other = dict(market="btts", pick_raw="Yes", estimated_win_probability=74, push_probability=0)
     assert mf.best_outcome(MATCH, [35, 29, 36], "model", [other])["market"] == "btts"
+    total = dict(other, market="totals", pick_raw="Over", pick_point=1.5, pick_odds=1.02, selection_available=True)
+    assert mf.best_outcome(MATCH, [35, 29, 36], "model", [total])["market"] == "double_chance"
+    total["pick_odds"] = 1.31
+    assert mf.best_outcome(MATCH, [35, 29, 36], "model", [total])["point"] == 1.5
     assert not mf.best_outcome(MATCH, [30, 20, 40], "model")
     assert mf.best_outcome({"sport_key":"basketball_nba"}, [40,60], "model")["side"] == "away"
 
@@ -25,10 +29,13 @@ def test_consensus_removes_margin_and_rejects_stale_incomplete_or_duplicate_book
     book = dict(key="a", markets=[dict(key="h2h", outcomes=rows)], last_update=NOW.isoformat())
     match = dict(MATCH, bookmakers=[book, book.copy()])
     assert not mf.consensus(match, NOW)
+    single = mf.consensus(match, NOW, allow_single=True)
+    assert single["source"] == "single" and single["sample"] == 1
     match["bookmakers"][1]["key"] = "b"
     assert mf.consensus(match, NOW)["probability"] == 69.23
     rows[0]["_quote_updated_at"] = (NOW-timedelta(days=1)).isoformat()
     assert not mf.consensus(match, NOW)
+    assert not mf.consensus(match, NOW, allow_single=True)
     rows.pop(0)
     assert not mf.consensus(match, NOW)
 
@@ -69,3 +76,14 @@ async def test_catalogue_and_sheet_agree_without_mutating_official_records():
          patch.object(server, "_discovery_manifest", AsyncMock(return_value={})):
         sheet = await server.get_single_match("fixture",None)
         assert sheet["prediction"]["forecast"] == pred["forecast"]
+
+
+def test_calendar_alias_preserves_consistent_form():
+    games = [("day","farjestads bk","timraa ik",3,2)] * 8
+    rows = {("ice-hockey","Sweden - SHL"): [(d, mf.team_name(h, "Sweden - SHL"),
+        mf.team_name(a,"Sweden - SHL"), x, y) for d,h,a,x,y in games]}
+    match = dict(MATCH, sport_title="SHL", sport_key="icehockey_sweden_hockey_league",
+                 home_team="Färjestad BK", away_team="Timrå IK")
+    assert mf.form(match, rows) == mf.form(dict(match, sport_title="Sweden - SHL",
+        sport_key="icehockey_minor_leagues", home_team="Farjestads BK", away_team="Timraa IK"), rows)
+    assert mf.form(match, rows)["source"] == "form"

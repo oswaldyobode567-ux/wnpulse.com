@@ -47,3 +47,18 @@ test("explain the actual publication gate in every supported language", () => {
     assert.equal(explanations.size,8);
   }
 });
+
+import { forecastFor } from "../src/lib/fixtureStatus.mjs";
+
+test("pre-match forecasts survive cached views but never replace a protected or settled pick", () => {
+  const match = {commence_time:"2099-01-01T10:00:00Z",sport_key:"soccer_epl",
+    prediction:{outlook:[33.15,26.19,40.66], has_prediction:false}};
+  assert.equal(forecastFor(match).side, "X2");
+  match.prediction.forecast = {market:"btts",side:"Yes",probability:71,source:"model"};
+  assert.equal(forecastFor(match).side,"Yes");
+  for (const change of [{pick:"A"}, {locked:true}, {is_live:true}, {is_finished:true}, {has_prediction:true}]) {
+    assert.equal(forecastFor({...match,prediction:{...match.prediction,...change}}),null);
+  }
+  assert.equal(forecastFor({...match,commence_time:"2020-01-01"}),null);
+  assert.equal(forecastFor({...match,prediction:{forecast:{side:"home",market:"h2h",probability:111,source:"market"}}}),null);
+});

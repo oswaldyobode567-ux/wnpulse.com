@@ -17,7 +17,7 @@ const review = {
 
 export function fixtureStatus(match, language) {
   const pred = match?.prediction;
-  if (!match || pred?.pick || pred?.locked || pred?.is_live || pred?.is_finished ||
+  if (forecastFor(match) || !match || pred?.pick || pred?.locked || pred?.is_live || pred?.is_finished ||
       match.completed || match.is_finished || match.is_live || !(Date.parse(match.commence_time) > Date.now())) return null;
   const waiting = text[language] || text.en;
   if (match.schedule_only || pred?.unavailable_reason === "awaiting_quotes") return waiting;
@@ -63,4 +63,28 @@ function selectionReason(pred, language) {
   const index = ["consistency","probability","odds","sources","return","settlement","freshness","evidence"]
     .indexOf(pred.selection_check?.blocker);
   return (blockers[language] || blockers.en)[index];
+}
+
+// Only the current pre-match view may show a forecast. A cached forecast must
+// never replace a newly published, locked, live or settled selection.
+export function forecastFor(match) {
+  const p = match?.prediction;
+  if (!p || p.pick || p.has_prediction || p.locked || p.is_live || p.is_finished ||
+      match.is_live || match.completed || match.is_finished || match.archived ||
+      !(Date.parse(match.commence_time) > Date.now())) return null;
+  const f = p.forecast;
+  if (f && Number.isFinite(f.probability) && f.probability > 0 && f.probability < 100 &&
+      ["model","market","form","league","single"].includes(f.source) &&
+      ({h2h:["home","away","draw"], double_chance:["1X","X2","12"], btts:["Yes","No"],
+        totals:[1.5,2.5,3.5].includes(f.point) ? ["Over","Under"] : []})[f.market]?.includes(f.side)) return f;
+  // Older cached sheets may contain only a complete model distribution.
+  const values = sportingOutlook(match, "en")?.values;
+  if (!values) return null;
+  const football = match.sport_key?.startsWith("soccer_") && values.length === 3;
+  const options = football ? [values[0]+values[1],values[1]+values[2]] : values;
+  const probability = Math.max(...options);
+  const sides = football ? ["1X","X2"] : values.length === 3 ? ["home","draw","away"] : ["home","away"];
+  return probability > 0 && probability < 100 ? {
+    probability, side:sides[options.indexOf(probability)], market:football ? "double_chance" : "h2h", source:"model"
+  } : null;
 }

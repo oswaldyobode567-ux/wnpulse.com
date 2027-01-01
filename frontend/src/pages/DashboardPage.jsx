@@ -1,3 +1,4 @@
+import { forecastFor } from "@/lib/fixtureStatus.mjs";
 import { winsCopy } from "@/lib/verifiedWins.mjs";
 import { CompetitionMark } from "@/components/CompetitionMark";
 import { ReviewInvitation } from "@/components/reviews/Reviews";
@@ -1098,7 +1099,7 @@ function sortDashboardMatches(matches, sort) {
       return Number.isFinite(timestamp) ? timestamp : Infinity;
     }
     if (match.prediction?.locked) return -Infinity;
-    return number(sort === "confidence" ? match.prediction?.confidence : match.prediction?.pick_odds) ?? -Infinity;
+    return number(sort === "confidence" ? (match.prediction?.confidence ?? forecastFor(match)?.probability) : match.prediction?.pick_odds) ?? -Infinity;
   };
   return [...matches].sort((left, right) => {
     const a = value(left), b = value(right);
@@ -1195,6 +1196,7 @@ function matchesSearch(match, query) {
 function hasAvailablePick(match) {
   const prediction = match?.prediction;
   if (!prediction || prediction.is_finished || match.is_finished || match.completed) return false;
+  if (forecastFor(match)) return true;
   return typeof prediction.has_prediction === "boolean" ? prediction.has_prediction
     : typeof prediction.pick === "string" && prediction.pick.trim().length > 0;
 }
@@ -1373,7 +1375,11 @@ export function MatchCataloguePage() {
     if (sport !== "all")
       list = list.filter(m => (m.sport_key || "").toLowerCase().includes(sport));
     if (betFilter !== "all")
-      list = list.filter(m => matchesBetFilter(m.prediction?.pick, betFilter, m.prediction?.market_label, m.prediction?.market_key || m.prediction?.market));
+      list = list.filter(m => {
+        const f = forecastFor(m);
+        if (f) return matchesBetFilter(f.market === "totals" ? f.side + " " + f.point + " goals" : f.side, betFilter, "", f.market);
+        return matchesBetFilter(m.prediction?.pick, betFilter, m.prediction?.market_label, m.prediction?.market_key || m.prediction?.market);
+      });
     if (riskFilter !== "all")
       list = list.filter(m => (m.prediction?.label || "") === riskFilter);
     return list;

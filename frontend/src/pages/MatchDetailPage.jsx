@@ -1,7 +1,8 @@
+import MatchForecast from "@/components/MatchForecast";
 import MatchOutlook from "@/components/MatchOutlook";
 import FormReview from "@/components/FormReview";
 import FootballContext from "@/components/FootballContext";
-import { fixtureStatus } from "@/lib/fixtureStatus.mjs";
+import { fixtureStatus, forecastFor } from "@/lib/fixtureStatus.mjs";
 import { matchStory } from "@/lib/matchStory.mjs";
 import { fanCopy, sportsText } from "@/lib/fanCopy.mjs";
 import { sportBrief } from "@/utils/sportBrief.mjs";
@@ -117,6 +118,7 @@ export default function MatchDetailPage() {
   const isAdmin = Boolean(user?.is_admin);
   const fan = fanCopy(i18n.language);
   const freeWords = discoveryCopy(i18n.language);
+  const forecast = forecastFor(data);
   const pendingOdds = fixtureStatus(data, i18n.language);
   const detailWords = DETAIL_VISUAL_COPY[i18n.language] || DETAIL_VISUAL_COPY.fr;
   useEffect(() => {
@@ -327,7 +329,9 @@ export default function MatchDetailPage() {
           </div>)}
         </Card>}
         {/* Prediction summary */}
-        {showPick && i18n.tx(!p.pick && !p.locked ? <Card className="mb-6 p-5 text-sm text-slate-600" data-testid="prediction-unavailable">
+        {showPick && i18n.tx(forecast ? <Card className="mb-6 p-5">
+          <MatchForecast match={data} forecast={forecast} language={i18n.language} detail/>
+        </Card> : !p.pick && !p.locked ? <Card className="mb-6 p-5 text-sm text-slate-600" data-testid="prediction-unavailable">
           <MatchOutlook match={data} language={i18n.language} detail/>
           {pendingOdds ? <>
             <h2 className="font-bold text-slate-900">{pendingOdds[0]}</h2>

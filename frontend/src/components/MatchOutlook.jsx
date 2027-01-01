@@ -1,6 +1,6 @@
 import { sportingOutlook } from "@/lib/fixtureStatus.mjs";
 
-export default function MatchOutlook({match, language, detail = false}) {
+export default function MatchOutlook({match, language, detail = false, hideNote = false}) {
   const outlook = sportingOutlook(match, language);
   if (!outlook) return null;
   const {values, sides, title, note, compared} = outlook;
@@ -18,7 +18,7 @@ export default function MatchOutlook({match, language, detail = false}) {
         <bdi className="block break-words text-xs font-medium text-slate-600">{detail ? names[i] : sides[i]}</bdi>
       </div>)}
     </div>
-    <p className="mt-3 text-xs leading-5 text-slate-600">{note}</p>
+    {!hideNote && <p className="mt-3 text-xs leading-5 text-slate-600">{note}</p>}
     {detail && Number.isInteger(count) && count>0 && <p className="text-xs font-semibold text-slate-700">{compared} · {count}</p>}
   </section>;
 }
