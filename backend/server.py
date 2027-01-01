@@ -13617,8 +13617,8 @@ async def _check_daily_selections():
             await db.daily_selections.update_one({"_id":day+":"+band},
                 {"$setOnInsert":ticket},
                 upsert=True)
-        logging.getLogger("uvicorn.error").info("Daily review %s matches=%d models=%d initial=%d eligible=%d ranges=%s decisions=%s",
-            day, stats["matches"], stats["models"], stats["initial"], stats["eligible"], sorted(tickets),
+        logging.getLogger("uvicorn.error").info("Daily review %s matches=%d models=%d initial=%d eligible=%d ranges=%s trend=%s decisions=%s",
+            day, stats["matches"], stats["models"], stats["initial"], stats["eligible"], sorted(tickets), bool(trend),
             [d["decision"] for d in details][:20])
         _daily_check = dict(at=time.monotonic(), revision=snapshot["timestamp"], day=day,
                             checked_at=captured.isoformat(), stats=stats, docs=docs,details=details,accepted=accepted,

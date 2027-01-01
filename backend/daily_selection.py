@@ -112,9 +112,12 @@ def consensus(match, key, index, now):
 
 def projection(match, row, minimum=MIN_LEG):
     key, raw, point, team = contract(row)
+    # The engine tags ALL multi_market rows analysis_only to keep them out of
+    # official results. Private tickets independently verify the exact current
+    # contract and still require an available, priced selection.
     p = row.get("estimated_win_probability")
     if (type(p) not in (int,float) or not minimum <= p < 100
-            or row.get("synthetic") or row.get("analysis_only") or row.get("push_probability") != 0
+            or row.get("synthetic") or row.get("push_probability") != 0
             or row.get("probability_source") not in SOURCES or not row.get("selection_available")
             or row.get("quote_status") == "stale" or (row.get("evidence_team_games") or 0) < 6):
         return None

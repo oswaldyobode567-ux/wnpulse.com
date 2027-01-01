@@ -19,7 +19,7 @@ def games(n=2,p=80,price=1.42):
                      home_team=home,away_team=away,commence_time=(NOW+timedelta(hours=3)).isoformat(),
                      bookmakers=[dict(key=b,last_update=NOW.isoformat(), markets=[dict(key="h2h",
                      outcomes=[dict(name=t,price=price if t==home else 3.2) for t in names])]) for b in ("A","B")])
-        row=dict(market="h2h",pick_raw=home,pick=home,selection_available=True,
+        row=dict(market="h2h",pick_raw=home,pick=home,analysis_only=True,selection_available=True,
                  estimated_win_probability=p, push_probability=0,evidence_team_games=10,
                  probability_source="observed_score_scenarios_pilot")
         matches.append(match)
@@ -401,3 +401,14 @@ def test_too_low_for_coupon_still_visible_only_as_analysis():
     matches,inputs=games(1,p=65)
     t=daily.watch(matches,{}, {},[],NOW,inputs)
     assert t["forecast"]["probability"]==65 and "odds" not in t
+
+
+def test_private_review_accepts_analysis_rows_only_with_real_available_quotes():
+    matches,inputs=games()
+    row=inputs[0]["multi_market"]["analysis"][0]
+    assert row["analysis_only"] and daily.select(matches,inputs,{},NOW)[0]
+    row["selection_available"]=False
+    assert not daily.select(matches,inputs,{},NOW)[0]
+    row["selection_available"]=True
+    matches[0]["bookmakers"]=[]
+    assert not daily.select(matches,inputs,{},NOW)[0]
