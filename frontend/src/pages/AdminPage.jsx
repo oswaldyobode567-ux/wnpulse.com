@@ -1,3 +1,4 @@
+import DailySelections from "@/components/DailySelections";
 import TicketAdmin from "@/components/tickets/TicketAdmin";
 import ReviewAdmin from "@/components/reviews/ReviewAdmin";
 import FootballTrial from "@/components/FootballTrial";
@@ -272,7 +273,7 @@ export default function AdminPage() {
   const ui = useAdminText();
   const [activeTab, setActiveTab] = useState(() => {
     const tab = new URLSearchParams(window.location.search).get("tab");
-    return ["gallery", "reviews"].includes(tab) ? tab : "quality";
+    return ["gallery", "reviews", "daily"].includes(tab) ? tab : "quality";
   });
   const [statusFilter, setStatusFilter] = useState("pending");
   const [comboTier, setComboTier] = useState("balanced");
@@ -280,6 +281,7 @@ export default function AdminPage() {
   const [actionLoading, setActionLoading] = useState(null);
   const [autoFollowerRunning, setAutoFollowerRunning] = useState(false);
 
+  const dailyRequest = useAdminData("/admin/daily-selections", activeTab === "daily", true);
   const statsRequest = useAdminData("/admin/stats", true, activeTab === "payments");
   const [referenceFilter, setReferenceFilter] = useState("");
   const ref = referenceFilter.trim().toUpperCase();
@@ -441,6 +443,7 @@ export default function AdminPage() {
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
           <TabsList className="h-auto flex flex-wrap justify-start gap-1 bg-neutral-100">
             <TabsTrigger value="quality" data-testid="tab-quality"><ShieldCheck className="mr-1.5 h-3.5 w-3.5" />{ui("Pilotage")}</TabsTrigger>
+            <TabsTrigger value="daily" data-testid="tab-daily">Combinés du jour</TabsTrigger>
             <TabsTrigger value="journey" data-testid="tab-journey">{ui("Parcours visiteurs")}</TabsTrigger>
             <TabsTrigger value="ranking" data-testid="tab-ranking">{ui("Comparatif des pronostics")}</TabsTrigger>
             <TabsTrigger value="enrichment" data-testid="tab-enrichment"><EnrichmentTabLabel /></TabsTrigger>
@@ -457,6 +460,7 @@ export default function AdminPage() {
 
           <TabsContent value="quality"><QualityControlPanel /></TabsContent>
 
+          <TabsContent value="daily"><DailySelections request={dailyRequest} /></TabsContent>
           <TabsContent value="journey"><JourneyReport /></TabsContent>
 
           <TabsContent value="ranking"><RankingEvaluationPanel /></TabsContent>

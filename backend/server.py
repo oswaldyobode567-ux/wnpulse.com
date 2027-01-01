@@ -8,6 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from shadow_archive import ShadowArchive
 import match_forecast
+import projection_review
+import daily_selection
 import copy
 import logging
 import time
@@ -9644,6 +9646,8 @@ async def hybrid_prediction_status(payload:dict=Depends(get_current_user_payload
 
 _prediction_snapshot_task = None
 _shadow_archive = ShadowArchive()
+_projection_archive = ShadowArchive()
+_projection_task = None
 _catalogue_warm_task = None
 
 
@@ -9869,6 +9873,8 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
             calibration = _prediction_cache.get("calibration") or {}
         # Keep projections separate from certified records, combos and settlement.
         forecasts = match_forecast.build(matches, predictions, _sporting_outlook, finals, datetime.now(timezone.utc))
+        _projection_archive.submit(db.projection_history,
+            projection_review.records(matches, forecasts, datetime.now(timezone.utc)))
         # Tag the data with the source observed before reading it. A concurrent
         # odds refresh must never relabel an older snapshot as the new version.
         _prediction_cache.update({
@@ -13513,6 +13519,109 @@ async def _quality_today_data():
     if valid and age < 180:
         return copy.deepcopy(cached)
     return copy.deepcopy(await asyncio.shield(_today_quality_task))
+
+
+_daily_lock = asyncio.Lock()
+_daily_check = {}
+_projection_reports = PublicReads(capacity=2, concurrency=1)
+
+
+async def _check_daily_selections():
+    global _daily_check
+    async with _daily_lock:
+        now = datetime.now(timezone.utc)
+        day = _discovery_day(now)
+        snapshot = dict(_prediction_cache)
+        if not snapshot.get("matches"):
+            return
+        if (_daily_check.get("day") == day and _daily_check.get("revision") == snapshot["timestamp"]
+                and time.monotonic() - _daily_check["at"] < 120):
+            return
+        ids = [str(m["id"]) for m in snapshot["matches"] if m.get("id")
+               and str(m.get("sport_key")).startswith("soccer_")
+               and match_forecast.upcoming(m,now) and _discovery_day(_parse_iso(m["commence_time"])) == day]
+        context = await db.football_context.find({"_id":{"$in":ids}},{"match":1,"squad":1}).to_list(length=len(ids)) if ids else []
+        docs = {d["_id"]:d for d in context}
+        tickets, stats = await _run_analysis(daily_selection.select, snapshot["matches"],
+            snapshot.get("combo_inputs") or [], docs, now)
+        captured = datetime.now(timezone.utc)
+        if _discovery_day(captured) != day:
+            return
+        for band, ticket in tickets.items():
+            if match_forecast.timestamp(ticket["valid_until"]) <= captured:
+                continue
+            # One immutable first proposal per date and range, including losing days.
+            await db.daily_selections.update_one({"_id":day+":"+band},
+                {"$setOnInsert":{**ticket,"day":day,"captured_at":captured.isoformat(),"result":"pending"}},
+                upsert=True)
+        logging.getLogger("uvicorn.error").info("Daily review %s matches=%d models=%d eligible=%d ranges=%s",
+            day, stats["matches"], stats["models"], stats["eligible"], sorted(tickets))
+        _daily_check = dict(at=time.monotonic(), revision=snapshot["timestamp"], day=day,
+                            checked_at=captured.isoformat(), stats=stats, docs=docs)
+
+
+async def _projection_worker():
+    try:
+        await db.projection_history.create_index([("result",1),("commence_time",1)])
+        await db.projection_history.create_index([("version",1),("captured_at",-1)])
+    except Exception as exc:
+        logging.getLogger("winpulse.stats").warning("Projection indexes deferred (%s)",type(exc).__name__)
+    next_review = 0
+    while True:
+        try:
+            if _prediction_cache.get("matches"):
+                await asyncio.wait_for(_check_daily_selections(), timeout=20)
+        except Exception as exc:
+            logging.getLogger("winpulse.stats").warning("Daily selection deferred (%s)", type(exc).__name__)
+        if time.monotonic() >= next_review and _prediction_cache.get("matches"):
+            async def settle():
+                await projection_review.settle(db, await _calendar_finals(), datetime.now(timezone.utc))
+            try:
+                await asyncio.wait_for(_run_with_scheduler_lease("projection_review",settle,lease_seconds=120), timeout=90)
+                next_review = time.monotonic() + 900
+            except Exception as exc:
+                logging.getLogger("winpulse.stats").warning("Projection review deferred (%s)",type(exc).__name__)
+        await asyncio.sleep(45)
+
+
+@app.get("/api/admin/daily-selections")
+async def admin_daily_selections(response: Response, payload:dict=Depends(get_current_user_payload)):
+    await _require_admin(payload)
+    response.headers["Cache-Control"] = "private, no-store"
+    now = datetime.now(timezone.utc)
+    day = _discovery_day(now)
+    # This read is independent of the worker. Never generate tickets on a page visit.
+    state = _daily_check if _daily_check.get("day")==day else {}
+    recent = await db.daily_selections.find({"day":{"$gte":_discovery_day(now-timedelta(days=30))}}).sort("day",-1).to_list(length=62)
+    current = {str(m.get("id")):m for m in _prediction_cache.get("matches") or []}
+    today = []
+    for ticket in recent:
+        if ticket["day"] != day:
+            continue
+        ticket["active"] = ticket["result"]=="pending" and match_forecast.timestamp(ticket["valid_until"])>now
+        for leg in ticket["legs"]:
+            match = current.get(str(leg["match_id"]))
+            if not match or not match_forecast.upcoming(match,now) or any(
+                    match.get(k)!=leg[k] for k in ("sport_key","home_team","away_team")) or (
+                    match_forecast.timestamp(match["commence_time"]) != match_forecast.timestamp(leg["commence_time"])):
+                ticket["active"] = False
+                continue
+            squad = daily_selection.squad_status(match,state.get("docs",{}).get(str(leg["match_id"])),now)
+            leg["current_squad"] = squad
+            quotes = daily_selection.prices(match,now).get(tuple(leg["contract"]),{})
+            current_quote = quotes.get(ticket["book"])
+            if (squad=="reported" or len(quotes)<2 or not current_quote or current_quote[0]!=leg["odds"]):
+                ticket["active"] = False
+        today.append(ticket)
+    async def report():
+        rows = await db.projection_history.find(
+            {"version":projection_review.VERSION,"captured_at":{"$gte":(now-timedelta(days=90)).isoformat()}},
+            {"forecast":1,"sport_key":1,"result":1,"_id":0}).sort("captured_at",-1).limit(15000).to_list(length=15000)
+        return await _run_analysis(projection_review.summarize, rows)
+    evaluation = await _projection_reports.get(day, 120, report, stale_seconds=300)
+    return dict(day=day,checked_at=state.get("checked_at"),stats=state.get("stats"),tickets=today,
+                history=[{k:t[k] for k in ("day","band","result","odds","probability")} for t in recent if t["day"]!=day],
+                evaluation=evaluation, minimum_leg=daily_selection.MIN_LEG, minimum_joint=round(100*daily_selection.MIN_JOINT))
 
 
 async def _warm_today_combos():
@@ -18568,7 +18677,8 @@ async def startup_event():
     _queue_track_results()
     global _quote_compaction_task
     _quote_compaction_task = asyncio.create_task(_compact_quotes_after_startup())
-    global _today_warm_task
+    global _today_warm_task, _projection_task
+    _projection_task = asyncio.create_task(_projection_worker())
     _today_warm_task = asyncio.create_task(_warm_today_combos())
     if ENABLE_INTERNAL_SCHEDULER:_queue_montante_quote_refresh()
     try:
@@ -18675,11 +18785,12 @@ async def _recover_odds_after_startup():
 
 @app.on_event("shutdown")
 async def shutdown_event():
-    for task in (_match_journal.worker, _football_trial_task, _quote_compaction_task, _catalogue_warm_task, _prediction_snapshot_task, _today_warm_task, _today_restore_task, _today_quality_task):
+    for task in (_projection_task, _match_journal.worker, _football_trial_task, _quote_compaction_task, _catalogue_warm_task, _prediction_snapshot_task, _today_warm_task, _today_restore_task, _today_quality_task):
         if task and not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
     await _shadow_archive.stop()
+    await _projection_archive.stop()
     if _startup_odds_recovery_task and not _startup_odds_recovery_task.done():
         _startup_odds_recovery_task.cancel()
     if _live_video_scheduler.running:

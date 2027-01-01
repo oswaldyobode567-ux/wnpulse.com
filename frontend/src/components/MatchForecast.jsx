@@ -9,18 +9,37 @@ const copy = {
   ar: ["توقع WinPulse", "أو التعادل", "تعادل", "فوز", "يسجل الفريقان", "فريق واحد على الأقل لا يسجل", "أكثر من {line} هدف", "أقل من {line} هدف", "نموذج WinPulse", "توافق أسعار السوق", "الأداء الأخير", "اتجاه الدوري", "خارج السجل الرسمي", "مباراة", "مصادر", "مصدر واحد للأسعار", "الوقت الأصلي", "لا تعادل"]
 };
 
+const evidence = {
+  fr:["Données limitées","Données partielles","Données étoffées","matchs par équipe au minimum","Handicap"],
+  en:["Limited data","Partial data","Extensive data","matches per team or more","Handicap"],
+  de:["Wenige Daten","Teildaten","Umfangreiche Daten","Spiele pro Team oder mehr","Handicap"],
+  es:["Datos limitados","Datos parciales","Datos amplios","partidos por equipo como mínimo","Hándicap"],
+  pt:["Dados limitados","Dados parciais","Dados amplos","jogos por equipa no mínimo","Handicap"],
+  ar:["بيانات محدودة","بيانات جزئية","بيانات موسعة","مباريات على الأقل لكل فريق","هانديكاب"]
+};
+
 export default function MatchForecast({match, forecast, language, detail = false}) {
   const words = copy[language] || copy.en;
   const {side, probability, source, sample} = forecast;
   const home = <bdi>{match.home_team}</bdi>;
   const away = <bdi>{match.away_team}</bdi>;
   const line = new Intl.NumberFormat(language).format(forecast.point ?? 2.5);
-  const label = {
+  const terms = evidence[language] || evidence.en;
+  const points = {fr:["Plus de","Moins de","points"], en:["Over","Under","points"],
+    de:["Über","Unter","Punkte"],es:["Más de","Menos de","puntos"],
+    pt:["Mais de","Menos de","pontos"],ar:["أكثر من","أقل من","نقطة"]};
+  const units = points[language] || points.en;
+  const total = over => /^(basketball|americanfootball|baseball)_/.test(match.sport_key)
+    ? [units[over ? 0 : 1],line,units[2]].join(" ") : words[over ? 6 : 7].replace("{line}",line);
+  const base = {
     "12": words[17],
     "1X": <>{home} {words[1]}</>, X2: <>{away} {words[1]}</>,
     home: <>{words[3]} · {home}</>, away: <>{words[3]} · {away}</>, draw:words[2],
-    Yes:words[4], No:words[5], Over:words[6].replace("{line}",line), Under:words[7].replace("{line}",line)
+    Yes:words[4], No:words[5], Over:total(true), Under:total(false)
   }[side];
+  const label = forecast.market === "spreads"
+    ? <>{terms[4]} · {side === "home" ? home : away} <bdi>{forecast.point > 0 ? "+" : ""}{line}</bdi></>
+    : forecast.market === "team_totals" ? <>{forecast.team === "home" ? home : away} · {base}</> : base;
   const basis = words[{model:8,market:9,form:10,league:11,single:15}[source]];
   const percent = new Intl.NumberFormat(language, {style:"percent",maximumFractionDigits:2});
   return <section className={detail ? "" : "wp-pick-panel"} data-testid="match-forecast">
@@ -32,6 +51,10 @@ export default function MatchForecast({match, forecast, language, detail = false
     <p className="mt-2 text-xs leading-5 text-slate-600">
       {forecast.regulation && <>{words[16]} · </>}{basis}{sample > 1 && <> · {sample} {words[source === "market" ? 14 : 13]}</>} · {words[12]}
     </p>
+    {forecast.quality && <p className="mt-1 text-xs font-medium text-slate-600">
+      {terms[{limited:0,partial:1,rich:2}[forecast.quality]]}
+      {detail && forecast.team_games > 0 && <> · {forecast.team_games} {terms[3]}</>}
+    </p>}
     {detail && match.prediction.outlook && <div className="mt-4 border-t border-slate-400/20 pt-4">
       <MatchOutlook match={match} language={language} detail hideNote/>
     </div>}

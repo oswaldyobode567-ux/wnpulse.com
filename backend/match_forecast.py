@@ -28,33 +28,93 @@ def best_outcome(match, values, source, analysis=()):
     # Compare a fixed set of meaningful scenarios. Do not maximize over
     # arbitrary alternative handicaps, near-certain team totals or push lines.
     sides = ("home", "draw", "away") if len(values) == 3 else ("home", "away")
-    options = [(n, "h2h", side, None) for side, n in zip(sides, values)]
+    options = [(n, "h2h", side, None, None, False) for side, n in zip(sides, values)]
     if str(match.get("sport_key")).startswith("soccer_") and len(values) == 3:
         home, draw, away = values
-        options.extend([(home + draw, "double_chance", "1X", None), (away + draw, "double_chance", "X2", None)])
+        options.extend([(home + draw, "double_chance", "1X", None, None, False),
+                        (away + draw, "double_chance", "X2", None, None, False)])
+        teams = {match.get("home_team"): "home", match.get("away_team"): "away"}
         for row in analysis:
             key, side = row.get("market"), row.get("pick_raw")
             point, price = row.get("pick_point"), row.get("pick_odds")
-            # Alternative lines need independent price support to avoid
-            # crowding out the main markets with trivial high hit rates.
-            supported = (row.get("selection_available") and type(price) in (float, int)
-                         and 1.25 <= price < 1000)
+            supported = bool(row.get("selection_available") and not row.get("synthetic")
+                             and row.get("quote_status") != "stale" and not row.get("analysis_only")
+                             and type(price) in (float, int) and 1.25 <= price < 1000)
+            team = None
             if key == "totals" and side in ("Over", "Under"):
                 if point != 2.5 and not (supported and point in (1.5, 3.5)):
                     continue
+            elif key in ("team_totals", "spreads"):
+                if not supported or (row.get("evidence_team_games") or 0) < 6:
+                    continue
+                if key == "spreads":
+                    if side not in teams or point not in (-1.5, 1.5):
+                        continue  # +/-0.5 duplicates a win or double chance
+                    side = teams[side]
+                else:
+                    team = teams.get(row.get("team"))
+                    if not team or point not in (.5, 1.5, 2.5) or side not in ("Over", "Under"):
+                        continue
             elif not ((key == "btts" and side in ("Yes", "No")) or
-                      (supported and key == "double_chance" and side == "12")):
+                      (supported and key == "double_chance" and side in ("12","1X","X2"))):
                 continue
             n = row.get("estimated_win_probability")
             if type(n) in (float, int) and 0 < n < 100 and row.get("push_probability") == 0:
-                options.append((n, key, side, point))
-    n, key, side, point = max(options, key=lambda item: item[0])
+                options.append((n, key, side, point, team, supported))
+    elif str(match.get("sport_key")).startswith(("basketball_", "icehockey_", "americanfootball_", "baseball_")):
+        teams = {match.get("home_team"): "home", match.get("away_team"): "away"}
+        for row in analysis:
+            key, side = row.get("market"), row.get("pick_raw")
+            point, price = row.get("pick_point"), row.get("pick_odds")
+            n = row.get("estimated_win_probability")
+            if (row.get("probability_source") != "observed_score_scenarios_pilot"
+                    or row.get("synthetic") or row.get("quote_status") != "fresh"
+                    or not row.get("selection_available") or row.get("push_probability") != 0
+                    or (row.get("evidence_team_games") or 0) < 6
+                    or type(point) not in (int,float) or point % 1 != .5
+                    or type(price) not in (int,float) or not 1.25 <= price < 1000
+                    or type(n) not in (int,float) or not 0 < n < 100 or abs(100/price-n)>15):
+                continue
+            team = None
+            if key == "spreads" and side in teams:
+                side = teams[side]
+            elif key in ("team_totals","totals") and side in ("Over","Under") and point>0:
+                if key=="team_totals":
+                    team = teams.get(row.get("team"))
+                    if not team:
+                        continue
+            else:
+                continue
+            options.append((n, key, side, point, team, True))
+    # Prefer an actionable line within five percentage points of the top
+    # estimate. This is a ranking choice, never an adjustment to probability.
+    high = max(o[0] for o in options)
+    n, key, side, point, team, _ = max((o for o in options if o[0] >= high-5),
+                                        key=lambda o: (o[5], o[0]))
     if not 0 < n < 100:
         return None
     result = dict(market=key, side=side, probability=round(n, 2), source=source)
-    if key == "totals":
+    if point is not None:
         result["point"] = point
+    if team:
+        result["team"] = team
     return result
+
+
+def data_quality(forecast, model):
+    """Describe evidence volume independently of the predicted win rate."""
+    if forecast["source"] == "model":
+        rows = [r for r in model.get("analysis") or [] if r.get("market") == "h2h"]
+        counts = [r["evidence_team_games"] for r in rows if type(r.get("evidence_team_games")) is int]
+        n = min(counts, default=0)
+        if n:
+            forecast["team_games"] = n
+        if n >= 20 and all(r.get("evidence_level") == "rich" for r in rows):
+            return "rich"
+        return "partial" if n >= 6 else "limited"
+    if forecast["source"] == "market" and forecast.get("sample",0) >= 3:
+        return "partial"
+    return "limited"
 
 
 def consensus(match, now, *, allow_single=False):
@@ -186,6 +246,7 @@ def build(matches, predictions, outlook, finals, now):
             logging.getLogger("winpulse.stats").warning("Invalid forecast data for %s", key)
             continue
         if forecast:
+            forecast["quality"] = data_quality(forecast, pred.get("multi_market") or {})
             forecasts[key] = forecast
     return forecasts
 

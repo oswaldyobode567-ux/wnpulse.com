@@ -73,10 +73,14 @@ export function forecastFor(match) {
       match.is_live || match.completed || match.is_finished || match.archived ||
       !(Date.parse(match.commence_time) > Date.now())) return null;
   const f = p.forecast;
+  const halfLine = Number.isFinite(f?.point) && Math.abs(f.point % 1) === .5;
+  const otherSport = /^(basketball|icehockey|americanfootball|baseball)_/.test(match.sport_key);
   if (f && Number.isFinite(f.probability) && f.probability > 0 && f.probability < 100 &&
       ["model","market","form","league","single"].includes(f.source) &&
       ({h2h:["home","away","draw"], double_chance:["1X","X2","12"], btts:["Yes","No"],
-        totals:[1.5,2.5,3.5].includes(f.point) ? ["Over","Under"] : []})[f.market]?.includes(f.side)) return f;
+        spreads:(otherSport ? halfLine : [-1.5,1.5].includes(f.point)) ? ["home","away"] : [],
+        team_totals:["home","away"].includes(f.team) && (otherSport ? halfLine && f.point>0 : [.5,1.5,2.5].includes(f.point)) ? ["Over","Under"] : [],
+        totals:(otherSport ? halfLine && f.point>0 : [1.5,2.5,3.5].includes(f.point)) ? ["Over","Under"] : []})[f.market]?.includes(f.side)) return f;
   // Older cached sheets may contain only a complete model distribution.
   const values = sportingOutlook(match, "en")?.values;
   if (!values) return null;

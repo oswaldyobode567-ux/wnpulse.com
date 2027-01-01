@@ -62,3 +62,19 @@ test("pre-match forecasts survive cached views but never replace a protected or 
   assert.equal(forecastFor({...match,commence_time:"2020-01-01"}),null);
   assert.equal(forecastFor({...match,prediction:{forecast:{side:"home",market:"h2h",probability:111,source:"market"}}}),null);
 });
+
+test("forecasts require a known team and a supported half line",()=>{
+  const game = {commence_time:"2099-01-01T10:00:00Z",sport_key:"soccer_epl"};
+  const get = f=>forecastFor({...game,prediction:{forecast:{probability:75,source:"model",...f}}});
+  assert.equal(get({market:"team_totals",side:"Over",point:1.5,team:"away"}).side,"Over");
+  assert.equal(get({market:"team_totals",side:"Over",point:1.5}),null);
+  assert.equal(get({market:"spreads",side:"home",point:-1.5}).side,"home");
+  assert.equal(get({market:"spreads",side:"away",point:1.25}),null);
+});
+
+test("basketball forecasts keep exact full-match points",()=>{
+  const forecast={market:"team_totals",team:"away",side:"Under",point:107.5,probability:76,source:"model"};
+  const match={commence_time:"2099-01-01T10:00:00Z",sport_key:"basketball_nba",prediction:{forecast}};
+  assert.equal(forecastFor(match).point,107.5);
+  assert.equal(forecastFor({...match,sport_key:"soccer_epl"}),null);
+});
