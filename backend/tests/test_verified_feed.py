@@ -127,3 +127,28 @@ def test_personal_missing_verified_pick_does_not_use_consensus(monkeypatch):
     monkeypatch.setattr(engine,"analyze_match",no_fallback)
     data = engine.build_personalized_combos([m],{"period":"48h"},predictions=[])
     assert not data["principal"]["legs"]
+
+
+def test_three_way_checked_even_if_no_winner_qualifies(monkeypatch):
+    match,_ = fixture("soccer_efl_champ")
+    now = datetime.now(timezone.utc)
+    for book in match["bookmakers"]:
+        book["markets"][0]["outcomes"] = [dict(name="Alpha", price=2.6),
+            dict(name="Draw", price=3.1), dict(name="Beta",price=2.6)]
+    stats = {"real_data_used":True}
+    for side in ("home", "away"):
+        stats["history_"+side] = [dict(id=side+str(i),venue=side,goals_for=1,goals_against=1,
+            date=(now-timedelta(days=i+1)).isoformat()) for i in range(8)]
+    monkeypatch.setattr(engine, "lookup_real_stats", lambda *_:stats)
+    pred = engine.verified_predictions([match], {}, [])[0]
+    assert not pred["pick"]
+    assert pred["selection_check"] == {"compared":3,"blocker":"probability"}
+    assert pred["market_coverage"]["analyzed"] == ["h2h"]
+    for book in match["bookmakers"]:
+        book["markets"].append(dict(key="double_chance",outcomes=[
+            dict(name="1X", price=1.6),dict(name="X2",price=1.6),dict(name="12",price=1.6)]))
+    pred = engine.verified_predictions([match], {}, [])[0]
+    assert pred["market"] == "double_chance" and pred["num_books"] == 3
+    assert pred["confidence"] >= 65 and pred["official_track_eligible"]
+    match["bookmakers"][0]["last_update"] = (now-timedelta(minutes=91)).isoformat()
+    assert not engine.verified_predictions([match], {}, [])[0]["pick"]

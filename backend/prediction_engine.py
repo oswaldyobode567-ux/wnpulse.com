@@ -3097,7 +3097,16 @@ def _independent_football_markets(match, result, stats_map):
             markets.append(candidate)
     # Compute useful analysis even when a bookmaker does not quote that market.
     theoretical = []
-    lines = _football_scenario_lines(home, away, include_outcomes=limited)
+    # Compare all three outcomes even when the preliminary shortlist is empty.
+    # Include the exact half/integer lines we priced outside the default grid.
+    # The final comparison independently requires current, paired quotes.
+    lines = _football_scenario_lines(home, away, include_outcomes=True)
+    seen_lines = set(lines)
+    for candidate in markets:
+        contract = tuple(candidate.get(k) for k in ('market', 'pick_raw', 'pick_point', 'team'))
+        if contract not in seen_lines:
+            lines.append(contract)
+            seen_lines.add(contract)
     for key, raw, point, team in lines:
         mass = _score_market_mass(grid, key, raw, point, team, home, away)
         if not mass:
@@ -3593,6 +3602,12 @@ def verified_predictions(matches, real_stats_map, history):
                     recommendations=picks, official_track_eligible=bool(picks),
                     analysis_status="available" if picks else "unavailable",
                     unavailable_reason=None if picks else "insufficient_verified_evidence")
+        if trial and str(match.get("sport_key") or "").startswith("soccer_"):
+            pred["market_coverage"] = {
+                "received": trial["received"], "analyzed": trial["compared_markets"],
+                "quoted_lines": trial["quoted_lines"], "compared_lines": trial["compared_lines"],
+                "selected_market": picks[0]["market"] if picks else None,
+            }
         if not picks and not (pred.get("is_live") or pred.get("is_finished")):
             if not model or model.get("limited_sample") or (model.get("recent_evidence") or {}).get("cross_competition"):
                 pred["unavailable_reason"] = "insufficient_history"

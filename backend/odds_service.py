@@ -1302,13 +1302,27 @@ async def _force_fetch_and_cache(db) -> List[Dict]:
     semaphore = asyncio.Semaphore(concurrency)
     fetched_by_key: Dict[str, List[Dict]] = {}
 
+    # Cover the busiest matchdays in a single request per competition.
+    # Keep the existing monthly/category guard and cap the number of upgrades.
+    imminent = {}
+    anchor = datetime.now(timezone.utc)
+    for event in previous_matches:
+        league = str(event.get("sport_key") or "")
+        start = _result_dt(event.get("commence_time"))
+        if (league.startswith("soccer_") and league in ordered_keys and start
+                and anchor < start <= anchor + timedelta(hours=24)
+                and re.fullmatch(r"[a-f0-9]{32}", str(event.get("id")))):
+            imminent[league] = imminent.get(league, 0) + 1
+    expanded = set(sorted(imminent, key=lambda k: -imminent[k])[:4])
+
     async def _fetch_one(sk: str):
         async with semaphore:
             if ODDS_API_USAGE_STATE.get("quota_exhausted"):
                 fetched_by_key[sk] = []
                 return
             result = await _fetch_real_sport(
-                sk, markets=_get_markets_for_sport(sk), regions=_regions_for_sport(sk), db=db
+                sk, markets="h2h,totals,spreads" if sk in expanded else _get_markets_for_sport(sk),
+                regions=_regions_for_sport(sk), db=db
             )
             fetched_by_key[sk] = result if isinstance(result, list) else []
             # Espacement volontaire pour éviter les rafales 429.
@@ -2469,7 +2483,7 @@ def _supplement_jobs(candidates, offset, limit, now):
     return ordered
 
 
-async def _enrich_extra_football_markets(db, matches):
+async def _enrich_extra_football_markets(db, matches, *, repair=False):
     from quote_cache import pack_quotes, unpack_quotes
     now = datetime.now(timezone.utc)
     enabled = os.environ.get('WNPULSE_EXTRA_MARKETS_ENABLED', 'true').lower() not in ('false', '0', 'no')
@@ -2530,32 +2544,54 @@ async def _enrich_extra_football_markets(db, matches):
         return result
     cursor = await db.scores_cache.find_one({'_id':'extra_odds_cursor'}) or {}
     offset = max(0,int(cursor.get('offset') or 0))
-    jobs = _supplement_jobs(candidates,offset,limit,now)
-    await db.scores_cache.update_one({'_id':'extra_odds_cursor'}, {'$set':{'offset':offset+len(jobs)}}, upsert=True)
+    if repair:
+        # One missing fixture per background run, outside the multisport cursor.
+        # Try unvisited events before refreshing any previous supplement.
+        jobs = sorted(candidates, key=lambda pair: (
+            (pair[1].get("multi_market_quote_status") or {}).get("updated_at") or "",
+            pair[1]["commence_time"], pair[0]))[:1]
+    else:
+        jobs = _supplement_jobs(candidates,offset,limit,now)
+        await db.scores_cache.update_one({'_id':'extra_odds_cursor'}, {'$set':{'offset':offset+len(jobs)}}, upsert=True)
     async with httpx.AsyncClient(timeout=10.) as client:
         for index, match in jobs:
             event_id, sport = match['id'], match['sport_key']
             base = f'{ODDS_API_BASE}/sports/{sport}/events/{event_id}'
+            regions = _regions_for_sport(sport)
+            if repair:
+                regions = regions.split(",")[0]
             try:
                 listing = await _budgeted_primary_get(db, client, base+'/markets',
-                    params={'apiKey':ODDS_API_KEY, 'regions':_regions_for_sport(sport)}, category='odds')
+                    params={'apiKey':ODDS_API_KEY, 'regions':regions}, category='odds')
                 listing.raise_for_status()
                 payload = listing.json()
                 available = {m.get('key') for b in payload.get('bookmakers', []) for m in b.get('markets', [])}
                 allowed=_EXTRA_FOOTBALL_MARKETS if sport.startswith('soccer_') else _EXTRA_TEAM_MARKETS
                 requested = sorted(available & allowed)
+                if repair:
+                    # At most three extra markets in one region. No price
+                    # request when the listing lacks three distinct books.
+                    options = ("double_chance","alternate_spreads","alternate_totals",
+                               "alternate_team_totals","team_totals","draw_no_bet","btts")
+                    def suppliers(key):
+                        return {_normalize_bookmaker_key(book["key"]) for book in payload.get("bookmakers", [])
+                                if book.get("key") and any(m.get("key")==key for m in book.get("markets", []))}
+                    requested = [key for key in options if key in available and len(suppliers(key)) >= 3][:3]
                 if not requested:
                     result[index]['multi_market_quote_status'] = {'status':'not_available_at_provider', 'updated_at':now.isoformat()}
                     await db.scores_cache.update_one({'_id':'extra_odds:'+event_id}, {'$set':{'retry_at':(now+timedelta(hours=4)).isoformat(),'collector_version':_EXTRA_MARKET_COLLECTION_VERSION}}, upsert=True)
                     continue
                 response = await _budgeted_primary_get(db, client, base+'/odds', params={
-                    'apiKey':ODDS_API_KEY, 'regions':_regions_for_sport(sport),
+                    'apiKey':ODDS_API_KEY, 'regions':regions,
                     'markets':','.join(requested), 'oddsFormat':'decimal', 'dateFormat':'iso'}, category='odds')
                 response.raise_for_status()
                 data = response.json()
                 # Check identity before merging any prices from an event response.
                 if not isinstance(data, dict) or data.get('id') != event_id or data.get('home_team') != match.get('home_team') or data.get('away_team') != match.get('away_team'):
                     raise ValueError('event_identity_mismatch')
+                if repair and (data.get("sport_key") != sport or
+                        _result_dt(data.get("commence_time")) != _result_dt(match.get("commence_time"))):
+                    raise ValueError("fixture_changed")
                 result[index] = _merge_market_quotes(result[index], data)
                 result[index]['multi_market_quote_status'] = {'status':'refreshed', 'updated_at':now.isoformat(), 'requested_markets':requested}
                 await db.scores_cache.update_one({'_id':'extra_odds:'+event_id}, {'$set':{
@@ -2652,7 +2688,7 @@ def _next_day_quote_priority(matches, jobs, checked, now):
     all its matches. A recent attempt must not crowd out the other leagues.
     """
     eligible = set(jobs)
-    gaps = {}
+    gaps, earliest = {}, {}
     for match in matches:
         key = str(match.get("sport_key") or "")
         if (key not in eligible or not key.startswith("soccer_")
@@ -2664,30 +2700,45 @@ def _next_day_quote_priority(matches, jobs, checked, now):
         if (not start or not now + timedelta(minutes=5) <= start <= now + timedelta(hours=36)
                 or (previous and now - previous < timedelta(minutes=60))):
             continue
-        # A fresh quote on one outcome must not refresh the whole market.
-        fresh = set()
+        # Three 1X2 prices alone leave most balanced matches unselectable.
+        # Count independent books per identical, complete totals/handicap line.
+        lines = {}
+        home, away = match.get("home_team"), match.get("away_team")
         for book in match.get("bookmakers") or []:
+            operator = str(book.get("key") or "").strip().lower()
+            if not operator:
+                continue
             for market in book.get("markets") or []:
-                if market.get("key") not in {"h2h", "totals", "spreads"}:
+                kind = market.get("key")
+                if kind not in ("totals", "spreads"):
                     continue
-                recent = 0
+                sides = {}
                 for outcome in market.get("outcomes") or []:
                     stamp = _result_dt(outcome.get("_quote_updated_at", market.get("last_update") or book.get("last_update")))
-                    if stamp and 0 <= (now - stamp).total_seconds() < 3600:
-                        recent += 1
-                if recent >= (3 if market["key"] == "h2h" else 2) and book.get("key"):
-                    fresh.add(book["key"])
-                    break
-            if len(fresh) >= 3:
-                break
-        if len(fresh) < 3:
+                    if not stamp or not 0 <= (now-stamp).total_seconds() < 3600:
+                        continue
+                    try:
+                        point, price = float(outcome.get("point")), float(outcome.get("price"))
+                    except (ValueError, TypeError):
+                        continue
+                    if not (-100 < point < 100 and point % .5 == 0 and 1 < price < float("inf")):
+                        continue
+                    name = outcome.get("name")
+                    if kind == "spreads" and name == away:
+                        point = -point
+                    sides.setdefault(point, set()).add(name)
+                for point, names in sides.items():
+                    if names == ({"Over","Under"} if kind == "totals" else {home,away}):
+                        lines.setdefault((kind, point), set()).add(operator)
+        if not any(len(books) >= 3 for books in lines.values()):
             gaps[key] = gaps.get(key, 0) + 1
-    # Prefer the major leagues when several competitions need their first
-    # refresh. The age and cooldown still rotate through all eligible leagues.
-    priority = ("soccer_epl", "soccer_uefa_champs_league", "soccer_spain_la_liga",
-                "soccer_italy_serie_a", "soccer_germany_bundesliga", "soccer_france_ligue_one")
-    return min(gaps, key=lambda key: (priority.index(key) if key in priority else len(priority),
-                                      checked.get(key) or "", -gaps[key], key), default=None)
+            earliest[key] = min(earliest.get(key, start), start)
+    # Within each kickoff window favour unvisited leagues, then the most
+    # affected fixtures. The other request still rotates across all sports.
+    def priority(key):
+        hours = (earliest[key] - now).total_seconds()/3600
+        return (hours > 3, hours > 18, checked.get(key) or "", -gaps[key], earliest[key], key)
+    return min(gaps, key=priority, default=None)
 
 
 async def refresh_montante_quote_window(db):
@@ -2719,11 +2770,11 @@ async def refresh_montante_quote_window(db):
     incoming = {}; errors = 0
     async with httpx.AsyncClient(timeout=10.) as client:
         for key in jobs[:2]:
-            checked[key] = now.isoformat()
             try:
                 response = await _budgeted_primary_get(db,client,f"{ODDS_API_BASE}/sports/{key}/odds",category="odds",
                     params={"apiKey":ODDS_API_KEY,"regions":"eu","markets":"h2h,totals,spreads" if key == priority else "h2h,totals",
                             "oddsFormat":"decimal","dateFormat":"iso"})
+                checked[key] = now.isoformat()
                 response.raise_for_status();rows=response.json()
                 if not isinstance(rows,list):raise ValueError("invalid_odds_list")
                 incoming.update({str(row["id"]):row for row in rows if isinstance(row,dict) and row.get("id")})
@@ -2757,7 +2808,7 @@ async def refresh_montante_quote_window(db):
         "updated_events":updated if written and written.modified_count else 0,"events_preserved":len(matches),"errors":errors,
         "cache_conflict":bool(written is not None and not written.matched_count)}
     if priority:
-        logger.info("Next-day quotes league=%s received=%d written=%d errors=%d", priority,
+        logger.info("Football quotes league=%s received=%d written=%d errors=%d", priority,
                     sum(row.get("sport_key") == priority for row in incoming.values()), report["updated_events"], errors)
     await db.scores_cache.update_one({"_id":"montante_quote_rotation"},{"$set":report},upsert=True)
     return report

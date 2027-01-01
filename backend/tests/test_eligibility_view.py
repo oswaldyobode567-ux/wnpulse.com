@@ -94,7 +94,7 @@ class QuoteWindow(unittest.IsolatedAsyncioTestCase):
     'httpx':SimpleNamespace(AsyncClient=Client),'_result_dt':lambda v:datetime.fromisoformat(v) if v else None,
     '_budgeted_primary_get':get,'ODDS_API_BASE':'https://provider.test','ODDS_API_KEY':'test-only',
     '_EXTRA_MARKET_CANONICAL':{},'PrimaryBudgetError':type('PrimaryBudgetError',(Exception,),{})}
-  load('odds_service.py',{'refresh_montante_quote_window','_merge_market_quotes'},ns)
+  load('odds_service.py',{'refresh_montante_quote_window','_merge_market_quotes','_next_day_quote_priority'},ns)
   report=await ns['refresh_montante_quote_window'](db)
   self.assertEqual(len(calls),2);self.assertEqual(report['updated_events'],2)
   self.assertEqual(len(db.odds_cache.value['data']),3)

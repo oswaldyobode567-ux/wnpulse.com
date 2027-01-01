@@ -390,6 +390,7 @@ def multisport_trial(match, prediction, now):
             "blocker":blocker,
             "commence_time":kickoff.isoformat(), "received":sorted(received),
             "unsupported":sorted(received-allowed), "quoted_lines":len(prices),
+            "compared_markets":sorted({key[0] for key in checked}),
             "compared_lines":len(checked), "conflicting_lines":len(conflict),
             "ranked":ordered, "selection":ordered[0] if ordered else None,
             "evaluation_only":True}

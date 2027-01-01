@@ -13103,7 +13103,7 @@ async def _scheduled_montante_quote_refresh():
         try:
             report = await asyncio.wait_for(refresh_montante_quote_window(db), timeout=75)
             if report["updated_events"]:
-                _ensure_prediction_snapshot_task()
+                await _invalidate_prediction_cache()
                 _queue_montante_results()
             return report
         except asyncio.TimeoutError:
@@ -18380,13 +18380,17 @@ async def _scheduled_football_context():
 
 
 async def _scheduled_football_quotes():
-    from football_quotes import recover_football_quotes
+    from football_quotes import recover_football_quotes, recover_selection_markets
 
     async def run():
         recovered = await recover_football_quotes(db)
         if recovered:
             await _invalidate_prediction_cache()
             await _save_predictions_to_history(recovered)
+        count = await recover_selection_markets(db, _prediction_cache.get("predictions") or [])
+        if count:
+            logging.getLogger("uvicorn.error").info("Football supplemental markets refreshed for %d events", count)
+            await _invalidate_prediction_cache()
     return await _run_with_scheduler_lease("football_quotes", run, lease_seconds=600)
 
 
@@ -18572,7 +18576,7 @@ async def startup_event():
                           next_run_time=datetime.now(timezone.utc) + timedelta(seconds=50),
                           replace_existing=True, coalesce=True, max_instances=1, misfire_grace_time=120)
         scheduler.add_job(_scheduled_football_quotes, "interval", minutes=30, id="football_quotes",
-                          next_run_time=datetime.now(timezone.utc) + timedelta(seconds=25),
+                          next_run_time=datetime.now(timezone.utc) + timedelta(seconds=75),
                           replace_existing=True, coalesce=True, max_instances=1)
         scheduler.add_job(_scheduled_apisports_refresh, "interval", minutes=30, id="apisports_refresh", replace_existing=True, coalesce=True, max_instances=1)
         scheduler.add_job(_scheduled_football_stats_refresh, "interval", minutes=30,

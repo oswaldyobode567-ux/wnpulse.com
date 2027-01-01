@@ -81,8 +81,13 @@ class QuoteRefresh(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(choose([dict(event, is_live=True)], ["soccer_epl"], {}, now))
         event["bookmakers"] = [dict(key=str(i), last_update=now.isoformat(),
             markets=[dict(key="h2h", outcomes=[{}, {}, {}])]) for i in range(3)]
+        # Fresh 1X2 alone does not provide any totals or handicaps.
+        self.assertEqual(choose([event], ["soccer_epl"], {}, now), "soccer_epl")
+        for book in event["bookmakers"]:
+            book["markets"].append(dict(key="totals",outcomes=[
+                dict(name="Under", point=2.5, price=1.8), dict(name="Over", point=2.5, price=2)]))
         self.assertIsNone(choose([event], ["soccer_epl"], {}, now))
-        event["bookmakers"][0]["markets"][0]["outcomes"][0]["_quote_updated_at"] = None
+        event["bookmakers"][0]["markets"][1]["outcomes"][0]["_quote_updated_at"] = None
         self.assertEqual(choose([event], ["soccer_epl"], {}, now), "soccer_epl")
 
     async def test_updates_quotes_without_rewriting_catalogue_or_progress(self):

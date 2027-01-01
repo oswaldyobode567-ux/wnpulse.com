@@ -101,3 +101,47 @@ def test_recovery_keeps_complete_totals_and_rejects_mismatches():
     book, = quotes._sports_quotes(dict(commence_time=start), 14, [event], now)
     assert [o["point"] for o in book["markets"][0]["outcomes"]] == [1.5,1.5,3.5,3.5]
     assert book["markets"][0]["last_update"] == now.isoformat()
+
+
+class SupplementRecovery(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.db = AsyncMongoMockClient().test
+        now = datetime.now(timezone.utc)
+        self.match = dict(id="a"*32, sport_key="soccer_efl_champ", home_team="A", away_team="B",
+                          commence_time=(now+timedelta(hours=3)).isoformat(), bookmakers=[])
+        self.pred = dict(self.match, match_id=self.match["id"], unavailable_reason="no_eligible_selection")
+        await self.db.odds_cache.insert_one({"_id":"all_matches","data":[self.match],"updated_at":"original"})
+        self.enterContext(patch.object(odds, "ODDS_API_KEY", "test"))
+        self.get = self.enterContext(patch.object(odds, "_budgeted_primary_get", AsyncMock()))
+        self.books = [dict(key=str(i),last_update=now.isoformat(),markets=[dict(key="double_chance",
+            outcomes=[dict(name=code,price=1.5) for code in ("1X","X2","12")])]) for i in range(3)]
+
+    def reply(self, **changes):
+        return quotes.httpx.Response(200, request=quotes.httpx.Request("GET","https://invalid.test"),
+            json={**self.match, "bookmakers":self.books, **changes})
+
+    async def test_one_extra_fixture_then_cache_reuse(self):
+        self.get.return_value = self.reply()
+        self.assertEqual(await quotes.recover_selection_markets(self.db,[self.pred]),1)
+        self.assertEqual(self.get.await_count,2)
+        self.assertEqual(self.get.await_args.kwargs["params"]["markets"],"double_chance")
+        self.assertEqual(self.get.await_args.kwargs["category"],"odds")
+        self.assertEqual(await quotes.recover_selection_markets(self.db,[self.pred]),0)
+        self.assertEqual(self.get.await_count,2)
+        cached = await self.db.odds_cache.find_one({})
+        self.assertEqual(cached["updated_at"],"original")
+        self.assertEqual(len(cached["data"][0]["bookmakers"]),3)
+
+    async def test_no_attempt_for_frozen_or_unmodelled_and_no_mismatched_event(self):
+        for changes in (dict(is_primary_official=True),dict(pick="A"),dict(is_live=True),
+                        dict(unavailable_reason="insufficient_history")):
+            self.assertEqual(await quotes.recover_selection_markets(self.db,[dict(self.pred,**changes)]),0)
+        self.get.assert_not_awaited()
+        self.get.side_effect = [self.reply(),self.reply(away_team="C")]
+        self.assertEqual(await quotes.recover_selection_markets(self.db,[self.pred]),0)
+        self.assertEqual((await self.db.odds_cache.find_one({}))["data"],[self.match])
+
+    async def test_too_few_suppliers_avoids_purchase(self):
+        self.get.return_value = self.reply(bookmakers=self.books[:2])
+        self.assertEqual(await quotes.recover_selection_markets(self.db,[self.pred]),0)
+        self.get.assert_awaited_once()

@@ -176,3 +176,45 @@ async def recover_football_quotes(db):
         return []
     log.warning("Football quotes restored for %s", [m["id"] for m in recovered])
     return recovered
+
+
+async def recover_selection_markets(db, predictions):
+    """Retry a near-term football abstention using the shared odds budget and cooldown."""
+    now = datetime.now(timezone.utc)
+    pending = {p["match_id"]: p for p in predictions
+               if str(p.get("sport_key") or "").startswith("soccer_")
+               and re.fullmatch(r"[a-f0-9]{32}", str(p.get("match_id") or ""))
+               and not p.get("pick") and not p.get("is_primary_official")
+               and p.get("unavailable_reason") in {"no_eligible_selection", "awaiting_quotes"}
+               and not p.get("is_live") and not p.get("is_finished")
+               and (start := odds._result_dt(p.get("commence_time")))
+               and now + timedelta(minutes=5) < start <= now + timedelta(hours=18)}
+    if not pending:
+        return 0
+    cache = await db.odds_cache.find_one({"_id": "all_matches"},
+        {"data": 1, "updated_at": 1, "montante_quotes_updated_at": 1}) or {}
+    candidates = []
+    for index, match in enumerate(cache.get("data") or []):
+        pred = pending.get(match.get("id"))
+        if (pred and not any(match.get(k) for k in ("completed", "is_live", "is_finished", "schedule_only"))
+                and all(match.get(k) == pred.get(k) for k in ("home_team","away_team","sport_key","commence_time"))):
+            candidates.append((index, match))
+    if not candidates:
+        return 0
+    updated = await odds._enrich_extra_football_markets(db, [m for _, m in candidates], repair=True)
+    changes = {}
+    for (index, match), enriched in zip(candidates, updated):
+        if (enriched.get("id") != match.get("id") or not enriched.get("bookmakers")
+                or enriched["bookmakers"] == match.get("bookmakers")
+                or odds._result_dt(match["commence_time"]) <= datetime.now(timezone.utc)):
+            continue
+        odds._annotate_bookmakers([enriched])
+        changes[f"data.{index}.bookmakers"] = enriched["bookmakers"]
+        changes[f"data.{index}.multi_market_quote_status"] = enriched["multi_market_quote_status"]
+    if not changes:
+        return 0
+    count = len(changes) // 2
+    changes["montante_quotes_updated_at"] = datetime.now(timezone.utc).isoformat()
+    result = await db.odds_cache.update_one({"_id": "all_matches", "updated_at": cache.get("updated_at"),
+        "montante_quotes_updated_at": cache.get("montante_quotes_updated_at")}, {"$set": changes})
+    return count if result.modified_count else 0
