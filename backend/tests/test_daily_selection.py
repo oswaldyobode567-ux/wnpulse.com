@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, patch
 from types import SimpleNamespace
 import pytest
 import daily_selection as daily
+import daily_review as second
 import match_forecast as mf
 import projection_review as review
 
@@ -126,8 +127,14 @@ async def test_worker_freezes_one_daily_record_and_admin_rechecks_price():
     db.football_context.find.return_value.to_list=AsyncMock(return_value=[])
     db.daily_selections.update_one=AsyncMock()
     db.projection_history.find.return_value.sort.return_value.limit.return_value.to_list=AsyncMock(return_value=[])
-    snap=dict(matches=matches,combo_inputs=inputs,timestamp=1)
-    with patch.object(server,'db',db), patch.object(server,'_daily_check',{}), \
+    db.daily_opening_lines.find.return_value.to_list=AsyncMock(return_value=[])
+    db.real_stats_cache.find.return_value.to_list=AsyncMock(return_value=[])
+    db.daily_opening_lines.bulk_write=AsyncMock()
+    db.projection_history.bulk_write=AsyncMock()
+    stats,observed=history()
+    snap=dict(matches=matches,combo_inputs=inputs,timestamp=1,real_stats_map=stats,daily_observations=observed)
+    with patch.object(server,'_daily_history',server.PublicReads()), patch.object(server,'_daily_prices',MagicMock()), \
+         patch.object(server,'_projection_archive',MagicMock()), patch.object(server,'db',db), patch.object(server,'_daily_check',{}), \
          patch.object(server,'_prediction_cache',snap), patch.object(server,'datetime') as clock, \
          patch.object(server,'_require_admin',AsyncMock()),patch.object(server,'_projection_reports',server.PublicReads()):
         clock.now.return_value=NOW
@@ -141,6 +148,113 @@ async def test_worker_freezes_one_daily_record_and_admin_rechecks_price():
         db.daily_selections.find.return_value.sort.return_value.to_list=AsyncMock(return_value=[ticket])
         data=await server.admin_daily_selections(Response(),{})
         assert data["tickets"][0]["active"]
+        assert data["tickets"][0]["simulation"]["draws"]==5000
+        assert data["reviews"][0]["decision"]=="accepted"
         matches[0]["bookmakers"][0]["markets"][0]["outcomes"][0]["price"]=1.24
         data=await server.admin_daily_selections(Response(),{})
         assert not data["tickets"][0]["active"]
+
+
+def history():
+    dates=[(NOW-timedelta(days=5+i*4)).isoformat() for i in range(10)]
+    stats={}
+    observed=[]
+    for side in ("home","away"):
+        stats["history_"+side]=[dict(id=side+str(i),date=d,venue=side,
+            goals_for=3 if (side=="home")!=(i==6) else 0,goals_against=0 if (side=="home")!=(i==6) else 3) for i,d in enumerate(dates)]
+        for i,d in enumerate(dates):
+            observed.append(dict(_id=side+str(i),date=d,first_observed_at=d,sport="basketball",sport_key="basketball_nba",
+                score_home=100 if i!=6 else 80,score_away=90,home_key="h1" if side=="home" else "other",
+                away_key="a1" if side=="away" else "other"))
+    return {"h0|a0":stats},observed
+
+
+def test_replay_is_independent_and_rejects_bad_history():
+    matches,inputs=games()
+    pool,_=daily.shortlist(matches,inputs,{},NOW)
+    leg=pool["A"][0]
+    stats,obs=history()
+    history_doc=stats["h0|a0"]
+    gameset=second.team_form(matches[0],history_doc,obs,NOW)
+    result=second.replay(leg,gameset)
+    assert result["sample"]==20 and result["hits"]==18
+    assert second.replay(dict(leg,forecast={"probability":40}),gameset)==result
+    gameset["away"]=gameset["away"][:5]
+    assert second.replay(leg,gameset)["sample"]==15
+    assert not second.team_form(matches[0],dict(history_doc,history_cross_competition=True),obs,NOW)
+    assert not second.team_form(matches[0],dict(history_doc,history_home=history_doc["history_home"][:5]),obs,NOW)
+    for r in obs:
+        r["first_observed_at"]=(NOW+timedelta(days=1)).isoformat()
+    assert not second.team_form(matches[1],{},obs,NOW)
+
+
+def test_disagreement_drift_and_missing_history_exclude_selections():
+    matches,inputs=games()
+    pool,_=daily.shortlist(matches,inputs,{},NOW)
+    stats,obs=history()
+    key=second.identity(pool["A"][0])
+    filtered,details,first,records=second.check_pool(pool,matches,{},NOW,stats,obs,{}, {},[])
+    assert len(filtered["A"])==2 and len(records)==2
+    assert first[key]["prices"]["A"]==1.42
+    first[key]["prices"]={"A":1.20,"B":1.20}
+    filtered,details,_,_=second.check_pool(pool,matches,{},NOW,stats,obs,{},first,[])
+    assert len(filtered["A"])==1 and details[0]["decision"]=="movement"
+    for r in stats["h0|a0"]["history_home"]:
+        r.update(goals_for=0,goals_against=3)
+    filtered,details,_,_=second.check_pool(pool,matches,{},NOW,stats,[],{}, {},[])
+    assert not filtered and [d["decision"] for d in details]==["disagreement","history"]
+
+
+def test_bias_excludes_future_and_different_markets():
+    leg=dict(sport_key="soccer_epl",forecast=dict(market="h2h",probability=85,source="model"))
+    row=dict(leg,result="lost",resolved_at=(NOW-timedelta(hours=2)).isoformat())
+    ledger=[row]*29+[dict(row,resolved_at=(NOW+timedelta(hours=1)).isoformat()),dict(row,sport_key="basketball_nba")]
+    assert second.prior_errors(ledger,NOW)[second.error_key(leg)]==(29,0)
+    assert second.prior_errors(ledger+[row],NOW)[second.error_key(leg)]==(30,42.5)
+    assert second.market_shift({"a":1.2,"b":1.4},{"c":1.2,"b":1.6}) is None
+
+
+def test_ticket_uncertainty_and_replay_are_reproducible():
+    matches, inputs=games()
+    pool,_=daily.shortlist(matches,inputs,{},NOW)
+    stats,obs=history()
+    passed,*_=second.check_pool(pool,matches,{},NOW,stats,obs,{}, {},[])
+    a=second.simulate(passed["A"])
+    assert a==second.simulate(passed["A"]) and a["primary"]==64 and a["shared"]==0
+    assert a["lower_bound"]==60 and 0<a["p10"]<=a["p90"]<=64
+    assert second.dependence([passed["A"][0],passed["B"][0]])==1
+
+
+def test_rejected_selections_also_have_comparable_scores():
+    row=dict(decision="disagreement",result="lost",forecast=dict(probability=80),estimate=65,second=50)
+    group=second.compare([row,dict(row,result="pending")])[1]
+    assert group["resolved"]==group["pending"]==1
+    assert (group["primary"],group["secondary"],group["combined"])==(.64,.25,.4225)
+
+
+def test_review_context_includes_rest_venue_and_real_standings():
+    m,_=games()
+    stats,obs=history()
+    rows=second.team_form(m[0],stats["h0|a0"],obs,NOW)
+    table=dict(competition=second.COMPETITION_MAP["soccer_epl"],standings=dict(
+        at=(NOW-timedelta(hours=3)).isoformat(),home=dict(position=12),away=dict(position=1)))
+    profile=second.context(m[0],rows,table,{},NOW)
+    assert profile["home"]["position"]==12 and profile["away"]["last_away"]==3
+    assert profile["away"]["rest_hours"]==123
+    table["standings"]["at"]=(NOW+timedelta(days=1)).isoformat()
+    assert "position" not in second.context(m[0],rows,table,{},NOW)["home"]
+    profile["home"]["rest_hours"]=50
+    assert second.risk_flags(dict(forecast={"side":"home"}),dict(context=profile))==["rest","table"]
+
+
+def test_simulation_downside_participates_in_selection():
+    matches,inputs=games(3)
+    pool,_=daily.shortlist(matches,inputs,{},NOW)
+    for legs in pool.values():
+        for l in legs:
+            l["review"]={"estimate":80,"flags":[]}
+    def stress(legs):
+        return {"p10":25 if any(l["match_id"]=="2" for l in legs) else 70}
+    with patch.object(second,"simulate",side_effect=stress):
+        chosen,_=daily.choose(pool,{},reviewed=True)
+    assert {l["match_id"] for l in chosen["2-3"]["legs"]}=={"0","1"}

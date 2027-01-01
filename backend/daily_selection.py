@@ -8,6 +8,7 @@ from statistics import median
 from football_context import signature
 from match_forecast import timestamp, upcoming
 from projection_review import FIELDS
+import daily_review
 
 ZONE = timezone(timedelta(hours=1))
 MAX_AGE = timedelta(hours=3)
@@ -145,11 +146,17 @@ def shortlist(matches, inputs, docs, now):
 
 def select(matches, inputs, docs, now):
     by_book, stats = shortlist(matches,inputs,docs,now)
-    best = {}
+    return choose(by_book,stats,reviewed=False)
+
+
+def choose(by_book,stats,*,reviewed):
+    def probability(leg):
+        return leg["review"]["estimate"] if reviewed else leg["forecast"]["probability"]
+    finalists = defaultdict(dict)
     for book, pool in by_book.items():
         # Bound work per operator while retaining multiple price points per fixture.
         unique = {}
-        for leg in sorted(pool,key=lambda l:(-l["forecast"]["probability"],-l["books"],l["match_id"])):
+        for leg in sorted(pool,key=lambda l:(-probability(l),-l["books"],l["match_id"])):
             unique.setdefault((leg["match_id"],round(leg["odds"],1)),leg)
         legs = list(unique.values())[:48]
         for size in (2,3,4):
@@ -161,15 +168,36 @@ def select(matches, inputs, docs, now):
                     continue
                 if len({l[k].strip().casefold() for l in group for k in ("home_team","away_team")}) != size*2:
                     continue
-                joint = prod(l["forecast"]["probability"]/100 for l in group)
+                joint = prod(probability(l)/100 for l in group)
                 if joint < MIN_JOINT:
                     continue
                 band = "2-3" if odds <= 3 else "3-4"
-                rank = (joint, sum(l["squad"]=="confirmed" for l in group), min(l["books"] for l in group),
+                exposure = daily_review.dependence(group) if reviewed else 0
+                warnings = sum(len(l["review"]["flags"]) for l in group) if reviewed else 0
+                # Ranking penalties only, never present them as calibrated probabilities.
+                rank = (joint - .02*exposure - .01*warnings, joint, sum(l["squad"]=="confirmed" for l in group), min(l["books"] for l in group),
                         len({l["sport_key"].split("_")[0] for l in group}), odds)
-                if band not in best or rank > best[band][0]:
-                    best[band] = (rank, dict(band=band, operator=group[0]["operator"], book=book,
-                        legs=list(group), odds=round(odds,4), probability=round(100*joint,2),
-                        valid_until=min(min(timestamp(l["commence_time"]),timestamp(l["quoted_at"])+MAX_AGE)
-                                        for l in group).isoformat()))
-    return {k:v[1] for k,v in best.items()},stats
+                shortlist = finalists[band]
+                signature_key = tuple(sorted((l["match_id"],str(l["contract"])) for l in group))
+                if signature_key in shortlist and rank <= shortlist[signature_key][0]:
+                    continue
+                if len(shortlist)>=5 and signature_key not in shortlist:
+                    weakest = min(shortlist, key=lambda k:shortlist[k][0])
+                    if rank <= shortlist[weakest][0]:
+                        continue
+                    del shortlist[weakest]
+                shortlist[signature_key] = (rank, dict(band=band, operator=group[0]["operator"], book=book,
+                    legs=list(group), odds=round(odds,4), probability=round(100*joint,2),
+                    valid_until=min(min(timestamp(l["commence_time"]),timestamp(l["quoted_at"])+MAX_AGE)
+                                    for l in group).isoformat()))
+    def robust(candidate):
+        rank,ticket=candidate
+        if not reviewed:
+            return rank
+        ticket["review_version"]=daily_review.VERSION
+        ticket["simulation"]=daily_review.simulate(ticket["legs"])
+        # Penalize sensitivity to sampling uncertainty, keeping the displayed
+        # estimate and the ranking objective separate.
+        downside=max(0,rank[1]-ticket["simulation"]["p10"]/100)
+        return (rank[0]-.5*downside, *rank[1:])
+    return {band:max(group.values(),key=robust)[1] for band,group in finalists.items()},stats

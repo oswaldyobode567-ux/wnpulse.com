@@ -10,6 +10,7 @@ from shadow_archive import ShadowArchive
 import match_forecast
 import projection_review
 import daily_selection
+import daily_review
 import copy
 import logging
 import time
@@ -9884,6 +9885,7 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
             "predictions": predictions,
             "combo_inputs": combo_inputs,
             "forecasts": forecasts,
+            "daily_observations": history,
             "real_stats_map": real_stats_map,
             "calibration": calibration,
             "source_cache_updated_at": source_cache_updated_at,
@@ -13524,6 +13526,42 @@ async def _quality_today_data():
 _daily_lock = asyncio.Lock()
 _daily_check = {}
 _projection_reports = PublicReads(capacity=2, concurrency=1)
+_daily_history = PublicReads(capacity=2, concurrency=1)
+_daily_prices = ShadowArchive()
+
+
+async def _daily_feedback(now):
+    async def read():
+        return await db.projection_history.find(
+            {"version":projection_review.VERSION,"result":{"$in":["won","lost"]},"forecast.source":"model",
+             "resolved_at":{"$gte":(now-timedelta(days=90)).isoformat(),"$lt":now.isoformat()}},
+            {"forecast":1,"result":1,"sport_key":1,"resolved_at":1,"_id":0}).sort("resolved_at",-1).limit(15000).to_list(length=15000)
+    return await _daily_history.get("feedback",900,read,stale_seconds=600)
+
+
+async def _review_daily_pool(pool, stats, snapshot, docs, now):
+    legs={daily_review.identity(l):l for legs in pool.values() for l in legs}
+    stats["initial"]=stats["eligible"]
+    if not legs:
+        stats["reviewed_lines"]=0
+        return {},stats,[],set()
+    pairs={(_optional_stats_service._normalize_name(l["home_team"])+"|"+
+            _optional_stats_service._normalize_name(l["away_team"])):l["match_id"] for l in legs.values()
+            if l["sport_key"].startswith("soccer_")}
+    openings, tables, closed = await asyncio.gather(
+        db.daily_opening_lines.find({"_id":{"$in":list(legs)}}).to_list(length=len(legs)),
+        db.real_stats_cache.find({"_id":{"$in":list(pairs)}},{"competition":1,"standings":1}).to_list(length=max(1,len(pairs))),
+        _daily_feedback(now))
+    passed, details, first, records = await _run_analysis(daily_review.check_pool,pool,snapshot["matches"],
+        docs,now,snapshot.get("real_stats_map",{}),snapshot.get("daily_observations",[]),
+        {pairs[d["_id"]]:d for d in tables}, {d["_id"]:d for d in openings},closed)
+    _daily_prices.submit(db.daily_opening_lines,first)
+    _projection_archive.submit(db.projection_history,records)
+    accepted={daily_review.identity(l) for lines in passed.values() for l in lines}
+    stats.update(eligible=len({l["match_id"] for lines in passed.values() for l in lines}),
+                 reviewed_lines=len(details), approved_lines=len(accepted))
+    tickets,stats=await _run_analysis(daily_selection.choose,passed,stats,reviewed=True)
+    return tickets,stats,details,accepted
 
 
 async def _check_daily_selections():
@@ -13542,8 +13580,9 @@ async def _check_daily_selections():
                and match_forecast.upcoming(m,now) and _discovery_day(_parse_iso(m["commence_time"])) == day]
         context = await db.football_context.find({"_id":{"$in":ids}},{"match":1,"squad":1}).to_list(length=len(ids)) if ids else []
         docs = {d["_id"]:d for d in context}
-        tickets, stats = await _run_analysis(daily_selection.select, snapshot["matches"],
+        pool, stats = await _run_analysis(daily_selection.shortlist, snapshot["matches"],
             snapshot.get("combo_inputs") or [], docs, now)
+        tickets,stats,details,accepted = await _review_daily_pool(pool,stats,snapshot,docs,now)
         captured = datetime.now(timezone.utc)
         if _discovery_day(captured) != day:
             return
@@ -13554,14 +13593,16 @@ async def _check_daily_selections():
             await db.daily_selections.update_one({"_id":day+":"+band},
                 {"$setOnInsert":{**ticket,"day":day,"captured_at":captured.isoformat(),"result":"pending"}},
                 upsert=True)
-        logging.getLogger("uvicorn.error").info("Daily review %s matches=%d models=%d eligible=%d ranges=%s",
-            day, stats["matches"], stats["models"], stats["eligible"], sorted(tickets))
+        logging.getLogger("uvicorn.error").info("Daily review %s matches=%d models=%d initial=%d eligible=%d ranges=%s decisions=%s",
+            day, stats["matches"], stats["models"], stats["initial"], stats["eligible"], sorted(tickets),
+            [d["decision"] for d in details][:20])
         _daily_check = dict(at=time.monotonic(), revision=snapshot["timestamp"], day=day,
-                            checked_at=captured.isoformat(), stats=stats, docs=docs)
+                            checked_at=captured.isoformat(), stats=stats, docs=docs,details=details,accepted=accepted)
 
 
 async def _projection_worker():
     try:
+        await db.daily_opening_lines.create_index("expires_at",expireAfterSeconds=0)
         await db.projection_history.create_index([("result",1),("commence_time",1)])
         await db.projection_history.create_index([("version",1),("captured_at",-1)])
     except Exception as exc:
@@ -13600,6 +13641,10 @@ async def admin_daily_selections(response: Response, payload:dict=Depends(get_cu
             continue
         ticket["active"] = ticket["result"]=="pending" and match_forecast.timestamp(ticket["valid_until"])>now
         for leg in ticket["legs"]:
+            if ticket.get("review_version") == daily_review.VERSION and (
+                    daily_review.identity(leg) not in state.get("accepted",set()) or
+                    time.monotonic()-state.get("at",0)>300):
+                ticket["active"]=False
             match = current.get(str(leg["match_id"]))
             if not match or not match_forecast.upcoming(match,now) or any(
                     match.get(k)!=leg[k] for k in ("sport_key","home_team","away_team")) or (
@@ -13617,10 +13662,15 @@ async def admin_daily_selections(response: Response, payload:dict=Depends(get_cu
         rows = await db.projection_history.find(
             {"version":projection_review.VERSION,"captured_at":{"$gte":(now-timedelta(days=90)).isoformat()}},
             {"forecast":1,"sport_key":1,"result":1,"_id":0}).sort("captured_at",-1).limit(15000).to_list(length=15000)
-        return await _run_analysis(projection_review.summarize, rows)
-    evaluation = await _projection_reports.get(day, 120, report, stale_seconds=300)
+        reviewed = await db.projection_history.find(
+            {"version":daily_review.VERSION,"captured_at":{"$gte":(now-timedelta(days=90)).isoformat()}},
+            {"forecast":1,"decision":1,"second":1,"estimate":1,"result":1,"_id":0}
+            ).sort("captured_at",-1).limit(15000).to_list(length=15000)
+        return await _run_analysis(projection_review.summarize, rows),daily_review.compare(reviewed)
+    evaluation,comparison = await _projection_reports.get(day, 120, report, stale_seconds=300)
     return dict(day=day,checked_at=state.get("checked_at"),stats=state.get("stats"),tickets=today,
                 history=[{k:t[k] for k in ("day","band","result","odds","probability")} for t in recent if t["day"]!=day],
+                reviews=state.get("details",[]), comparison=comparison,
                 evaluation=evaluation, minimum_leg=daily_selection.MIN_LEG, minimum_joint=round(100*daily_selection.MIN_JOINT))
 
 
@@ -18791,6 +18841,7 @@ async def shutdown_event():
             await asyncio.gather(task, return_exceptions=True)
     await _shadow_archive.stop()
     await _projection_archive.stop()
+    await _daily_prices.stop()
     if _startup_odds_recovery_task and not _startup_odds_recovery_task.done():
         _startup_odds_recovery_task.cancel()
     if _live_video_scheduler.running:
