@@ -9721,8 +9721,10 @@ async def _keep_catalogue_warm():
 
 async def _catalogue_snapshot(compact):
     age = time.monotonic() - _prediction_cache["timestamp"]
-    if compact and _prediction_cache["matches"] and age < PREDICTION_CACHE_TTL + 120:
-        refresh = age >= 30 or _prediction_cache.get("refresh_needed")
+    # Both views render the same complete generation. Full responses must
+    # not block behind a rebuild when the current snapshot is still fresh.
+    if _prediction_cache["matches"] and age < PREDICTION_CACHE_TTL + (120 if compact else 0):
+        refresh = age >= 30 or _prediction_cache.get("refresh_needed") or _late_history.is_set()
         if refresh:
             _ensure_prediction_snapshot_task()
         return dict(_prediction_cache), "refreshing" if refresh else "hit"
@@ -13101,7 +13103,9 @@ _montante_quote_task = None
 async def _scheduled_montante_quote_refresh():
     async def run():
         try:
-            report = await asyncio.wait_for(refresh_montante_quote_window(db), timeout=75)
+            frozen = {p["match_id"] for p in _prediction_cache.get("predictions") or []
+                      if p.get("match_id") and p.get("is_primary_official") and p.get("pick")}
+            report = await asyncio.wait_for(refresh_montante_quote_window(db, frozen), timeout=75)
             if report["updated_events"]:
                 await _invalidate_prediction_cache()
                 _queue_montante_results()

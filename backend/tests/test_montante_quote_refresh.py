@@ -90,6 +90,17 @@ class QuoteRefresh(unittest.IsolatedAsyncioTestCase):
         event["bookmakers"][0]["markets"][1]["outcomes"][0]["_quote_updated_at"] = None
         self.assertEqual(choose([event], ["soccer_epl"], {}, now), "soccer_epl")
 
+    async def test_prioritize_unselected_league_and_do_not_mark_paced_calls_as_checked(self):
+        fixtures = [dict(self.event, id=letter*32, sport_key=key) for letter,key in
+                    [("a","soccer_epl"), ("b","soccer_saudi_arabia_pro_league"), ("c","basketball_nba")]]
+        db = SimpleNamespace(odds_cache=Collection(dict(self.original,data=fixtures)),scores_cache=Collection())
+        async def paced(*a, **kw):
+            raise self.ns["PrimaryBudgetError"]()
+        self.ns["_budgeted_primary_get"] = paced
+        report = await self.ns["refresh_montante_quote_window"](db, {"a"*32})
+        self.assertEqual(report["sports_requested"], ["soccer_saudi_arabia_pro_league","basketball_nba"])
+        self.assertEqual(report["checked"], {})
+
     async def test_updates_quotes_without_rewriting_catalogue_or_progress(self):
         db, report = await self.run_refresh()
         self.assertEqual(report['updated_events'],1)

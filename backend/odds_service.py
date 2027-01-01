@@ -2741,7 +2741,7 @@ def _next_day_quote_priority(matches, jobs, checked, now):
     return min(gaps, key=priority, default=None)
 
 
-async def refresh_montante_quote_window(db):
+async def refresh_montante_quote_window(db, frozen_ids=()):
     """Two rotating competitions, one region, every 20 minutes.
 
     Uses the existing global/category credit reservations. Merge only: no event
@@ -2763,7 +2763,8 @@ async def refresh_montante_quote_window(db):
     checked = dict((rotation or {}).get("checked") or {})
     jobs = [key for key in keys if not _result_dt(checked.get(key)) or (now-_result_dt(checked[key])).total_seconds() >= 1200]
     jobs.sort(key=lambda key:(checked.get(key) or "",key))
-    priority = _next_day_quote_priority(matches, jobs, checked, now)
+    pending = [row for row in matches if row.get("id") not in frozen_ids]
+    priority = _next_day_quote_priority(pending, jobs, checked, now)
     if priority:
         jobs.remove(priority)
         jobs.insert(0, priority)

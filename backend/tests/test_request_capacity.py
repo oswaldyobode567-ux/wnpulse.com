@@ -324,6 +324,22 @@ class StartupChecks(IsolatedAsyncioTestCase):
 
 
 class CatalogueRefreshTests(IsolatedAsyncioTestCase):
+    async def test_full_catalogue_reuses_only_a_current_complete_snapshot(self):
+        cache = dict(matches=[{"id":"known"}], timestamp=server.time.monotonic()-40)
+        with patch.object(server, "_prediction_cache", cache), patch.object(server, "PREDICTION_CACHE_TTL", 90), \
+             patch.object(server, "_ensure_prediction_snapshot_task") as queue, \
+             patch.object(server, "_get_prediction_snapshot", AsyncMock(return_value={"matches":[]})) as load:
+            snapshot, mode = await server._catalogue_snapshot(False)
+            self.assertEqual(snapshot["matches"], cache["matches"])
+            self.assertEqual(mode, "refreshing")
+            queue.assert_called_once()
+            load.assert_not_awaited()
+            cache["timestamp"] -= 70
+            snapshot, mode = await server._catalogue_snapshot(False)
+            self.assertFalse(snapshot["matches"])
+            load.assert_awaited_once()
+
+
     async def test_late_football_read_survives_timeout_and_triggers_recalculation(self):
         flag, release = asyncio.Event(), asyncio.Event()
         async def slow_read(db, fixtures):
