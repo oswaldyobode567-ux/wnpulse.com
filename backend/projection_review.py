@@ -69,7 +69,10 @@ async def settle(db, secondary, now):
              "$or":[{"checked_at":{"$exists":False}},
                     {"checked_at":{"$lt":(now-timedelta(hours=2)).isoformat()}}]}
     rows = await db.projection_history.find(query).sort("checked_at",1).limit(500).to_list(length=500)
-    tickets = await db.daily_selections.find({"result":"pending","captured_at":{"$gte":after}}).to_list(length=200)
+    # Include every saved window, including subsequent opportunities. Do not
+    # let older tickets without confirmed scores starve the recent ones.
+    tickets = await db.daily_selections.find({"result":"pending","captured_at":{"$gte":after}},
+        {"legs":1,"captured_at":1}).to_list(length=None)
     ids = {row["match_id"] for row in rows}
     ids.update(leg["match_id"] for ticket in tickets for leg in ticket["legs"])
     if not ids:

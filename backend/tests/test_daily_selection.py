@@ -123,15 +123,8 @@ async def test_worker_freezes_one_daily_record_and_admin_rechecks_price():
     from fastapi import Response
     import server
     matches,inputs = games()
-    db=MagicMock()
-    db.football_context.find.return_value.to_list=AsyncMock(return_value=[])
-    db.football_detail_mappings.find.return_value.to_list=AsyncMock(return_value=[])
-    db.daily_selections.update_one=AsyncMock()
-    db.projection_history.find.return_value.sort.return_value.limit.return_value.to_list=AsyncMock(return_value=[])
-    db.daily_opening_lines.find.return_value.to_list=AsyncMock(return_value=[])
-    db.real_stats_cache.find.return_value.to_list=AsyncMock(return_value=[])
-    db.daily_opening_lines.bulk_write=AsyncMock()
-    db.projection_history.bulk_write=AsyncMock()
+    from mongomock_motor import AsyncMongoMockClient
+    db = AsyncMongoMockClient().windows
     stats,observed=history()
     snap=dict(matches=matches,combo_inputs=inputs,timestamp=1,real_stats_map=stats,daily_observations=observed)
     with patch.object(server,'_daily_history',server.PublicReads()), patch.object(server,'_daily_prices',MagicMock()), \
@@ -142,28 +135,40 @@ async def test_worker_freezes_one_daily_record_and_admin_rechecks_price():
         clock.fromisoformat=datetime.fromisoformat
         await server._check_daily_selections()
         await server._check_daily_selections()
-        db.daily_selections.update_one.assert_awaited_once()
-        key,change=db.daily_selections.update_one.await_args.args
-        assert key=={"_id":"2027-01-01:2-3"} and list(change)==["$setOnInsert"]
-        ticket=change["$setOnInsert"]
-        db.daily_selections.find.return_value.sort.return_value.to_list=AsyncMock(return_value=[ticket])
-        data=await server.admin_daily_selections(Response(),{})
+        assert await db.daily_selections.count_documents({}) == 1
+        ticket = await db.daily_selections.find_one({})
+        assert ticket["slot"] == "1200" and ticket["band"] == "2-3"
+        data = await server.admin_daily_selections(Response(),{})
         assert data["tickets"][0]["active"]
         assert data["tickets"][0]["simulation"]["draws"]==5000
         assert data["reviews"][0]["decision"]=="accepted"
-        matches[0]["bookmakers"][0]["markets"][0]["outcomes"][0]["price"]=1.24
-        data=await server.admin_daily_selections(Response(),{})
-        assert not data["tickets"][0]["active"]
-        # The next worker pass must replace the expired quote without rewriting the archive.
-        snap["timestamp"]=2
+        snap.update(timestamp=2, warming_history=True)
+        await server._check_daily_selections()
+        loading = await server.admin_daily_selections(Response(),{})
+        assert loading["tickets"][0]["status"] == "checking" and not loading["tickets"][0]["active"]
+        assert loading["tickets"][0]["proposal"] == ticket["proposal"]
+        snap.update(timestamp=3, warming_history=False)
         for match in matches:
             for book in match["bookmakers"]:
                 book["markets"][0]["outcomes"][0]["price"]=1.43
         await server._check_daily_selections()
         data=await server.admin_daily_selections(Response(),{})
-        assert data["tickets"][0]["active"] and data["tickets"][0]["odds"]==2.0449
-        assert data["archive"][0]["odds"]==2.0164 and not data["archive"][0]["active"]
-        assert list(db.daily_selections.update_one.await_args.args[1])==["$setOnInsert"]
+        assert data["tickets"][0]["active"] and data["tickets"][0]["current_odds"]==2.0449
+        assert data["tickets"][0]["odds"]==2.0164
+        assert len(data["archive"]) == 1 and not data["opportunities"]
+        assert data["archive"][0]["legs"][0]["review"] == ticket["legs"][0]["review"]
+        snap.update(timestamp=4)
+        matches[1]["bookmakers"].pop()
+        await server._check_daily_selections()
+        data = await server.admin_daily_selections(Response(),{})
+        assert data["tickets"][0]["status"] == "quotes"
+        assert not data["tickets"][0]["active"]
+        assert data["opportunities"][0]["band"] == "single"
+        assert [c["status"] for c in data["tickets"][0]["changes"]] == ["confirmed","confirmed","quotes"]
+        with patch.object(server, "_daily_check", {}):
+            restored = await server.admin_daily_selections(Response(),{})
+            assert restored["tickets"][0]["status"] == "checking"
+            assert len(restored["archive"]) == 2
 
 
 def history():
@@ -412,3 +417,70 @@ def test_private_review_accepts_analysis_rows_only_with_real_available_quotes():
     row["selection_available"]=True
     matches[0]["bookmakers"]=[]
     assert not daily.select(matches,inputs,{},NOW)[0]
+
+
+def slot_tickets(minutes):
+    import daily_windows
+    matches, inputs = games(len(minutes), p=85)
+    for m, delta in zip(matches, minutes):
+        m["commence_time"] = (NOW + timedelta(minutes=delta)).isoformat()
+    pool, stats = daily.shortlist(matches, inputs, {}, NOW, extended=True)
+    for legs in pool.values():
+        for leg in legs:
+            leg["review"] = dict(estimate=85, second=85, flags=[], alpha=17, beta=3, penalty=0)
+    return daily_windows.choose(pool,stats)[0]
+
+
+def test_rolling_kickoff_windows_are_inclusive_across_sports_and_hours():
+    windows = slot_tickets([30,90,151,195,780])
+    assert list(windows) == ["0930","1131","2200"]
+    assert [len(t["legs"]) for t in windows.values()] == [2,2,1]
+    assert len({l["sport_key"] for l in windows["0930"]["legs"]}) == 2
+    assert len(slot_tickets([30,91])) == 2
+    assert len(slot_tickets([30,780])) == 2
+    assert len(slot_tickets([30,30])) == 1
+
+
+def test_window_identity_does_not_depend_on_prices_or_order():
+    import daily_windows
+    ticket = slot_tickets([30,80])["0930"]
+    first = daily_windows.key(ticket)
+    ticket["legs"].reverse()
+    ticket["legs"][0]["odds"] = 1.8
+    assert daily_windows.key(ticket) == first
+    ticket["legs"][0]["contract"][1] = "Draw"
+    assert daily_windows.key(ticket) != first
+
+
+def test_alternative_does_not_displace_the_first_receipt():
+    from daily_windows import arrange
+    first = dict(slot="1400", captured_at="10:00", status="checking", active=False)
+    next_pick = dict(slot="1400", captured_at="10:30", status="confirmed", active=True)
+    assert arrange([next_pick, first]) == ([first], [next_pick])
+
+
+def test_three_nearby_matches_also_produce_a_reviewed_triple():
+    tickets = slot_tickets([300,330,360])
+    assert len(tickets["1400"]["legs"]) == 2
+    assert len(tickets["1400-alt"]["legs"]) == 3
+    assert tickets["1400-alt"]["probability"] == 61.41
+    assert tickets["1400-alt"]["slot"] == "1400"
+    assert not any(len(t["legs"]) == 3 for t in slot_tickets([300,330,361]).values())
+
+
+def test_changed_bookmaker_keeps_the_original_operator_and_consensus():
+    import daily_windows
+    matches, inputs = games()
+    pool, stats = daily.shortlist(matches, inputs, {}, NOW)
+    for legs in pool.values():
+        for leg in legs:
+            leg["review"] = dict(estimate=80, second=80, flags=[], alpha=16, beta=4, penalty=0)
+    original = daily_windows.choose({"A":pool["A"]}, stats)[0]["1200"]
+    original.update(captured_at=NOW.isoformat(), result="pending")
+    new = daily_windows.choose({"B":pool["B"]}, stats)[0]
+    state = dict(revision=1, tickets=new, accepted={second.identity(l) for l in pool["B"]},
+                 approved_books={(second.identity(l), "B"):l for l in pool["B"]})
+    row, = daily_windows.reconcile([original], state, dict(timestamp=1,matches=matches), NOW, True)
+    assert row["active"] and row["current_operator"] == "B" and row["operator"] == "A"
+    assert row["legs"][0]["consensus"] == original["legs"][0]["consensus"]
+    assert row["proposal"] == new["1200"]["proposal"]

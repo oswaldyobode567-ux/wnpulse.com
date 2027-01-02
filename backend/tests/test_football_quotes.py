@@ -145,3 +145,12 @@ class SupplementRecovery(unittest.IsolatedAsyncioTestCase):
         self.get.return_value = self.reply(bookmakers=self.books[:2])
         self.assertEqual(await quotes.recover_selection_markets(self.db,[self.pred]),0)
         self.get.assert_awaited_once()
+
+    async def test_unpriced_published_forecast_keeps_supplement_recovery(self):
+        self.get.return_value = self.reply()
+        row = dict(self.pred, is_primary_official=True, pick="A ou nul", published_forecast={"side":"1X"},
+                   pick_odds=None, unavailable_reason=None)
+        self.assertEqual(await quotes.recover_selection_markets(self.db,[row]),1)
+        self.assertEqual(row["pick"], "A ou nul")
+        self.assertEqual(await quotes.recover_selection_markets(self.db,[row]),0)
+        self.assertEqual(self.get.await_count,2)

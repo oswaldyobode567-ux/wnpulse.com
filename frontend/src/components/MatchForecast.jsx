@@ -37,6 +37,7 @@ export default function MatchForecast({match, forecast, language, detail = false
   const home = <bdi>{match.home_team}</bdi>;
   const away = <bdi>{match.away_team}</bdi>;
   const line = new Intl.NumberFormat(language).format(forecast.point ?? 2.5);
+  const estimate = ({fr:"Estimation seule · cote non vérifiée",en:"Estimate only · odds unverified",de:"Nur Schätzung · Quote unbestätigt",es:"Solo estimación · cuota sin verificar",pt:"Apenas estimativa · odd não verificada",ar:"تقدير فقط · السعر غير مؤكد"})[language] || "Estimate only";
   const terms = evidence[language] || evidence.en;
   const points = {fr:["Plus de","Moins de","points"], en:["Over","Under","points"],
     de:["Über","Unter","Punkte"],es:["Más de","Menos de","puntos"],
@@ -64,6 +65,7 @@ export default function MatchForecast({match, forecast, language, detail = false
     <p className="mt-2 text-xs leading-5 text-slate-600">
       {forecast.regulation && <>{words[16]} · </>}{basis}{sample > 1 && <> · {sample} {words[source === "market" ? 14 : 13]}</>} · {match.prediction?.published_forecast ? (labels[language] || labels.en)[0] : words[12]}
     </p>
+    {match.prediction?.published_forecast && !match.prediction.pick_odds && <p className="mt-1 text-xs font-medium text-slate-600">{estimate}</p>}
     {forecast.quality && <p className="mt-1 text-xs font-medium text-slate-600">
       {terms[{limited:0,partial:1,rich:2}[forecast.quality]]}
       {detail && forecast.team_games > 0 && <> · {forecast.team_games} {terms[3]}</>}

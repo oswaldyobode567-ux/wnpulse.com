@@ -39,11 +39,20 @@ def best_outcome(match, values, source, analysis=()):
             point, price = row.get("pick_point"), row.get("pick_odds")
             if row.get("synthetic") or row.get("suspended") or row.get("quote_status") == "stale":
                 continue
-            supported = bool(row.get("selection_available")
-                             and type(price) in (float, int) and 1.25 <= price < 1000)
+            n = row.get("estimated_win_probability")
+            if type(n) not in (float, int) or not 0 < n < 100 or row.get("push_probability") != 0:
+                continue
+            # A quote is a feasibility check, never a bonus for higher payouts.
+            supported = bool(row.get("selection_available") and type(price) in (float, int)
+                             and 1.20 <= price < 1000 and abs(n - 100 / price) <= 15)
             team = None
-            if key == "totals" and side in ("Over", "Under"):
-                if point != 2.5 and not (supported and point in (1.5, 3.5)):
+            if key == "h2h" and supported and side in teams:
+                side = teams[side]
+            elif key == "totals" and side in ("Over", "Under"):
+                # Missing quotes are not evidence of availability. Allow standard
+                # model lines with history, excluding known token prices.
+                model_line = price is None and (row.get("evidence_team_games") or 0) >= 6
+                if point != 2.5 and not ((supported or model_line) and point in (1.5, 3.5)):
                     continue
             elif key in ("team_totals", "spreads"):
                 if not supported or (row.get("evidence_team_games") or 0) < 6:
@@ -59,9 +68,9 @@ def best_outcome(match, values, source, analysis=()):
             elif not ((key == "btts" and side in ("Yes", "No")) or
                       (supported and key == "double_chance" and side in ("12","1X","X2"))):
                 continue
-            n = row.get("estimated_win_probability")
-            if type(n) in (float, int) and 0 < n < 100 and row.get("push_probability") == 0:
-                options.append((n, key, side, point, team, supported))
+            if price is not None and not supported:
+                continue
+            options.append((n, key, side, point, team, supported))
     elif str(match.get("sport_key")).startswith(("basketball_", "icehockey_", "americanfootball_", "baseball_")):
         teams = {match.get("home_team"): "home", match.get("away_team"): "away"}
         for row in analysis:
@@ -87,8 +96,17 @@ def best_outcome(match, values, source, analysis=()):
             else:
                 continue
             options.append((n, key, side, point, team, True))
-    # Prefer an actionable line within five percentage points of the top
-    # estimate. This is a ranking choice, never an adjustment to probability.
+    # An unquoted double chance always dominates its underlying team win.
+    # Compare supported markets first. For internal-only picks, use theoretical
+    # odds solely to identify very broad covers, never as a bookmaker price.
+    if len(values) == 3 and str(match.get("sport_key")).startswith("soccer_"):
+        credible = [o for o in options if o[5] and o[0] >= 65]
+        useful = [o for o in options if 65 <= o[0] <= 100 / 1.20
+                  and o[1] in ("totals", "btts", "h2h")]
+        if credible:
+            options = credible
+        elif max(o[0] for o in options) > 100 / 1.20 and useful:
+            options = useful
     high = max(o[0] for o in options)
     n, key, side, point, team, _ = max((o for o in options if o[0] >= high-5),
                                         key=lambda o: (o[5], o[0]))
@@ -287,8 +305,11 @@ def official_pick(match, forecast):
     if team:
         text = team+" — "+text
     quality = forecast.get("quality","limited")
+    # Win probability is unchanged. An unusually broad unverified cover
+    # should never acquire a reassuring label just from adding the draw.
+    broad = market == "double_chance" and prob > 100 / 1.20
     # Use the same loss thresholds as the primary model. Sparse evidence caps the rating.
-    label = "safe" if prob>=72 and quality in ("rich","partial") else "value" if prob>=55 else "risky"
+    label = "safe" if prob>=72 and not broad and quality in ("rich","partial") else "value" if prob>=55 else "risky"
     return dict(pick=text,pick_raw=raw,pick_point=point,team=team,market=market,
         market_label=_label_for_market(market),pick_odds=None,quote_status="unpriced",num_books=0,
         published_forecast=dict(forecast),probability_source="forecast_"+source,
@@ -313,7 +334,7 @@ def publication_rows(matches, predictions, forecasts, now, *, warming=False):
             pred.update(match_id=key,has_prediction=False,pick=None)
         f=forecasts.get(key)
         # A cold history timeout must not freeze a weaker estimate over the model still loading.
-        if (f and not (warming and f["source"]!="model") and upcoming(m,now)
+        if (f and not warming and upcoming(m,now)
                 and not any(pred.get(k) for k in ("pick","locked","is_live","is_finished","is_combo"))):
             choice=official_pick(m,f)
             if choice:

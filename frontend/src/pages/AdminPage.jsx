@@ -55,7 +55,10 @@ function useAdminData(path, enabled = true, autoRefresh = false) {
         const { data } = await api.get(path, { signal: controller.signal, timeout: 20000 });
         if (!controller.signal.aborted) setResult({ path, revision, data });
       } catch {
-        if (!controller.signal.aborted) setResult({ path, revision, error: true });
+        if (!controller.signal.aborted) setResult(previous => ({
+          path, revision, error: true,
+          data: path === "/admin/daily-selections" && previous?.path === path ? previous.data : undefined
+        }));
       } finally {
         busy = false;
       }
@@ -72,7 +75,8 @@ function useAdminData(path, enabled = true, autoRefresh = false) {
     };
   }, [enabled, path, revision, autoRefresh]);
   const current = result?.path === path && result.revision === revision ? result : null;
-  return { data: current?.data, loading: enabled && !current, error: Boolean(current?.error), reload };
+  const retained = enabled && path === "/admin/daily-selections" && result?.path === path ? result.data : undefined;
+  return { data: current?.data ?? retained, loading: enabled && !current, error: Boolean(current?.error), reload };
 }
 
 const ADMIN_TEXT = {

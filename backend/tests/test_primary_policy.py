@@ -24,15 +24,15 @@ class PrimaryTests(unittest.TestCase):
         extreme=candidate(1.22,88,sport_key="soccer_test",market="totals",pick_point=7.5)
         weak=candidate(1.55,63,sport_key="soccer_test",market="h2h")
         self.assertIs(self.ns["_choose_primary"]([extreme,weak]),extreme)
-    def test_football_considers_expected_return_within_probability_band(self):
+    def test_football_prefers_probability_to_expected_return_with_equal_evidence(self):
         a=candidate(1.35,76,sport_key="soccer_test",market="btts",expected_return=.026)
         b=candidate(1.55,72,sport_key="soccer_test",market="double_chance",expected_return=.116)
-        self.assertIs(self.ns["_choose_primary"]([a,b]),b)
+        self.assertIs(self.ns["_choose_primary"]([a,b]),a)
     def test_football_compares_other_markets_below_old_price_cutoff(self):
         total=candidate(1.38,74,sport_key="soccer_test",market="totals",pick_point=3.5,expected_return=.0212)
         both=candidate(1.32,77,sport_key="soccer_test",market="btts",expected_return=.0164)
         self.assertIs(self.ns["_choose_primary"]([total,both]),both)
-        self.assertIs(self.ns["_choose_primary"]([total,dict(both,stability_score=60)]),total)
+        self.assertIs(self.ns["_choose_primary"]([total,dict(both,stability_score=60,estimated_win_probability=74)]),total)
         self.assertIs(self.ns["_choose_primary"]([total,dict(both,analysis_quality="limited")]),total)
     def test_default_floor_120(self):
         with patch.dict(os.environ,{},clear=True):self.assertEqual(self.ns["_primary_config"]()[0],1.20)

@@ -12,6 +12,7 @@ import daily_review
 
 ZONE = timezone(timedelta(hours=1))
 MAX_AGE = timedelta(hours=3)
+WINDOW = timedelta(hours=1)
 MIN_LEG = 75
 MIN_JOINT = .55
 STRICT_AGE = timedelta(minutes=45)
@@ -206,7 +207,7 @@ def strict_leg(leg):
                 and abs(view["market_pct"]-primary) <= 7)
 
 
-def choose(by_book,stats,*,reviewed):
+def choose(by_book,stats,*,reviewed, by_size=False):
     def probability(leg):
         return leg["review"]["estimate"] if reviewed else leg["forecast"]["probability"]
 
@@ -218,7 +219,7 @@ def choose(by_book,stats,*,reviewed):
         rank = (strict, joint - .02*exposure - .01*warnings, joint,
                 sum(l["squad"]=="confirmed" for l in group), min(l["books"] for l in group),
                 len({l["sport_key"].split("_")[0] for l in group}), odds)
-        shortlist = finalists[band]
+        shortlist = finalists[len(group) if by_size else band]
         key = tuple(sorted((l["match_id"],str(l["contract"])) for l in group))
         if key in shortlist and rank <= shortlist[key][0]:
             return
@@ -245,8 +246,12 @@ def choose(by_book,stats,*,reviewed):
             strict = reviewed and strict_leg(leg)
             unique.setdefault((leg["match_id"],round(leg["odds"],2),strict),leg)
         legs = sorted(unique.values(),key=lambda l:(reviewed and strict_leg(l), probability(l)),reverse=True)[:48]
+        kickoffs = {l["match_id"]: timestamp(l["commence_time"]) for l in legs}
         for size in ((2,3) if reviewed else (2,3,4)):
             for group in combinations(legs if size < 4 else legs[:22],size):
+                starts = [kickoffs[l["match_id"]] for l in group]
+                if max(starts) - min(starts) > WINDOW:
+                    continue
                 odds = round(prod(l["odds"] for l in group),8)
                 if odds>4 or (not reviewed and odds<2) or len({l["match_id"] for l in group}) != size:
                     continue
@@ -270,6 +275,11 @@ def choose(by_book,stats,*,reviewed):
         ticket["simulation"]=daily_review.simulate(ticket["legs"])
         downside=max(0,rank[2]-ticket["simulation"]["p10"]/100)
         return (rank[0],rank[1]-.5*downside, *rank[2:])
+
+    if by_size:
+        # Keep a viable triple visible even if a double has a higher hit rate.
+        sizes = [size for size in (2,3) if size in finalists] or ([1] if 1 in finalists else [])
+        return {size:max(finalists[size].values(), key=robust)[1] for size in sizes}, stats
 
     bands = [b for b in TARGETS if b in finalists]
     if "1.5-2" not in bands and "short" in finalists:

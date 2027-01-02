@@ -319,7 +319,7 @@ def check_pool(pool,matches,docs,now,stats_map,observed,tables,openings,closed):
             info=checks[key]
             if info["decision"]=="accepted":
                 passed[book].append(dict(leg,review=info))
-    details=[dict(match_id=l["match_id"],home_team=l["home_team"],away_team=l["away_team"],
+    details=[dict(identity=k,match_id=l["match_id"],home_team=l["home_team"],away_team=l["away_team"],
                   pick=l["pick"],primary=l["forecast"]["probability"],**checks[k]) for k,l in unique.items()]
     return passed,details,first,records
 

@@ -87,3 +87,24 @@ def test_calendar_alias_preserves_consistent_form():
     assert mf.form(match, rows) == mf.form(dict(match, sport_title="Sweden - SHL",
         sport_key="icehockey_minor_leagues", home_team="Farjestads BK", away_team="Timraa IK"), rows)
     assert mf.form(match, rows)["source"] == "form"
+
+
+def test_unpriced_favourite_cover_does_not_beat_a_supported_goals_line():
+    line = dict(market="totals", pick_raw="Over", pick_point=2.5, estimated_win_probability=74,
+                push_probability=0, selection_available=True, pick_odds=1.26, evidence_team_games=12)
+    values = [8.99, 12, 79.01]
+    pick = mf.best_outcome(MATCH, values, "model", [line])
+    assert pick["market"] == "totals" and pick["probability"] == 74
+    assert "pick_odds" not in pick
+    priced = dict(line, market="h2h", pick_raw=MATCH["away_team"], pick_point=None, estimated_win_probability=79.01)
+    assert mf.best_outcome(MATCH, values, "model", [line, priced])["side"] == "away"
+    assert mf.best_outcome(MATCH, values, "model", [line, dict(priced,pick_odds=1.15)])["market"] == "totals"
+    assert mf.best_outcome(MATCH, values, "model", [dict(line, estimated_win_probability=44)])["side"] == "away"
+
+
+def test_reloading_history_does_not_freeze_a_partial_projection():
+    forecasts = {"fixture":dict(market="double_chance", side="1X", probability=93, source="model", quality="rich")}
+    pending, = mf.publication_rows([MATCH], [PRED], forecasts, NOW, warming=True)
+    assert not pending["pick"]
+    frozen, = mf.publication_rows([MATCH], [PRED], forecasts, NOW)
+    assert frozen["label"] != "safe" and frozen["confidence"] == 93

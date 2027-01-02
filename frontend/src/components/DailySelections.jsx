@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 
 const fmt = (n, digits = 2) => n == null ? "—" : n.toLocaleString("fr-FR", {maximumFractionDigits:digits});
@@ -77,20 +77,39 @@ function SecondOpinion({data}) {
   </section>;
 }
 
-function Ticket({ticket, range, archived=false}) {
-  const active = ticket?.active && Date.parse(ticket.valid_until)>Date.now();
-  return <article className={panel} data-testid={"daily-"+range}>
+const statuses = {
+  ...decisions, confirmed:"Conditions vérifiées", checking:"Vérification en cours", missing:"Rencontre absente du dernier relevé",
+  rescheduled:"Horaire ou rencontre modifié", unavailable:"Rencontre indisponible", started:"Coup d’envoi passé",
+  squad:"Absence signalée", quotes:"Cotes récentes insuffisantes", review:"Sélection à réexaminer",
+  operator:"Conditions modifiées chez cet opérateur", expired:"Cotes à actualiser", settled:"Résultat reçu",
+  legacy:"Ancien format du jour"
+};
+const interval = t => t.start ? hour(t.start) + (t.end !== t.start ? " – " + hour(t.end) : "") : ranges[t.band];
+
+function Ticket({ticket, range, archived=false, pending=false}) {
+  const expired = Date.parse(ticket.valid_until) <= Date.now();
+  const started = Date.parse(ticket.start) <= Date.now();
+  const active = ticket.active && !pending && !expired && !started;
+  const state = started ? "started" : pending ? "checking" : expired && ticket.active ? "expired" : ticket.status;
+  const changed = ticket.current_odds != null && ticket.current_odds !== ticket.odds;
+  return <article className={panel} data-testid={archived ? "archive-"+range : "daily-"+range}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-bold text-slate-900">{ranges[range]}</h3>
-      <span className={"rounded-full px-3 py-1 text-xs font-bold "+(ticket.strict?"bg-emerald-100 text-emerald-900":"bg-orange-50 text-orange-900")}>
-        {archived?"Premier relevé":ticket.strict ? (range==="1.5-2"?"Haute confiance":range==="2-3"?"Principal":"Ambitieux") : "Choix du jour"}
+      <h3 className="text-xl font-extrabold tabular-nums text-slate-900">{interval(ticket)}</h3>
+      <span className={"rounded-full px-3 py-1 text-xs font-bold "+(active && !archived?"bg-emerald-100 text-emerald-900":"bg-orange-50 text-orange-900")}>
+        {ticket.result !== "pending" ? names[ticket.result] : statuses[state] || "À vérifier"}
       </span>
     </div>
-    {!archived && !ticket.strict && <p className={hint+" mt-2"}>{range==="single"?"Aucun combiné admissible. Voici la sélection simple la mieux classée.":"Ce combiné passe les contrôles de base. Les critères renforcés ne sont pas tous réunis."}</p>}
+    <p className={hint+" mt-2"}>{ticket.legs.length === 1 ? "Sélection simple" : ticket.legs.length+" rencontres · "+ranges[range]}
+      {ticket.strict ? " · Critères renforcés au premier relevé" : ""}</p>
+    {!archived && !active && <p className="mt-2 text-sm font-medium text-amber-800">Ticket conservé · validité à reconfirmer</p>}
       <div className="my-3 flex flex-wrap items-end justify-between gap-3">
-        <div><p className={hint}>Cote relevée</p><strong className="text-2xl text-orange-700">{fmt(ticket.odds,4)}</strong></div>
-        <div><p className={hint}>Probabilité du ticket</p><strong className="text-2xl tabular-nums">{pct(ticket.probability)}</strong></div>
+        <div><p className={hint}>Cote initiale</p><strong className="text-2xl text-orange-700">{fmt(ticket.odds,4)}</strong></div>
+        <div><p className={hint}>Estimation initiale</p><strong className="text-2xl tabular-nums">{pct(ticket.probability)}</strong></div>
       </div>
+      {(changed || ticket.current_operator && ticket.current_operator !== ticket.operator) &&
+        <p className="mb-2 text-sm font-bold text-slate-700">Dernier relevé · {ticket.current_operator || ticket.operator} · × {fmt(ticket.current_odds,4)}</p>}
+      {active && ticket.current_probability != null && ticket.current_probability !== ticket.probability &&
+        <p className="mb-3 text-sm text-slate-700">Estimation actualisée · {pct(ticket.current_probability)}</p>}
       {ticket.simulation ? <div className="mb-3 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-700">
         <b>Avant révision · {pct(ticket.simulation.primary)}</b>
         <p>Les 80 % centraux des {fmt(ticket.simulation.draws)} simulations vont de {pct(ticket.simulation.p10)} à {pct(ticket.simulation.p90)}.</p>
@@ -99,15 +118,18 @@ function Ticket({ticket, range, archived=false}) {
         <p>Si les matchs sont dépendants, la borne basse théorique pour ces estimations est de {pct(ticket.simulation.lower_bound)}.</p>
       </div> : <p className={hint}>Ticket antérieur à la contre-analyse</p>}
       <p className={hint}>{ticket.operator} · Enregistré à {hour(ticket.captured_at)}</p>
-      <p className="mt-1 text-sm font-bold">{ticket.result!=="pending" ? names[ticket.result] :
-        archived ? "Résultat en attente" : active ? "Cotes à revérifier avant " + hour(ticket.valid_until) : "Archivé · Match commencé ou conditions modifiées"}</p>
-      <ol className="mt-4 divide-y divide-slate-200">{ticket.legs.map(leg=>
+      {active && !archived && <p className={hint}>Cotes à revérifier avant {hour(ticket.valid_until)}</p>}
+      {archived && !!ticket.changes?.length && <ul className="my-3 border-s-2 border-orange-200 ps-3 text-xs leading-6">
+        {ticket.changes.map(c=><li key={c.at}>{hour(c.at)} · {statuses[c.status] || "À vérifier"}{c.odds != null ? " · "+(c.operator || ticket.operator)+" × "+fmt(c.odds,4) : ""}</li>)}
+      </ul>}
+      <ol className="mt-4 divide-y divide-slate-200">{ticket.legs.map((leg,i)=>
         <li key={leg.match_id} className="py-3 text-sm">
-          <div className={hint}>{leg.sport_title} · {hour(leg.commence_time)}</div>
+          <div className={hint}>{names[leg.sport_key.split("_")[0]] || leg.sport_key} · {leg.sport_title} · {hour(leg.commence_time)}{ticket.leg_results?.[i] && " · "+names[ticket.leg_results[i]]}</div>
           <a className="font-bold hover:underline" href={"/app/match/"+encodeURIComponent(leg.match_id)}>{leg.home_team} – {leg.away_team}</a>
           <div className="my-1 flex flex-wrap justify-between gap-2 font-semibold text-orange-700">
             <span>{leg.pick}</span><span>{pct(leg.review?.estimate ?? leg.forecast.probability)} · × {fmt(leg.odds,3)}</span>
           </div>
+          {leg.current_odds != null && leg.current_odds !== leg.odds && <p className={hint}>Dernier relevé · × {fmt(leg.current_odds,3)}</p>}
           {leg.review && <details className="mb-2"><summary className="cursor-pointer text-xs font-semibold">WinPulse {pct(leg.forecast.probability)} · Forme {pct(leg.review.second)}</summary>
             <ReviewDetail info={leg.review} teams={[leg.home_team,leg.away_team]}/></details>}
           <div className={hint}>{leg.team_games} matchs minimum par équipe · {leg.books} opérateurs · Cote à {hour(leg.quoted_at)}</div>
@@ -146,12 +168,16 @@ function Evaluation({data}) {
   </section>;
 }
 
-function Current({data}) {
-  const tickets=data.tickets.filter(t=>t.active && Date.parse(t.valid_until)>Date.now());
-  const trend=data.trend;
-  if (tickets.length) return <div className={"grid min-w-0 gap-4 "+(tickets.length>1?"lg:grid-cols-2":"")}>
-    {tickets.map(t=><Ticket key={t.band} range={t.band} ticket={t}/>)}
-  </div>;
+function Current({data, pending}) {
+  const tickets = data.tickets || [];
+  const trend = data.trend;
+  if (tickets.length) return <section className="space-y-3">
+    <h3 className="font-bold">Tickets principaux par créneau</h3>
+    <div className={"grid min-w-0 items-start gap-4 "+(tickets.length>1?"lg:grid-cols-2":"")}>
+      {tickets.map(t=><Ticket key={t.proposal || t.band} range={t.band} ticket={t} pending={pending}/>)}
+    </div>
+  </section>;
+  if (pending) return <p className={panel}>Vérification des rencontres en cours…</p>;
   if (trend && Date.parse(trend.commence_time)>Date.now()) {
     const f=trend.forecast;
     const teams={home:trend.home_team,away:trend.away_team};
@@ -171,7 +197,7 @@ function Current({data}) {
 function Record({data}) {
   return <section className={panel}>
     <h3 className="font-bold">Bilan des premiers tickets</h3>
-    <p className={hint+" mt-1"}>Première proposition de chaque catégorie par jour terminé. Rendement simulé avec une unité par ticket gagné ou perdu, aux cotes enregistrées. Les mises réelles et les actualisations ne sont pas comptées.</p>
+    <p className={hint+" mt-1"}>Premier ticket de chaque créneau par jour terminé. Les anciens relevés restent classés par catégorie. Rendement simulé avec une unité par ticket gagné ou perdu, aux cotes enregistrées. Les mises réelles et les actualisations ne sont pas comptées.</p>
     <div className="mt-3 grid gap-3 md:grid-cols-3">{data.performance?.map(r=>
       <div className="rounded-xl bg-slate-50 p-3" key={r.days}>
         <b>{r.days} jours</b>
@@ -181,8 +207,8 @@ function Record({data}) {
       </div>)}</div>
     <details className="mt-3"><summary className="cursor-pointer text-sm font-bold">Historique des premiers tickets · 90 jours</summary>
       {!data.history.length && <p className={hint}>Aucun ticket antérieur enregistré.</p>}
-      {data.history.map(t=><div key={t.day+t.band} className="flex flex-wrap justify-between gap-2 border-b py-3 text-sm">
-        <span>{t.day} · {ranges[t.band]} · × {fmt(t.odds,4)}</span><span>{pct(t.probability)} estimés</span><strong>{names[t.result]}</strong>
+      {data.history.map(t=><div key={t.day+(t.slot || t.band)} className="flex flex-wrap justify-between gap-2 border-b py-3 text-sm">
+        <span>{t.day} · {t.slot && t.slot.slice(0,2)+" h "+t.slot.slice(2)+" · "}{ranges[t.band]} · × {fmt(t.odds,4)}</span><span>{pct(t.probability)} estimés</span><strong>{names[t.result]}</strong>
       </div>)}
     </details>
   </section>;
@@ -190,6 +216,12 @@ function Record({data}) {
 
 export default function DailySelections({request}) {
   const {data,loading,error,reload}=request;
+  const [,tick] = useState(0);
+  useEffect(()=>{
+    const timer = setInterval(()=>tick(x=>x+1), 15000);
+    return ()=>clearInterval(timer);
+  },[]);
+  const pending = Boolean(error || loading || data?.checking);
   return <div className="min-w-0 space-y-4" data-testid="daily-selections">
     <section className={panel}>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -198,13 +230,13 @@ export default function DailySelections({request}) {
           <RefreshCw size={15}/>Actualiser
         </button>
       </div>
-      {loading ? <p role="status">Chargement…</p> : error ? <p role="alert">Lecture impossible. Réessaie dans un instant.</p> : data && <>
+      {loading ? <p role="status">Chargement…</p> : error ? <p role="alert">Actualisation impossible. Les relevés précédents restent à vérifier.</p> : data && <>
         <p className={hint+" mt-2"}>{data.day} · UTC+1 {data.checked_at && "· Dernier contrôle à "+hour(data.checked_at)}</p>
         {data.stats && <div className="my-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[["À venir",data.stats.matches],["Avec modèle",data.stats.models],["Écartés pour absences",data.stats.reports],["Matchs admissibles",data.stats.eligible]].map(([key,v])=>
             <div key={key} className="rounded-xl bg-slate-50 p-3"><strong className="text-xl">{v}</strong><p className={hint}>{key}</p></div>)}
         </div>}
-        <p className="mt-3 text-sm leading-6">Priorité aux combinés de 2 ou 3 rencontres chez un même opérateur. Si aucun ne passe les contrôles, WinPulse cherche une sélection simple puis une tendance à suivre.</p>
+        <p className="mt-3 text-sm leading-6">Les 2 ou 3 matchs d’un combiné commencent à 60 minutes d’écart maximum, tous sports confondus, chez le même opérateur. Le premier ticket reste enregistré avec son consensus initial. Une sélection simple peut être retenue si un créneau ne permet pas de combiné.</p>
         <details className={hint+" mt-2"}><summary className="cursor-pointer font-bold">Comment les choix sont classés</summary>
           <p>Critères renforcés · 82 % par sélection avant révision, 80 % après, écart maximal de 7 points avec la forme et le consensus de 4 opérateurs ou plus, cotes de moins de 45 minutes. Objectifs du ticket · 70 % pour la cote de 1,50 à moins de 2, 65 % de 2 à 3, 55 % au-delà de 3.</p>
           <p>Choix du jour · au moins 2 opérateurs et des cotes de moins de 3 heures. Pour un combiné, {pct(data.minimum_leg)} par sélection avant contrôle et {pct(data.minimum_joint)} pour le ticket après contrôle. Une sélection simple doit atteindre 70 % après révision.</p>
@@ -213,11 +245,17 @@ export default function DailySelections({request}) {
       </>}
     </section>
     {data && <>
-      <Current data={data}/>
+      <Current data={data} pending={pending}/>
+      {!!data.opportunities?.length && <section className="space-y-3">
+        <h3 className="font-bold">Nouvelles opportunités</h3>
+        <p className={hint}>Ces propositions complètent les premiers tickets. Elles peuvent partager des matchs avec eux.</p>
+        <div className="grid items-start gap-4 lg:grid-cols-2">{data.opportunities.map(t=>
+          <Ticket key={t.proposal} range={t.band} ticket={t} pending={pending}/>)}</div>
+      </section>}
       {!!data.archive?.length && <details className={panel}>
-        <summary className="cursor-pointer font-bold">Premiers tickets enregistrés aujourd’hui ({data.archive.length})</summary>
-        <p className={hint+" my-2"}>Ces relevés sont conservés pour le bilan, même quand les cotes ou la sélection changent.</p>
-        {data.archive.map(t=><Ticket key={t.band} ticket={t} range={t.band} archived/>)}
+        <summary className="cursor-pointer font-bold">Historique des modifications du jour ({data.archive.length})</summary>
+        <p className={hint+" my-2"}>Les contrôles et les résultats restent attachés à la sélection d’origine. Seul le premier ticket de chaque créneau entre dans le bilan.</p>
+        {data.archive.map(t=><Ticket key={t.proposal || t.band} ticket={t} range={t.band} archived pending={pending}/>)}
       </details>}
       <Record data={data}/>
       <SecondOpinion data={data}/>

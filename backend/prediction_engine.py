@@ -3293,7 +3293,7 @@ def _prediction_match_view(match):
 
 
 
-PRIMARY_POLICY_VERSION='football-comparable-markets-v2'
+PRIMARY_POLICY_VERSION='football-evidence-probability-v3'
 
 
 def _primary_config():
@@ -3360,9 +3360,11 @@ def _choose_primary(candidates):
         quality, stability = quality_rank(c), stability_rank(c)
         expected=_hybrid_number(c.get('expected_return'))
         if football:
-            return (int(c.get('num_books') or 0)>=2,
-                expected if expected is not None else -999., _absolute_win_probability(c), stability, quality,
-                min(int(c.get('num_books') or 0),5), _market_sort_key(c))
+            # Price already passed the publication checks. Prefer the better
+            # supported hit probability over the largest expected payout.
+            return (int(c.get('num_books') or 0)>=2, quality, _absolute_win_probability(c),
+                    stability, min(int(c.get('num_books') or 0),5),
+                    expected if expected is not None else -999., _market_sort_key(c))
         return (quality,min(int(c.get('num_books') or 0),5),stability,
             _absolute_win_probability(c),expected if expected is not None else -999.,_market_sort_key(c))
     best=max(close,key=evidence)

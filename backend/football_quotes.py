@@ -184,8 +184,9 @@ async def recover_selection_markets(db, predictions):
     pending = {p["match_id"]: p for p in predictions
                if str(p.get("sport_key") or "").startswith("soccer_")
                and re.fullmatch(r"[a-f0-9]{32}", str(p.get("match_id") or ""))
-               and not p.get("pick") and not p.get("is_primary_official")
-               and p.get("unavailable_reason") in {"no_eligible_selection", "awaiting_quotes"}
+               and ((not p.get("pick") and not p.get("is_primary_official")
+                     and p.get("unavailable_reason") in {"no_eligible_selection", "awaiting_quotes"})
+                    or (p.get("published_forecast") and not p.get("pick_odds")))
                and not p.get("is_live") and not p.get("is_finished")
                and (start := odds._result_dt(p.get("commence_time")))
                and now + timedelta(minutes=5) < start <= now + timedelta(hours=18)}

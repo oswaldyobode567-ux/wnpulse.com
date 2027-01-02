@@ -10,6 +10,7 @@ from shadow_archive import ShadowArchive
 import match_forecast
 import projection_review
 import daily_selection
+import daily_windows
 import daily_review
 import copy
 import logging
@@ -9904,6 +9905,7 @@ async def _build_prediction_snapshot(force: bool = False) -> Dict:
             "combo_inputs": combo_inputs,
             "forecasts": forecasts,
             "daily_observations": history,
+            "warming_history": warming_history or _late_history.is_set(),
             "real_stats_map": real_stats_map,
             "calibration": calibration,
             "source_cache_updated_at": source_cache_updated_at,
@@ -13563,7 +13565,7 @@ async def _review_daily_pool(pool, stats, snapshot, docs, now):
     stats["initial"]=stats["eligible"]
     if not legs:
         stats["reviewed_lines"]=0
-        return {},stats,[],set()
+        return {},stats,[],set(),{}
     pairs={(_optional_stats_service._normalize_name(l["home_team"])+"|"+
             _optional_stats_service._normalize_name(l["away_team"])):l["match_id"] for l in legs.values()
             if l["sport_key"].startswith("soccer_")}
@@ -13579,8 +13581,9 @@ async def _review_daily_pool(pool, stats, snapshot, docs, now):
     accepted={daily_review.identity(l) for lines in passed.values() for l in lines}
     stats.update(eligible=len({l["match_id"] for lines in passed.values() for l in lines}),
                  reviewed_lines=len(details), approved_lines=len(accepted))
-    tickets,stats=await _run_analysis(daily_selection.choose,passed,stats,reviewed=True)
-    return tickets,stats,details,accepted
+    approved_books = {(daily_review.identity(leg), book): leg for book, legs in passed.items() for leg in legs}
+    tickets,stats=await _run_analysis(daily_windows.choose,passed,stats)
+    return tickets,stats,details,accepted,approved_books
 
 
 async def _daily_football_metrics(ids, matches, docs, now):
@@ -13603,7 +13606,7 @@ async def _check_daily_selections():
         now = datetime.now(timezone.utc)
         day = _discovery_day(now)
         snapshot = dict(_prediction_cache)
-        if not snapshot.get("matches"):
+        if not snapshot.get("matches") or snapshot.get("warming_history"):
             return
         if (_daily_check.get("day") == day and _daily_check.get("revision") == snapshot["timestamp"]
                 and time.monotonic() - _daily_check["at"] < 120):
@@ -13620,27 +13623,46 @@ async def _check_daily_selections():
                 logging.getLogger("winpulse.stats").warning("Optional football metrics unavailable (%s)",type(exc).__name__)
         pool, stats = await _run_analysis(partial(daily_selection.shortlist,extended=True), snapshot["matches"],
             snapshot.get("combo_inputs") or [], docs, now)
-        tickets,stats,details,accepted = await _review_daily_pool(pool,stats,snapshot,docs,now)
+        tickets,stats,details,accepted,approved_books = await _review_daily_pool(pool,stats,snapshot,docs,now)
         daily_selection.alternatives(snapshot.get("combo_inputs") or [],tickets,snapshot["matches"])
         trend = daily_selection.watch(snapshot["matches"],snapshot.get("forecasts") or {},docs,details,now,
                                       snapshot.get("combo_inputs") or []) if not tickets else None
         captured = datetime.now(timezone.utc)
-        if _discovery_day(captured) != day:
+        if _discovery_day(captured) != day or snapshot["timestamp"] != _prediction_cache.get("timestamp"):
             return
-        for band, ticket in tickets.items():
-            if match_forecast.timestamp(ticket["valid_until"]) <= captured:
+        tickets = {slot: t for slot, t in tickets.items() if match_forecast.timestamp(t["valid_until"]) > captured}
+        state = dict(at=time.monotonic(), revision=snapshot["timestamp"], day=day,
+                     checked_at=captured.isoformat(), stats=stats, docs=docs, details=details, accepted=accepted,
+                     approved_books=approved_books, decisions={d["identity"]: d["decision"] for d in details},
+                     tickets=tickets, trend=trend)
+        for ticket in tickets.values():
+            ticket.update(day=day, captured_at=captured.isoformat(), result="pending")
+            # Never replace the sporting decision or original terms on a repricing.
+            await db.daily_selections.update_one(
+                {"_id": day + ":" + ticket["proposal"]}, {"$setOnInsert": ticket}, upsert=True)
+        _daily_check = state
+        records = await db.daily_selections.find({"day":day,"slot":{"$exists":True}}).to_list(length=None)
+        checked = daily_windows.reconcile(records, state, snapshot, captured, True)
+        changes = []
+        for ticket in checked:
+            status = ticket["status"]
+            current_odds = ticket.get("current_odds")
+            operator = ticket.get("current_operator", ticket["operator"])
+            # Retain changes in the quoted price without issuing another ticket.
+            marker = [status, current_odds, operator] if status == "confirmed" else [status]
+            if ticket.get("last_check") == marker:
                 continue
-            ticket.update(day=day,captured_at=captured.isoformat(),result="pending")
-            # One immutable first proposal per date and range, including losing days.
-            await db.daily_selections.update_one({"_id":day+":"+band},
-                {"$setOnInsert":ticket},
-                upsert=True)
-        logging.getLogger("uvicorn.error").info("Daily review %s matches=%d models=%d initial=%d eligible=%d ranges=%s trend=%s decisions=%s",
-            day, stats["matches"], stats["models"], stats["initial"], stats["eligible"], sorted(tickets), bool(trend),
-            [d["decision"] for d in details][:20])
-        _daily_check = dict(at=time.monotonic(), revision=snapshot["timestamp"], day=day,
-                            checked_at=captured.isoformat(), stats=stats, docs=docs,details=details,accepted=accepted,
-                            tickets=tickets,trend=trend)
+            change = dict(at=captured.isoformat(), status=status, odds=current_odds, operator=operator)
+            changes.append(UpdateOne({"_id": ticket["_id"], "last_check": {"$ne": marker}},
+                {"$set": {"last_check": marker},
+                 "$push": {"changes": {"$each": [change], "$slice": -50}}}))
+        if changes:
+            await db.daily_selections.bulk_write(changes, ordered=False)
+        logging.getLogger("uvicorn.error").info(
+            "Daily windows %s matches=%d models=%d eligible=%d slots=%s confirmed=%d retained=%d",
+            day, stats["matches"], stats["models"], stats["eligible"],
+            [(slot,t["band"],len(t["legs"])) for slot,t in tickets.items()],
+            sum(t["active"] for t in checked), len(checked))
 
 
 async def _projection_worker():
@@ -13676,37 +13698,25 @@ async def admin_daily_selections(response: Response, payload:dict=Depends(get_cu
     day = _discovery_day(now)
     # This read is independent of the worker. Never generate tickets on a page visit.
     state = _daily_check if _daily_check.get("day")==day else {}
-    recent = await db.daily_selections.find({"day":{"$gte":_discovery_day(now-timedelta(days=90))}},
-        {"day":1,"captured_at":1,"band":1,"odds":1,"result":1,"probability":1,"strict":1}).sort("day",-1).to_list(length=500)
-    current = {str(m.get("id")):m for m in _prediction_cache.get("matches") or []}
-    today = []
-    fresh = time.monotonic()-state.get("at",0)<=300
-    # Current recommendations can change. First proposals remain immutable in the ledger.
-    for original in state.get("tickets",{}).values():
-        ticket = copy.deepcopy(original)
-        ticket["active"] = fresh and match_forecast.timestamp(ticket["valid_until"])>now
-        for leg in ticket["legs"]:
-            if daily_review.identity(leg) not in state.get("accepted",set()):
-                ticket["active"]=False
-            match = current.get(str(leg["match_id"]))
-            if not match or not match_forecast.upcoming(match,now) or any(
-                    match.get(k)!=leg[k] for k in ("sport_key","home_team","away_team")) or (
-                    match_forecast.timestamp(match["commence_time"]) != match_forecast.timestamp(leg["commence_time"])):
-                ticket["active"] = False
-                continue
-            squad = daily_selection.squad_status(match,state.get("docs",{}).get(str(leg["match_id"])),now)
-            leg["current_squad"] = squad
-            quotes = daily_selection.prices(match,now).get(tuple(leg["contract"]),{})
-            current_quote = quotes.get(ticket["book"])
-            if (squad=="reported" or len(quotes)<2 or not current_quote or current_quote[0]!=leg["odds"]
-                    or state.get("revision")!=_prediction_cache.get("timestamp")):
-                ticket["active"] = False
-        today.append(ticket)
-    trend=state.get("trend") if fresh and state.get("revision")==_prediction_cache.get("timestamp") else None
+    receipts = await db.daily_selections.find({"day":{"$gte":_discovery_day(now-timedelta(days=90))}},
+        {"day":1,"slot":1,"slot_order":1,"captured_at":1,"band":1,"odds":1,"result":1,"probability":1,"strict":1}
+        ).sort("captured_at",1).to_list(length=None)
+    # First proposal per kickoff slot only. Retain the former per-band records as published.
+    first = {}
+    for ticket in sorted(receipts, key=lambda t: (t["captured_at"], t.get("slot_order", 0))):
+        first.setdefault((ticket["day"], ticket.get("slot") or ticket["band"]), ticket)
+    recent = list(reversed(first.values()))
+    records = await db.daily_selections.find({"day":day}).sort("captured_at",1).to_list(length=None)
+    now = datetime.now(timezone.utc)
+    snapshot = dict(_prediction_cache)
+    fresh = time.monotonic()-state.get("at",0) <= 300
+    archived = daily_windows.reconcile(records, state, snapshot, now, fresh)
+    today, opportunities = daily_windows.arrange(archived)
+    archived.extend(dict(t, active=False, status="legacy") for t in records if not t.get("slot"))
+    current = {str(m.get("id")):m for m in snapshot.get("matches") or []}
+    trend = state.get("trend") if fresh and state.get("revision")==snapshot.get("timestamp") else None
     if trend and not match_forecast.upcoming(current.get(str(trend["match_id"]),{}),now):
         trend=None
-    archived = [dict(t,active=False) for t in await db.daily_selections.find({"day":day}).sort(
-        "captured_at",1).to_list(length=8) if t["day"]==day]
     async def report():
         rows = await db.projection_history.find(
             {"version":projection_review.VERSION,"captured_at":{"$gte":(now-timedelta(days=90)).isoformat()}},
@@ -13718,8 +13728,10 @@ async def admin_daily_selections(response: Response, payload:dict=Depends(get_cu
         return await _run_analysis(projection_review.summarize, rows),daily_review.compare(reviewed)
     evaluation,comparison = await _projection_reports.get(day, 120, report, stale_seconds=300)
     return dict(day=day,checked_at=state.get("checked_at"),stats=state.get("stats"),tickets=today,
-                archive=archived,trend=trend,performance=daily_selection.performance(recent,day),
-                history=[{k:t[k] for k in ("day","band","result","odds","probability")} for t in recent if t["day"]!=day],
+                archive=archived, opportunities=opportunities, trend=trend,
+                checking=not fresh or snapshot.get("warming_history") or state.get("revision") != snapshot.get("timestamp"),
+                performance=daily_selection.performance(recent,day),
+                history=[{k:t.get(k) for k in ("day","slot","band","result","odds","probability")} for t in recent if t["day"]!=day],
                 reviews=state.get("details",[]), comparison=comparison,
                 evaluation=evaluation, minimum_leg=daily_selection.MIN_LEG, minimum_joint=round(100*daily_selection.MIN_JOINT))
 
