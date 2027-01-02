@@ -156,7 +156,10 @@ async def test_worker_freezes_one_daily_record_and_admin_rechecks_price():
         assert data["tickets"][0]["active"] and data["tickets"][0]["current_odds"]==2.0449
         assert data["tickets"][0]["odds"]==2.0164
         assert len(data["archive"]) == 1 and not data["opportunities"]
-        assert data["archive"][0]["legs"][0]["review"] == ticket["legs"][0]["review"]
+        assert data["tickets"][0]["preferred"]
+        assert "legs" not in data["archive"][0]
+        saved = await db.daily_selections.find_one({"_id":ticket["_id"]})
+        assert saved["legs"][0]["review"] == ticket["legs"][0]["review"]
         snap.update(timestamp=4)
         matches[1]["bookmakers"].pop()
         await server._check_daily_selections()
@@ -164,11 +167,19 @@ async def test_worker_freezes_one_daily_record_and_admin_rechecks_price():
         assert data["tickets"][0]["status"] == "quotes"
         assert not data["tickets"][0]["active"]
         assert data["opportunities"][0]["band"] == "single"
-        assert [c["status"] for c in data["tickets"][0]["changes"]] == ["confirmed","confirmed","quotes"]
+        assert len(data["reviews"]) == 1 and data["reviews"][0]["match_id"] == "0"
+        assert not any(t.get("preferred") for t in data["opportunities"])
+        assert [c["status"] for c in data["archive"][0]["changes"]] == ["confirmed","confirmed","quotes"]
         with patch.object(server, "_daily_check", {}):
             restored = await server.admin_daily_selections(Response(),{})
             assert restored["tickets"][0]["status"] == "checking"
             assert len(restored["archive"]) == 2
+            assert not restored["reviews"]
+        await db.daily_selections.update_many({}, {"$set":{"result":"won"}})
+        done = await server.admin_daily_selections(Response(),{})
+        assert done["day_stats"]["won"] == 2
+        assert not any(done[k] for k in ("reviews","archive","tickets","opportunities","tracking"))
+        assert "H0" not in str(done)
 
 
 def history():
@@ -484,3 +495,95 @@ def test_changed_bookmaker_keeps_the_original_operator_and_consensus():
     assert row["active"] and row["current_operator"] == "B" and row["operator"] == "A"
     assert row["legs"][0]["consensus"] == original["legs"][0]["consensus"]
     assert row["proposal"] == new["1200"]["proposal"]
+
+
+def reviewed_pool(minutes, p=88, odds=1.30):
+    matches, inputs = games(len(minutes), p=p, price=odds)
+    for m, delta in zip(matches, minutes):
+        m["commence_time"] = (NOW + timedelta(minutes=delta)).isoformat()
+    pool, stats = daily.shortlist(matches, inputs, {}, NOW, extended=True)
+    for legs in pool.values():
+        for leg in legs:
+            leg["review"] = dict(estimate=p, second=p, flags=[], alpha=22,beta=3,penalty=0)
+    return pool, stats
+
+
+def test_four_requires_joint_threshold_same_book_and_one_hour():
+    import daily_windows
+    pool, stats = reviewed_pool([100,120,130,160])
+    choices = daily_windows.choose(pool,stats)[0]
+    assert sorted(len(t["legs"]) for t in choices.values()) == [2,3,4]
+    assert len({t["proposal"] for t in choices.values()}) == 3
+    four = next(t for t in choices.values() if len(t["legs"]) == 4)
+    assert four["probability"] == 59.97 and four["odds"] == 2.8561
+    split = dict(A=pool["A"][:-1], B=pool["B"][1:])
+    for other in (split, reviewed_pool([100,120,130,161])[0], reviewed_pool([100]*4, p=85)[0]):
+        assert all(len(t["legs"])<4 for t in daily_windows.choose(other,stats)[0].values())
+
+
+def test_existing_exact_contract_can_grow_even_when_not_the_top_choice():
+    import daily_windows
+    pool, stats = reviewed_pool([90,100,110,120,140])
+    for legs in pool.values():
+        legs[0]["review"]["estimate"] = 84
+    for size in (1,2,3):
+        fixed = {book:legs[:size] for book,legs in pool.items()}
+        original = next(t for t in daily_windows.choose(fixed,stats)[0].values() if len(t["legs"])==size)
+        initial = daily_windows.key(original)
+        merged = daily_windows.choose(pool,stats,[original])[0]
+        ids = {second.identity(l) for l in original["legs"]}
+        assert any(ids < {second.identity(l) for l in t["legs"]} for t in merged.values())
+        assert daily_windows.key(original)==initial and len(original["legs"]) == size
+        assert len({t["proposal"] for t in merged.values()}) == len(merged)
+
+
+def test_two_review_markets_per_match_all_books_and_only_confirmed_picks():
+    import daily_windows
+    pool, _ = reviewed_pool([120,120])
+    for legs in pool.values():
+        a = legs[0]
+        for market,point in [("totals",1.5),("totals",2.5),("spreads",1.5),("btts",None)]:
+            legs.append(dict(a,contract=[market,"Over",point,None],pick=market,forecast=dict(a["forecast"],market=market)))
+    trimmed = daily_windows.review_pool(pool,[{"legs":pool["A"][:1]}])
+    assert len(trimmed["A"])==len(trimmed["B"])==3
+    assert {second.identity(l) for l in trimmed["A"]}=={second.identity(l) for l in trimmed["B"]}
+    assert len({l["contract"][0] for l in trimmed["A"] if l["match_id"]=="0"}) == 2
+    reviews = [dict(identity=second.identity(l), match_id=l["match_id"], decision="accepted") for l in pool["A"]]
+    tickets = [dict(proposal=str(i),active=l["match_id"]=="0",legs=[l]) for i,l in enumerate(pool["A"])]
+    shown = daily_windows.selected_reviews(tickets+tickets, reviews)
+    assert len(shown)==2 and len({d["market"] for d in shown})==2
+    assert {d["match_id"] for d in shown}=={"0"}
+
+
+@pytest.mark.asyncio
+async def test_partial_score_survives_until_the_last_leg_then_only_counts():
+    from mongomock_motor import AsyncMongoMockClient
+    from daily_windows import display_groups
+    db=AsyncMongoMockClient().results
+    t=next(iter(slot_tickets([60,120]).values()))
+    t.update(day="2027-01-01",captured_at=NOW.isoformat(),result="pending")
+    await db.daily_selections.insert_one(t.copy())
+    async def finish(l):
+        await db.scores_archive.insert_one({**l,"event_id":l["match_id"],"completed":True,
+            "scores":[{"name":l["home_team"],"score":"2"},{"name":l["away_team"],"score":"0"}]})
+    await finish(t["legs"][0])
+    now=NOW+timedelta(minutes=110)
+    await review.settle(db,{},now)
+    partial=await db.daily_selections.find_one({})
+    assert partial["leg_results"]==["won",None]
+    visible,tracking,counts=display_groups([partial],[partial],{},now)
+    assert not visible and len(tracking)==1 and counts["won"]==0
+    await db.scores_archive.delete_many({})
+    await finish(t["legs"][1])
+    await review.settle(db,{},now+timedelta(hours=2))
+    done=await db.daily_selections.find_one({})
+    visible,tracking,counts=display_groups([done],[done],{},now+timedelta(hours=2))
+    assert not visible and not tracking and counts["won"]==1
+
+
+def test_single_leaves_cards_at_kickoff_before_result_arrives():
+    from daily_windows import display_groups
+    t=next(iter(slot_tickets([60]).values()))
+    t.update(result="pending")
+    visible,tracking,counts=display_groups([t],[t],{},NOW+timedelta(minutes=60))
+    assert not visible and not tracking and counts["pending"]==1

@@ -207,7 +207,7 @@ def strict_leg(leg):
                 and abs(view["market_pct"]-primary) <= 7)
 
 
-def choose(by_book,stats,*,reviewed, by_size=False):
+def choose(by_book,stats,*,reviewed, by_size=False, required=frozenset()):
     def probability(leg):
         return leg["review"]["estimate"] if reviewed else leg["forecast"]["probability"]
 
@@ -238,17 +238,35 @@ def choose(by_book,stats,*,reviewed, by_size=False):
     for book, pool in by_book.items():
         unique = {}
         for leg in sorted(pool,key=lambda l:(-probability(l),-l["books"],l["match_id"])):
-            if reviewed:
+            if reviewed and not required:
                 consider(book,[leg],"single",leg["odds"],probability(leg)/100,False)
             if leg["forecast"]["probability"] < MIN_LEG:
                 continue
             # Keep both the strongest line and strict alternatives per price bracket.
             strict = reviewed and strict_leg(leg)
             unique.setdefault((leg["match_id"],round(leg["odds"],2),strict),leg)
-        legs = sorted(unique.values(),key=lambda l:(reviewed and strict_leg(l), probability(l)),reverse=True)[:48]
-        kickoffs = {l["match_id"]: timestamp(l["commence_time"]) for l in legs}
-        for size in ((2,3) if reviewed else (2,3,4)):
-            for group in combinations(legs if size < 4 else legs[:22],size):
+        legs = sorted(unique.values(),key=lambda l:(reviewed and strict_leg(l), probability(l)),reverse=True)
+        if required:
+            # One more independently reviewed fixture. Never change the existing
+            # contracts or borrow a leg from a different operator.
+            fixed = tuple(l for l in pool if daily_review.identity(l) in required)
+            if (len(fixed) != len(required) or any(l["forecast"]["probability"] < MIN_LEG for l in fixed)):
+                continue
+            sizes = (len(fixed)+1,)
+        else:
+            fixed = ()
+            sizes = (2,3,4)
+        kickoffs = {l["match_id"]: timestamp(l["commence_time"]) for l in legs + list(fixed)}
+        for size in sizes:
+            # A four-leg ticket must still clear 55% jointly. Even its
+            # strongest possible product can fail, so prune before enumeration.
+            choices = legs if fixed else legs[:22 if size == 4 else 48]
+            if size == 4 and not fixed:
+                upper = sorted((probability(l)/100 for l in choices), reverse=True)[:4]
+                if len(upper) < 4 or prod(upper) < MIN_JOINT:
+                    continue
+            for extra in combinations(choices, size-len(fixed)):
+                group = fixed + extra
                 starts = [kickoffs[l["match_id"]] for l in group]
                 if max(starts) - min(starts) > WINDOW:
                     continue
@@ -278,7 +296,7 @@ def choose(by_book,stats,*,reviewed, by_size=False):
 
     if by_size:
         # Keep a viable triple visible even if a double has a higher hit rate.
-        sizes = [size for size in (2,3) if size in finalists] or ([1] if 1 in finalists else [])
+        sizes = [size for size in (2,3,4) if size in finalists] or ([1] if 1 in finalists else [])
         return {size:max(finalists[size].values(), key=robust)[1] for size in sizes}, stats
 
     bands = [b for b in TARGETS if b in finalists]

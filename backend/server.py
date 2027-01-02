@@ -13560,7 +13560,8 @@ async def _daily_feedback(now):
     return await _daily_history.get("feedback",900,read,stale_seconds=600)
 
 
-async def _review_daily_pool(pool, stats, snapshot, docs, now):
+async def _review_daily_pool(pool, stats, snapshot, docs, now, saved):
+    pool = daily_windows.review_pool(pool, saved)
     legs={daily_review.identity(l):l for legs in pool.values() for l in legs}
     stats["initial"]=stats["eligible"]
     if not legs:
@@ -13582,7 +13583,7 @@ async def _review_daily_pool(pool, stats, snapshot, docs, now):
     stats.update(eligible=len({l["match_id"] for lines in passed.values() for l in lines}),
                  reviewed_lines=len(details), approved_lines=len(accepted))
     approved_books = {(daily_review.identity(leg), book): leg for book, legs in passed.items() for leg in legs}
-    tickets,stats=await _run_analysis(daily_windows.choose,passed,stats)
+    tickets,stats=await _run_analysis(daily_windows.choose,passed,stats,saved)
     return tickets,stats,details,accepted,approved_books
 
 
@@ -13623,8 +13624,10 @@ async def _check_daily_selections():
                 logging.getLogger("winpulse.stats").warning("Optional football metrics unavailable (%s)",type(exc).__name__)
         pool, stats = await _run_analysis(partial(daily_selection.shortlist,extended=True), snapshot["matches"],
             snapshot.get("combo_inputs") or [], docs, now)
-        tickets,stats,details,accepted,approved_books = await _review_daily_pool(pool,stats,snapshot,docs,now)
-        daily_selection.alternatives(snapshot.get("combo_inputs") or [],tickets,snapshot["matches"])
+        saved = await db.daily_selections.find(
+            {"day":day, "result":"pending", "slot":{"$exists":True}, "start":{"$gt":now.isoformat()}},
+            {"legs":1, "proposal":1, "slot":1}).to_list(length=None)
+        tickets,stats,details,accepted,approved_books = await _review_daily_pool(pool,stats,snapshot,docs,now,saved)
         trend = daily_selection.watch(snapshot["matches"],snapshot.get("forecasts") or {},docs,details,now,
                                       snapshot.get("combo_inputs") or []) if not tickets else None
         captured = datetime.now(timezone.utc)
@@ -13643,6 +13646,7 @@ async def _check_daily_selections():
         _daily_check = state
         records = await db.daily_selections.find({"day":day,"slot":{"$exists":True}}).to_list(length=None)
         checked = daily_windows.reconcile(records, state, snapshot, captured, True)
+        daily_windows.prefer(checked, state)
         changes = []
         for ticket in checked:
             status = ticket["status"]
@@ -13659,10 +13663,12 @@ async def _check_daily_selections():
         if changes:
             await db.daily_selections.bulk_write(changes, ordered=False)
         logging.getLogger("uvicorn.error").info(
-            "Daily windows %s matches=%d models=%d eligible=%d slots=%s confirmed=%d retained=%d",
+            "Daily windows %s matches=%d models=%d eligible=%d slots=%s confirmed=%d retained=%d preferred=%s visible_reviews=%d",
             day, stats["matches"], stats["models"], stats["eligible"],
-            [(slot,t["band"],len(t["legs"])) for slot,t in tickets.items()],
-            sum(t["active"] for t in checked), len(checked))
+            [(t["slot"],t["band"],len(t["legs"])) for t in tickets.values()],
+            sum(t["active"] for t in checked), len(checked),
+            next((t["slot"] for t in checked if t.get("preferred")), None),
+            len(daily_windows.selected_reviews(checked, details)))
 
 
 async def _projection_worker():
@@ -13710,9 +13716,20 @@ async def admin_daily_selections(response: Response, payload:dict=Depends(get_cu
     now = datetime.now(timezone.utc)
     snapshot = dict(_prediction_cache)
     fresh = time.monotonic()-state.get("at",0) <= 300
-    archived = daily_windows.reconcile(records, state, snapshot, now, fresh)
-    today, opportunities = daily_windows.arrange(archived)
-    archived.extend(dict(t, active=False, status="legacy") for t in records if not t.get("slot"))
+    checked = daily_windows.reconcile(records, state, snapshot, now, fresh)
+    visible, tracking, day_stats = daily_windows.display_groups(records, checked, snapshot, now)
+    daily_windows.prefer(visible, state)
+    today, opportunities = daily_windows.arrange(visible)
+    reviews = daily_windows.selected_reviews(today + opportunities, state.get("details", []))
+    # The change log contains no repeat of the match sheets or alternative markets.
+    archived = [{k:t.get(k) for k in ("proposal","slot","start","end","changes","captured_at")}
+                for t in visible if t.get("changes")]
+    for ticket in visible:
+        ticket.pop("changes", None)
+        for leg in ticket["legs"]:
+            leg.pop("alternatives", None)
+            if leg.get("review"):
+                leg["review"] = {k:leg["review"].get(k) for k in ("estimate","second","market_pct","market_books")}
     current = {str(m.get("id")):m for m in snapshot.get("matches") or []}
     trend = state.get("trend") if fresh and state.get("revision")==snapshot.get("timestamp") else None
     if trend and not match_forecast.upcoming(current.get(str(trend["match_id"]),{}),now):
@@ -13721,18 +13738,14 @@ async def admin_daily_selections(response: Response, payload:dict=Depends(get_cu
         rows = await db.projection_history.find(
             {"version":projection_review.VERSION,"captured_at":{"$gte":(now-timedelta(days=90)).isoformat()}},
             {"forecast":1,"sport_key":1,"result":1,"_id":0}).sort("captured_at",-1).limit(15000).to_list(length=15000)
-        reviewed = await db.projection_history.find(
-            {"version":daily_review.VERSION,"captured_at":{"$gte":(now-timedelta(days=90)).isoformat()}},
-            {"forecast":1,"decision":1,"second":1,"estimate":1,"result":1,"_id":0}
-            ).sort("captured_at",-1).limit(15000).to_list(length=15000)
-        return await _run_analysis(projection_review.summarize, rows),daily_review.compare(reviewed)
-    evaluation,comparison = await _projection_reports.get(day, 120, report, stale_seconds=300)
+        return await _run_analysis(projection_review.summarize, rows)
+    evaluation = await _projection_reports.get(day, 120, report, stale_seconds=300)
     return dict(day=day,checked_at=state.get("checked_at"),stats=state.get("stats"),tickets=today,
-                archive=archived, opportunities=opportunities, trend=trend,
+                archive=archived, opportunities=opportunities, trend=trend, tracking=tracking, day_stats=day_stats,
                 checking=not fresh or snapshot.get("warming_history") or state.get("revision") != snapshot.get("timestamp"),
                 performance=daily_selection.performance(recent,day),
                 history=[{k:t.get(k) for k in ("day","slot","band","result","odds","probability")} for t in recent if t["day"]!=day],
-                reviews=state.get("details",[]), comparison=comparison,
+                reviews=reviews,
                 evaluation=evaluation, minimum_leg=daily_selection.MIN_LEG, minimum_joint=round(100*daily_selection.MIN_JOINT))
 
 

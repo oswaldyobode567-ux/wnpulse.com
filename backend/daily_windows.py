@@ -14,7 +14,71 @@ def key(ticket):
     return hashlib.sha256("|".join(identities).encode()).hexdigest()[:24]
 
 
-def choose(passed, stats):
+def review_pool(pool, records):
+    """Two distinct markets per fixture, retaining all bookmakers on those exact lines."""
+    previous = {daily_review.identity(l) for t in records for l in t["legs"]}
+    choices = defaultdict(dict)
+    for legs in pool.values():
+        for leg in legs:
+            token = daily_review.identity(leg)
+            score = (leg["forecast"]["probability"], leg["books"], leg["team_games"], token)
+            choices[leg["match_id"]][token] = (leg["contract"][0], score)
+    allowed = set()
+    for options in choices.values():
+        # Keep one viable previous choice in contention. Reserve space for
+        # new information, even if several old lines exist for a match.
+        kept = previous.intersection(options)
+        pinned = max(kept, key=lambda x: options[x][1], default=None)
+        families = set()
+        for token in sorted(options, key=lambda x: (x == pinned, options[x][1]), reverse=True):
+            family = options[token][0]
+            if family in families:
+                continue
+            allowed.add(token)
+            families.add(family)
+            if len(families) == 2:
+                break
+    return {book: [leg for leg in legs if daily_review.identity(leg) in allowed]
+            for book, legs in pool.items()}
+
+
+def prepare(ticket, slot, order):
+    legs = sorted(ticket["legs"], key=lambda l: timestamp(l["commence_time"]))
+    ticket.update(legs=legs, slot=slot, start=legs[0]["commence_time"], slot_order=order,
+                  end=legs[-1]["commence_time"], proposal=key(ticket))
+
+
+def extend(tickets, passed, records, stats):
+    """Revisit saved singles, doubles and triples against the new pool before kickoff."""
+    existing = {t["proposal"] for t in records}
+    covered = [{daily_review.identity(l) for l in t["legs"]} for t in tickets.values()]
+    for original in records:
+        if len(original["legs"]) >= 4:
+            continue
+        required = frozenset(daily_review.identity(l) for l in original["legs"])
+        if any(required < group for group in covered):
+            continue
+        earliest = min(timestamp(l["commence_time"]) for l in original["legs"])
+        latest = max(timestamp(l["commence_time"]) for l in original["legs"])
+        pool = {}
+        for book, legs in passed.items():
+            near = [l for l in legs if latest - daily.WINDOW <= timestamp(l["commence_time"]) <= earliest + daily.WINDOW]
+            if len(near) > len(required) and required.issubset(daily_review.identity(l) for l in near):
+                pool[book] = near
+        if not pool:
+            continue
+        options, _ = daily.choose(pool, stats, reviewed=True, by_size=True, required=required)
+        for ticket in options.values():
+            prepare(ticket, original["slot"], 4)
+            if ticket["proposal"] in existing:
+                continue
+            ticket["extends"] = original["proposal"]
+            tickets["extension-" + ticket["proposal"]] = ticket
+            existing.add(ticket["proposal"])
+            covered.append({daily_review.identity(l) for l in ticket["legs"]})
+
+
+def choose(passed, stats, records=()):
     """Compare exact lines at one book, using a moving hour rather than clock buckets."""
     starts = sorted({timestamp(l["commence_time"]) for legs in passed.values() for l in legs})
     tickets = {}
@@ -36,11 +100,11 @@ def choose(passed, stats):
         ranked = sorted(candidates.values(), reverse=True,
                         key=lambda t: (t["strict"], t["probability"], t["simulation"]["p10"]))
         for order, ticket in enumerate(ranked):
-            legs = sorted(ticket["legs"], key=lambda l: timestamp(l["commence_time"]))
-            ticket.update(legs=legs, slot=slot, start=legs[0]["commence_time"], slot_order=order,
-                          end=legs[-1]["commence_time"], proposal=key(ticket))
-            tickets[slot if not order else slot + "-alt"] = ticket
+            prepare(ticket, slot, order)
+            suffix = ("", "-alt", "-four")[order]
+            tickets[slot + suffix] = ticket
         starts = [t for t in starts if t > (anchor if 1 in candidates else end)]
+    extend(tickets, passed, records, stats)
     return tickets, stats
 
 
@@ -64,6 +128,7 @@ def reconcile(records, state, snapshot, now, fresh):
         if fresh and same and candidate:
             book = candidate["book"]
             ticket["current_operator"] = candidate["operator"]
+            ticket["current_book"] = book
         if ticket["result"] != "pending":
             reasons.append("settled")
         if timestamp(ticket["start"]) <= now:
@@ -135,8 +200,76 @@ def arrange(rows):
     main, opportunities = [], []
     for slot in sorted(by_slot):
         group = sorted(by_slot[slot], key=lambda r: (r["captured_at"], r.get("slot_order", 0)))
-        first = group[0]
-        if first["status"] not in ("settled", "started"):
-            main.append(first)
-        opportunities.extend(t for t in group[1:] if t["status"] not in ("settled", "started"))
+        visible = [t for t in group if t["status"] not in ("settled", "started")]
+        if visible:
+            main.append(visible[0])
+            opportunities.extend(visible[1:])
     return main, opportunities
+
+
+def selected_reviews(tickets, details):
+    """Only contracts present on currently confirmed tickets, with no duplicates."""
+    by_identity = {r["identity"]: r for r in details if r.get("decision") == "accepted"}
+    seen = defaultdict(set)
+    result = []
+    for ticket in sorted(tickets, key=lambda t: not t.get("preferred")):
+        if not ticket["active"]:
+            continue
+        for leg in ticket["legs"]:
+            mid, market = leg["match_id"], leg["contract"][0]
+            info = by_identity.get(daily_review.identity(leg))
+            if not info or market in seen[mid] or len(seen[mid]) >= 2:
+                continue
+            seen[mid].add(market)
+            result.append(dict(info, commence_time=leg["commence_time"], market=market,
+                               proposal=ticket["proposal"]))
+    return result
+
+
+def prefer(tickets, state):
+    """One current combination. Rank reviewed estimates, never a single or an expired offer."""
+    candidates = [t for t in tickets if t["active"] and len(t["legs"]) > 1]
+    if not candidates:
+        return
+    def score(ticket):
+        book = ticket.get("current_book", ticket["book"])
+        legs = [state["approved_books"][daily_review.identity(l), book] for l in ticket["legs"]]
+        warnings = sum(len(l["review"]["flags"]) for l in legs)
+        p = ticket["current_probability"]
+        return (p - 2*daily_review.dependence(legs) - warnings, p,
+                min(l["books"] for l in legs), -timestamp(ticket["start"]).timestamp())
+    max(candidates, key=score)["preferred"] = True
+
+
+def display_groups(records, rows, snapshot, now):
+    """Only pending pregame tickets or unfinished combinations can contain team names."""
+    current = {m["id"]: m for m in snapshot.get("matches", [])}
+    upcoming_rows, tracking = [], []
+    counts = dict(won=0, lost=0, ungraded=0, pending=0)
+    by_id = {r["proposal"]: r for r in rows}
+    for t in records:
+        status = t["result"]
+        if status != "pending":
+            counts[status if status in counts else "ungraded"] += 1
+            continue
+        states = t.get("leg_results") or []
+        started, remaining = False, False
+        for index, leg in enumerate(t["legs"]):
+            match = current.get(leg["match_id"], {})
+            done = bool((index < len(states) and states[index]) or match.get("completed")
+                        or match.get("is_finished") or match.get("cancelled"))
+            live = bool(match.get("is_live"))
+            before = timestamp(leg["commence_time"]) > now
+            started |= done or live or not before
+            remaining |= not done and (live or before)
+        row = by_id.get(t.get("proposal"))
+        if not started:
+            if row:
+                upcoming_rows.append(row)
+        elif len(t["legs"]) > 1 and remaining and "lost" not in states:
+            tracking.append(dict(proposal=t.get("proposal",t.get("_id")), legs=[
+                {k: leg[k] for k in ("match_id","home_team","away_team","pick","commence_time")}
+                for leg in t["legs"]], leg_results=states, end=t["legs"][-1]["commence_time"]))
+        else:
+            counts["pending"] += 1
+    return upcoming_rows, tracking, counts

@@ -72,7 +72,7 @@ async def settle(db, secondary, now):
     # Include every saved window, including subsequent opportunities. Do not
     # let older tickets without confirmed scores starve the recent ones.
     tickets = await db.daily_selections.find({"result":"pending","captured_at":{"$gte":after}},
-        {"legs":1,"captured_at":1}).to_list(length=None)
+        {"legs":1,"leg_results":1,"captured_at":1}).to_list(length=None)
     ids = {row["match_id"] for row in rows}
     ids.update(leg["match_id"] for ticket in tickets for leg in ticket["legs"])
     if not ids:
@@ -91,10 +91,16 @@ async def settle(db, secondary, now):
     if ops:
         await db.projection_history.bulk_write(ops,ordered=False)
     for ticket in tickets:
-        states = [resolve(dict(leg, captured_at=ticket["captured_at"])) for leg in ticket["legs"]]
+        previous = ticket.get("leg_results") or []
+        states = [resolve(dict(leg, captured_at=ticket["captured_at"])) or
+                  (previous[i] if i < len(previous) else None)
+                  for i,leg in enumerate(ticket["legs"])]
         result = ("lost" if "lost" in states else "pending" if None in states
                   else "won" if all(v=="won" for v in states) else "ungraded")
-        if result != "pending":
+        if result == "pending" and any(states) and states != previous:
+            await db.daily_selections.update_one({"_id":ticket["_id"], "result":"pending"},
+                {"$set":{"leg_results":states}})
+        elif result != "pending":
             await db.daily_selections.update_one({"_id":ticket["_id"],"result":"pending"},
                 {"$set":{"result":result,"leg_results":states,"resolved_at":now.isoformat()}})
 
