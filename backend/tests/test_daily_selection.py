@@ -587,3 +587,106 @@ def test_single_leaves_cards_at_kickoff_before_result_arrives():
     t.update(result="pending")
     visible,tracking,counts=display_groups([t],[t],{},NOW+timedelta(minutes=60))
     assert not visible and not tracking and counts["pending"]==1
+
+
+def test_open_football_fixture_compares_quoted_lower_bound_against_ceiling():
+    import daily_windows
+    pool, _ = reviewed_pool([100], p=81)
+    stats, _ = history()
+    for r in stats["h0|a0"]["history_home"][:4]:
+        r["goals_for"] = 4
+    for legs in pool.values():
+        for side,point,p in [("Under",4.5,83),("Under",3.5,70),("Over",1.5,80),("Over",2.5,74)]:
+            legs.append(dict(legs[0],contract=["totals",side,point,None],pick=side,
+                             forecast=dict(market="totals",side=side,point=point,probability=p)))
+    trimmed = daily_windows.review_pool(pool,[],stats,NOW)
+    for legs in trimmed.values():
+        assert [(l["contract"][1],l["contract"][2]) for l in legs] == [("Under",4.5),("Over",1.5)]
+    u,o = trimmed["A"]
+    samples = second.team_form(u,stats["h0|a0"],[],NOW)
+    profile = second.context(u,samples,{}, {},NOW)
+    assert "open" in second.risk_flags(u,{"context":profile})
+    assert "open" not in second.risk_flags(o,{"context":profile})
+    assert second.replay(u,samples)["narrow_hits"]==4
+    assert second.replay(o,samples)["narrow_hits"]==0
+    assert len(daily_windows.review_pool({"A":[u]},[],stats,NOW)["A"])==1
+    assert daily_windows.review_pool(pool,[],{},NOW)["A"][0]["contract"][0]=="h2h"
+
+
+def test_one_goal_sensitivity_breaks_close_rankings_even_at_same_price():
+    pool, stats = reviewed_pool([100,110], p=84)
+    for legs in pool.values():
+        original = legs[0]
+        for side,point,p,narrow in [("Under",4.5,85,8),("Over",1.5,84,0)]:
+            leg = dict(original,contract=["totals",side,point,None],
+                       forecast=dict(market="totals",side=side,point=point,probability=p),
+                       review=dict(original["review"], estimate=p,narrow_hits=narrow,sample=20))
+            if side=="Under":
+                legs[0]=leg
+            else:
+                legs.append(leg)
+    t = daily.choose(pool,stats,reviewed=True,by_size=True)[0][2]
+    assert next(l for l in t["legs"] if l["match_id"]=="0")["contract"][1]=="Over"
+    assert t["probability"]==70.56
+
+
+@pytest.mark.asyncio
+async def test_tipoff_drift_and_immediate_grading_preserve_original_market():
+    from mongomock_motor import AsyncMongoMockClient
+    db=AsyncMongoMockClient().results
+    l=reviewed_pool([60,120])[0]["A"][1]
+    l.update(forecast=dict(market="totals",side="Over",point=223.5))
+    t=dict(legs=[l],result="pending",captured_at=NOW.isoformat())
+    await db.daily_selections.insert_one(t.copy())
+    row=dict(l,captured_at=t["captured_at"])
+    score=dict(l,event_id=l["match_id"],completed=True,
+               commence_time=(NOW+timedelta(minutes=122)).isoformat(),
+               scores=[dict(name=l["home_team"],score="107"),dict(name=l["away_team"],score="121")])
+    assert review.final(row,score,{})=="won"
+    assert review.final(dict(row,forecast=dict(row["forecast"],side="Under")),score,{})=="lost"
+    assert not review.final(row,dict(score,event_id="other"),{})
+    assert not review.final(row,dict(score,home_team="other"),{})
+    assert not review.final(row,dict(score,completed=False),{})
+    assert not review.final(row,dict(score,commence_time=(NOW+timedelta(minutes=136)).isoformat()),{})
+    assert not review.final(dict(row,captured_at=(NOW+timedelta(minutes=119)).isoformat()),
+                            dict(score,commence_time=(NOW+timedelta(minutes=118)).isoformat()),{})
+    assert not review.final(dict(row,sport_key="soccer_epl"),dict(score,sport_key="soccer_epl"),{})
+    await db.scores_archive.insert_one(score)
+    now=NOW+timedelta(hours=5)
+    await review.settle(db,None,now,tickets_only=True)
+    done=await db.daily_selections.find_one({})
+    assert done["result"]=="won" and done["leg_results"]==["won"] and done["legs"]==[l]
+    await review.settle(db,None,now+timedelta(minutes=1),tickets_only=True)
+    assert await db.daily_selections.find_one({})==done
+
+
+@pytest.mark.asyncio
+async def test_score_commit_signals_ticket_worker_and_settles_without_catalogue():
+    import asyncio
+    import odds_service
+    import server
+    from mongomock_motor import AsyncMongoMockClient
+    db=AsyncMongoMockClient().results
+    t=next(iter(slot_tickets([60]).values()))
+    l=t["legs"][0]
+    start=datetime.now(timezone.utc)-timedelta(hours=3)
+    l.update(commence_time=start.isoformat(), forecast=dict(market="totals",side="Under",point=4.5))
+    t.update(day=start.date().isoformat(),captured_at=(start-timedelta(hours=1)).isoformat(),result="pending")
+    await db.daily_selections.insert_one(t)
+    ready = asyncio.Event()
+    with patch.object(server,"db",db),patch.object(server,"final_scores_updated",ready),patch.object(odds_service,"final_scores_updated",ready):
+        worker=asyncio.create_task(server._daily_ticket_worker())
+        try:
+            await asyncio.sleep(.05)
+            assert (await db.daily_selections.find_one({}))["result"]=="pending"
+            score=dict(l,id=l["match_id"],completed=True,
+                       scores=[dict(name=l["home_team"],score=2),dict(name=l["away_team"],score=3)])
+            await odds_service._archive_scores(db,[score])
+            for _ in range(50):
+                if (await db.daily_selections.find_one({}))["result"]=="lost":
+                    break
+                await asyncio.sleep(.02)
+            assert (await db.daily_selections.find_one({}))["result"]=="lost"
+        finally:
+            worker.cancel()
+            await asyncio.gather(worker,return_exceptions=True)

@@ -69,16 +69,26 @@ def team_form(match, stats, history, now):
     return rows
 
 
+def open_fixture(samples):
+    return any(sum(x+y >= 4 for _, (_,x,y,_) in games) >= .4*len(games)
+               for games in samples.values() if games)
+
+
 def replay(leg, samples):
     """Estimate a market from intact past score pairs, retaining intra-game dependence."""
     hits = {}
+    narrow = set()
     market,raw,point,team = leg["contract"]
+    goals = market == "totals" and leg["sport_key"].startswith("soccer_")
     for side in SIDES:
         for index,(key,(_,scored,conceded,venue)) in enumerate(samples[side]):
             pair = (scored,conceded) if side=="home" else (conceded,scored)
             mass = _score_market_mass([(*pair,1.)],market,raw,point,team,leg["home_team"],leg["away_team"])
             if not mass or mass["push"]:
                 return None
+            # How many recent wins would flip with a single adverse goal?
+            if goals and mass["win"] and abs(scored+conceded-point) == .5:
+                narrow.add(key)
             weight = 2 ** (-index/6) * (1.25 if venue==side else 1)
             if key in hits and hits[key][0]!=mass["win"]:
                 return None
@@ -89,7 +99,7 @@ def replay(leg, samples):
     # Uniform beta prior, fractional effective counts for recency/venue weighting.
     a,b = 1+rate*effective,1+(1-rate)*effective
     return dict(second=round(100*a/(a+b),2), sample=len(hits), hits=int(sum(v[0] for v in hits.values())),
-                alpha=a,beta=b)
+                alpha=a,beta=b, narrow_hits=len(narrow) if goals else None, goal_side=raw if goals else None)
 
 
 def enrich_docs(matches, docs, mappings, rows, now):
@@ -230,7 +240,7 @@ def risk_flags(leg, info):
     if leg["forecast"].get("market")=="totals" and leg.get("sport_key","").startswith("soccer_"):
         line=leg["forecast"]["point"]
         a,b = profile["home"], profile["away"]
-        if side=="Under" and line==3.5 and any(s["four_plus"]/s["games"]>=.4 for s in (a,b)):
+        if side=="Under" and line in (3.5,4.5) and any(s["four_plus"]/s["games"]>=.4 for s in (a,b)):
             flags.append("open")
         if all(s.get("xg_games") for s in (a,b)):
             expected=(a["xg"]+b["xg"]+a["xga"]+b["xga"])/2
@@ -322,6 +332,18 @@ def check_pool(pool,matches,docs,now,stats_map,observed,tables,openings,closed):
     details=[dict(identity=k,match_id=l["match_id"],home_team=l["home_team"],away_team=l["away_team"],
                   pick=l["pick"],primary=l["forecast"]["probability"],**checks[k]) for k,l in unique.items()]
     return passed,details,first,records
+
+
+def ranking_risk(group):
+    # A sensitivity check for close rankings only. Do not present a hypothetical
+    # extra goal as an observed failure or alter the saved probability.
+    penalty = 0.
+    for leg in group:
+        view = leg["review"]
+        penalty += len(view["flags"])
+        if view.get("narrow_hits") and view.get("sample"):
+            penalty += 5 * view["narrow_hits"] / view["sample"]
+    return penalty
 
 
 def dependence(group):

@@ -29,6 +29,7 @@ function ReviewDetail({info, teams}) {
   return <div className="mt-2 space-y-2 text-xs leading-5 text-slate-600">
     <p>{info.market_pct != null ? <>Consensus hors marge · <b>{pct(info.market_pct)}</b> sur {info.market_books} opérateurs</> : "Consensus hors marge indisponible"}</p>
     <p>{info.hits} réussites sur {info.sample} scores rejoués. Les matchs récents et les conditions domicile ou extérieur comparables pèsent davantage.</p>
+    {info.narrow_hits!=null && <p>Sur ces {info.sample} matchs, {info.narrow_hits} auraient basculé de gagnant à perdant avec un but {info.goal_side==="Over"?"de moins":"de plus"}. Ce risque intervient dans le classement.</p>}
     {["home","away"].map((side,i)=>{
       const s=info.context[side];
       return <p key={side}><strong>{teams[i]}</strong> · {s.wins} victoires en {s.games} matchs · {s.rest_hours} h entre les coups d’envoi · {s.last_away} sur 3 à l’extérieur

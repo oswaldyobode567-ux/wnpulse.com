@@ -214,7 +214,7 @@ def choose(by_book,stats,*,reviewed, by_size=False, required=frozenset()):
     finalists = defaultdict(dict)
     def consider(book,group,band,odds,joint,strict):
         exposure = daily_review.dependence(group) if reviewed else 0
-        warnings = sum(len(l["review"]["flags"]) for l in group) if reviewed else 0
+        warnings = daily_review.ranking_risk(group) if reviewed else 0
         # Ranking penalties do not modify displayed probabilities.
         rank = (strict, joint - .02*exposure - .01*warnings, joint,
                 sum(l["squad"]=="confirmed" for l in group), min(l["books"] for l in group),
@@ -244,7 +244,9 @@ def choose(by_book,stats,*,reviewed, by_size=False, required=frozenset()):
                 continue
             # Keep both the strongest line and strict alternatives per price bracket.
             strict = reviewed and strict_leg(leg)
-            unique.setdefault((leg["match_id"],round(leg["odds"],2),strict),leg)
+            # Equal prices on two reviewed markets can have very different downside.
+            unique.setdefault((leg["match_id"],round(leg["odds"],2),strict,
+                               tuple(leg["contract"]) if reviewed else None),leg)
         legs = sorted(unique.values(),key=lambda l:(reviewed and strict_leg(l), probability(l)),reverse=True)
         if required:
             # One more independently reviewed fixture. Never change the existing

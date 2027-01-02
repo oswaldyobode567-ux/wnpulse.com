@@ -14,7 +14,14 @@ def key(ticket):
     return hashlib.sha256("|".join(identities).encode()).hexdigest()[:24]
 
 
-def review_pool(pool, records):
+def review_family(leg):
+    market, side, *_ = leg["contract"]
+    if market == "totals" and leg["sport_key"].startswith("soccer_"):
+        return (market, side)
+    return (market, None)
+
+
+def review_pool(pool, records, stats_map=None, now=None):
     """Two distinct markets per fixture, retaining all bookmakers on those exact lines."""
     previous = {daily_review.identity(l) for t in records for l in t["legs"]}
     choices = defaultdict(dict)
@@ -22,15 +29,29 @@ def review_pool(pool, records):
         for leg in legs:
             token = daily_review.identity(leg)
             score = (leg["forecast"]["probability"], leg["books"], leg["team_games"], token)
-            choices[leg["match_id"]][token] = (leg["contract"][0], score)
+            choices[leg["match_id"]][token] = (review_family(leg), score, leg)
     allowed = set()
     for options in choices.values():
         # Keep one viable previous choice in contention. Reserve space for
         # new information, even if several old lines exist for a match.
         kept = previous.intersection(options)
         pinned = max(kept, key=lambda x: options[x][1], default=None)
+        order = sorted(options, key=lambda x: (x == pinned, options[x][1]), reverse=True)
+        top = options[order[0]][2]
+        # If a high ceiling leads on an open fixture, explicitly compare the
+        # strongest qualifying lower bound. Never invent or relax a quote.
+        if (review_family(top) == ("totals", "Under") and top["contract"][2] in (3.5, 4.5)
+                and now and stats_map):
+            opposite = next((k for k in order if options[k][0] == ("totals", "Over")
+                             and options[k][2]["contract"][2] in (1.5, 2.5)), None)
+            if opposite:
+                stats = daily_review.lookup_real_stats(stats_map, top["home_team"], top["away_team"]) or {}
+                samples = daily_review.team_form(top, stats, [], now)
+                if samples and daily_review.open_fixture(samples):
+                    order.remove(opposite)
+                    order.insert(1, opposite)
         families = set()
-        for token in sorted(options, key=lambda x: (x == pinned, options[x][1]), reverse=True):
+        for token in order:
             family = options[token][0]
             if family in families:
                 continue
@@ -216,12 +237,12 @@ def selected_reviews(tickets, details):
         if not ticket["active"]:
             continue
         for leg in ticket["legs"]:
-            mid, market = leg["match_id"], leg["contract"][0]
+            mid, market = leg["match_id"], review_family(leg)
             info = by_identity.get(daily_review.identity(leg))
             if not info or market in seen[mid] or len(seen[mid]) >= 2:
                 continue
             seen[mid].add(market)
-            result.append(dict(info, commence_time=leg["commence_time"], market=market,
+            result.append(dict(info, commence_time=leg["commence_time"], market=market[0],
                                proposal=ticket["proposal"]))
     return result
 
@@ -234,7 +255,7 @@ def prefer(tickets, state):
     def score(ticket):
         book = ticket.get("current_book", ticket["book"])
         legs = [state["approved_books"][daily_review.identity(l), book] for l in ticket["legs"]]
-        warnings = sum(len(l["review"]["flags"]) for l in legs)
+        warnings = daily_review.ranking_risk(legs)
         p = ticket["current_probability"]
         return (p - 2*daily_review.dependence(legs) - warnings, p,
                 min(l["books"] for l in legs), -timestamp(ticket["start"]).timestamp())

@@ -37,15 +37,23 @@ def final(row, score, secondary):
     if score and score.get("completed") is True and str(score.get("event_id")) == str(row["match_id"]):
         if score.get("sport_key") != row["sport_key"]:
             return None
-        values = {s.get("name"):s.get("score") for s in score.get("scores") or []}
+        scores = score.get("scores") or []
+        if not isinstance(scores, list) or len(scores) != 2 or not all(isinstance(s, dict) for s in scores):
+            return None
+        values = {s.get("name"):s.get("score") for s in scores}
         pair = (values.get(h), values.get(a))
     elif raw and str(raw.get("status")).lower() in {"finished","settled","completed","ended"}:
         score = raw
         pair = (raw.get("home_score"), raw.get("away_score"))
     else:
         return None
+    actual = timestamp(score.get("commence_time"))
+    # Basketball feeds often replace the advertised time with actual tip-off.
+    # Only allow small shifts on the same primary event and before both starts.
+    tolerance = timedelta(minutes=15 if row["sport_key"].startswith("basketball_")
+                          and score.get("event_id") is not None else 0)
     if (score.get("home_team") != h or score.get("away_team") != a
-            or timestamp(score.get("commence_time")) != start):
+            or not actual or captured >= actual or abs(actual-start) > tolerance):
         return None
     if f.get("regulation"):
         # A final score including overtime cannot resolve a regulation-only bet.
@@ -62,24 +70,34 @@ def final(row, score, secondary):
         return "won" if mass["win"] else "void" if mass["push"] else "lost"
 
 
-async def settle(db, secondary, now):
+async def settle(db, secondary, now, *, tickets_only=False, history_only=False):
     from pymongo import UpdateOne
     after = (now-timedelta(days=90)).isoformat()
     query = {"result":"pending", "commence_time":{"$gte":after,"$lt":now.isoformat()},
              "$or":[{"checked_at":{"$exists":False}},
                     {"checked_at":{"$lt":(now-timedelta(hours=2)).isoformat()}}]}
-    rows = await db.projection_history.find(query).sort("checked_at",1).limit(500).to_list(length=500)
+    rows = [] if tickets_only else await db.projection_history.find(query).sort("checked_at",1).limit(500).to_list(length=500)
     # Include every saved window, including subsequent opportunities. Do not
     # let older tickets without confirmed scores starve the recent ones.
-    tickets = await db.daily_selections.find({"result":"pending","captured_at":{"$gte":after}},
+    tickets = [] if history_only else await db.daily_selections.find(
+        {"result":"pending","captured_at":{"$gte":after},"legs.commence_time":{"$lt":now.isoformat()}},
         {"legs":1,"leg_results":1,"captured_at":1}).to_list(length=None)
     ids = {row["match_id"] for row in rows}
-    ids.update(leg["match_id"] for ticket in tickets for leg in ticket["legs"])
+    ids.update(leg["match_id"] for ticket in tickets for leg in ticket["legs"]
+               if timestamp(leg.get("commence_time")) and timestamp(leg["commence_time"]) < now)
     if not ids:
         return
     scores = await db.scores_archive.find({"event_id":{"$in":list(ids)},"completed":True}).to_list(length=len(ids))
     indexed = {s["event_id"]:s for s in scores}
+    if secondary is None:
+        # Project only the exact pending events, never scan a cached season on each tick.
+        fields = {"data."+k[5:]:1 for k in ids if k.startswith("oaio-") and k[5:].isdigit()}
+        cache = await db.scores_cache.find_one({"_id":"secondary_results"}, fields) if fields else None
+        secondary = (cache or {}).get("data") or {}
     def resolve(row):
+        start = timestamp(row.get("commence_time"))
+        if row["match_id"] not in ids or not start or start >= now:
+            return None
         return final(row, indexed.get(row["match_id"]), secondary)
     ops = []
     for row in rows:

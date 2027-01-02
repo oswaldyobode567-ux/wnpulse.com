@@ -35,6 +35,7 @@ import secondary_budget as secondary
 from pymongo import UpdateOne
 import logging
 logger = logging.getLogger("winpulse.odds_service")
+final_scores_updated = asyncio.Event()
 
 ODDS_API_KEY = os.environ.get("ODDS_API_KEY", "").strip()
 ODDS_API_BASE = "https://api.the-odds-api.com/v4"
@@ -1746,7 +1747,9 @@ async def fetch_odds_api_io_scores_map(db=None, priority_matches=None) -> Dict[s
         # Keep verified historical results for recovery, bounded to 180 days.
         data={k:v for k,v in data.items() if _result_dt(v.get('commence_time')) and _result_dt(v['commence_time'])>now-timedelta(days=180)}
         state={"data":data,"checked":checked,"updated_at":now.isoformat()}
-        if db is not None:await db.scores_cache.update_one({"_id":"secondary_results"},{"$set":state},upsert=True)
+        if db is not None:
+            await db.scores_cache.update_one({"_id":"secondary_results"},{"$set":state},upsert=True)
+            final_scores_updated.set()
         else:_secondary_result_memory.update(state)
         return data
 
@@ -1763,7 +1766,9 @@ async def _archive_scores(db, scores: List[Dict]) -> int:
         fields={k:row.get(k) for k in ("sport_key","sport_title","commence_time","home_team","away_team")}
         fields.update(completed=True,scores=row.get("scores") or [],last_seen_at=now)
         operations.append(UpdateOne({"event_id":event_id},{"$set":fields,"$setOnInsert":{"first_archived_at":now}},upsert=True))
-    if operations:await db.scores_archive.bulk_write(operations,ordered=False)
+    if operations:
+        await db.scores_archive.bulk_write(operations,ordered=False)
+        final_scores_updated.set()
     return len(operations)
 
 

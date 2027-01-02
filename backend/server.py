@@ -61,7 +61,7 @@ from auth import (
 from social_auth import install_social_auth
 from customer_reviews import install_reviews
 from ticket_gallery import install_ticket_gallery
-from odds_service import summarize_odds_cache
+from odds_service import summarize_odds_cache, final_scores_updated
 from odds_service import (
     fetch_all_matches, refresh_matches_worker, fetch_all_scores,
     refresh_montante_quote_window, fetch_live_scores, fetch_combat_results, evaluate_combat_result, is_combat_prediction,
@@ -9650,6 +9650,7 @@ _prediction_snapshot_task = None
 _shadow_archive = ShadowArchive()
 _projection_archive = ShadowArchive()
 _projection_task = None
+_ticket_task = None
 _catalogue_warm_task = None
 
 
@@ -13561,7 +13562,7 @@ async def _daily_feedback(now):
 
 
 async def _review_daily_pool(pool, stats, snapshot, docs, now, saved):
-    pool = daily_windows.review_pool(pool, saved)
+    pool = daily_windows.review_pool(pool, saved, snapshot.get("real_stats_map"), now)
     legs={daily_review.identity(l):l for legs in pool.values() for l in legs}
     stats["initial"]=stats["eligible"]
     if not legs:
@@ -13671,6 +13672,49 @@ async def _check_daily_selections():
             len(daily_windows.selected_reviews(checked, details)))
 
 
+async def _daily_ticket_worker():
+    """Wake on score writes, with a timed retry for restarts and other replicas."""
+    log = logging.getLogger("uvicorn.error")
+    audited = None
+    while True:
+        final_scores_updated.clear()
+        now = datetime.now(timezone.utc)
+        try:
+            await asyncio.wait_for(projection_review.settle(db, None, now, tickets_only=True), timeout=20)
+            day = _discovery_day(now)
+            if day != audited:
+                # A bounded startup audit of system tickets, including the former per-band format.
+                rows = await db.daily_selections.find({"day":day},
+                    {"legs":1,"result":1,"leg_results":1}).limit(30).to_list(length=30)
+                for t in rows:
+                    legs = []
+                    for l in t["legs"]:
+                        f, r = l["forecast"], l.get("review") or {}
+                        legs.append((str(l["match_id"])[:10], f["market"], f.get("side"), f.get("point"),
+                                     f.get("probability"), r.get("second"), r.get("market_pct"), r.get("estimate")))
+                        if f.get("market") == "totals" and l["sport_key"].startswith("soccer_") and t["result"] != "pending":
+                            alternatives = [(a["pick"], a["probability"]) for a in l.get("alternatives", [])
+                                            if a.get("pick", "").startswith("Plus de ")][:3]
+                            log.info("Daily totals audit %s alternatives=%s", legs[-1][0], alternatives)
+                    log.info("Daily grading %s outcome=%s legs=%s checks=%s", day, t["result"], t.get("leg_results"), legs)
+                prior = await db.daily_selections.find(
+                    {"day":{"$gte":_discovery_day(now-timedelta(days=30)), "$lt":day}},
+                    {"day":1, "slot":1, "band":1, "captured_at":1, "slot_order":1,
+                     "result":1, "odds":1, "probability":1}
+                ).sort([("captured_at",1),("slot_order",1)]).to_list(length=None)
+                first = {}
+                for t in prior:
+                    first.setdefault((t["day"], t.get("slot") or t["band"]), t)
+                log.info("Daily grading baseline %s", daily_selection.performance(first.values(),day)[0])
+                audited = day
+        except Exception as exc:
+            log.warning("Daily grading deferred (%s)", type(exc).__name__)
+        try:
+            await asyncio.wait_for(final_scores_updated.wait(), timeout=60)
+        except asyncio.TimeoutError:
+            pass
+
+
 async def _projection_worker():
     try:
         await db.daily_opening_lines.create_index("expires_at",expireAfterSeconds=0)
@@ -13687,7 +13731,7 @@ async def _projection_worker():
             logging.getLogger("winpulse.stats").warning("Daily selection deferred (%s)", type(exc).__name__)
         if time.monotonic() >= next_review and _prediction_cache.get("matches"):
             async def settle():
-                await projection_review.settle(db, await _calendar_finals(), datetime.now(timezone.utc))
+                await projection_review.settle(db, await _calendar_finals(), datetime.now(timezone.utc), history_only=True)
             try:
                 await asyncio.wait_for(_run_with_scheduler_lease("projection_review",settle,lease_seconds=120), timeout=90)
                 next_review = time.monotonic() + 900
@@ -18838,7 +18882,8 @@ async def startup_event():
     _queue_track_results()
     global _quote_compaction_task
     _quote_compaction_task = asyncio.create_task(_compact_quotes_after_startup())
-    global _today_warm_task, _projection_task
+    global _today_warm_task, _projection_task, _ticket_task
+    _ticket_task = asyncio.create_task(_daily_ticket_worker())
     _projection_task = asyncio.create_task(_projection_worker())
     _today_warm_task = asyncio.create_task(_warm_today_combos())
     if ENABLE_INTERNAL_SCHEDULER:_queue_montante_quote_refresh()
@@ -18946,7 +18991,7 @@ async def _recover_odds_after_startup():
 
 @app.on_event("shutdown")
 async def shutdown_event():
-    for task in (_projection_task, _match_journal.worker, _football_trial_task, _quote_compaction_task, _catalogue_warm_task, _prediction_snapshot_task, _today_warm_task, _today_restore_task, _today_quality_task):
+    for task in (_ticket_task, _projection_task, _match_journal.worker, _football_trial_task, _quote_compaction_task, _catalogue_warm_task, _prediction_snapshot_task, _today_warm_task, _today_restore_task, _today_quality_task):
         if task and not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
